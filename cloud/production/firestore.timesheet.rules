@@ -21,7 +21,7 @@
     function tsHeartwoodAdmin() {
       return isAlex() || isPatrick() || (
         hasProfile() && profile().role == "admin"
-        && (!("tenantId" in profile()) || profile().tenantId == "heartwood")
+        && docCompany(profile()) == "heartwood"
       );
     }
     function tsMine(id) {
@@ -162,10 +162,7 @@
         && tenantId.matches('^[a-z0-9][a-z0-9-]{0,39}$')
         && (
           ((isAlex() || isPatrick()) && tenantId == "heartwood")
-          || (hasProfile() && (
-            ("tenantId" in profile() && profile().tenantId == tenantId)
-            || (!("tenantId" in profile()) && tenantId == "heartwood")
-          ))
+          || (hasProfile() && docCompany(profile()) == tenantId)
         );
     }
     // Clock-off after a break and a machine pick used to hit Firestore's 1000-expression limit (permission-denied):

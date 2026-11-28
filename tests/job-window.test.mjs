@@ -34,14 +34,20 @@ test("merge keeps window jobs and adds stale ones once", () => {
   assert.deepEqual(mergeJobLists(undefined, undefined), []);
 });
 
-test("office app subscribes to older open jobs and merges them into the job list; crew query is unchanged", () => {
+test("office app subscribes to older open jobs and merges them into the job list; crew lists are windowed (F4)", () => {
   const src = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
   assert.match(src, /companyJobs\(\[where\("status", "in", \[\.\.\.OPEN_STATUSES\]\)\]\)/);
   assert.match(src, /jobs = mergeJobLists\(windowJobs, staleJobs\)\.map\(withMoney\)/);
   assert.match(src, /u1\(\); u2\(\); u3\(\); u4\(\); u5\(\); u6\(\);/);
-  assert.match(src, /companyJobs\(\[where\("assigned", "array-contains", user\.uid\)\]\)/);
+  // F4: crew list assigned jobs in a 45-day window plus undated and open ones; the old query is the fallback.
+  assert.match(src, /const mine = where\("assigned", "array-contains", user\.uid\)/);
+  assert.match(src, /companyJobs\(\[mine, where\("date", ">=", crewCutoff\(todayStr\(\)\)\)\]\)/);
+  assert.match(src, /companyJobs\(\[mine, where\("status", "in", \[\.\.\.OPEN_STATUSES\]\)\]\)/);
+  assert.match(src, /companyJobs\(\[mine\]\)/);
+
   const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
   assert.match(sw, /"features\/job-window\.js"/);
+  assert.match(sw, /"features\/job-lists\.js"/);
 
-  assert.match(sw, /callup-shell-v168-profile-lock/);
+  assert.match(sw, /callup-shell-v169-bounded-lists/);
 });

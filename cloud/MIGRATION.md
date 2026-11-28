@@ -1,3 +1,20 @@
+## Stress-test fixes: permissions gap, duplicate customer emails, slow loading (not deployed)
+
+Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production, and no email was sent while building it. The branch also carries the emulator-only stress harness (`npm run stress`), which found these.
+
+Service worker `callup-shell-v169-bounded-lists` (hosting).
+
+- F2 permissions gap. Firestore rules no longer treat a profile with no `tenantId` as Heartwood when its `companyId` names another company. `hxAdmin`, `tsHeartwoodAdmin`, `tsFleetReader`, the Heartwood leave and reimbursement-claim reads, and every `tenants/*` caller-tenant helper (chats, fleet, servicing, service plans, prestarts, policies, invites) now use `docCompany(profile())` (companyId, else tenantId, else heartwood) through a new `profileTenant()` helper. Heartwood profiles with no company fields still read as Heartwood. The PR 147 profile lock is unchanged. Same change in `emulator/firestore.rules`, `production/firestore.timesheet.rules` and `production/firestore.fleet.rules`. New test `test/tenant-default.emulator.test.js`.
+- F1 duplicate quote and certificate emails. `sendCustomerQuote` and `sendCertificateEmail` claim the send in a Firestore transaction (`mailSendClaims/{key}`, server only; the catch-all rule already denies clients) and pass a Resend Idempotency-Key, so two quick taps send one email. A failed send releases the claim so the person can try again. New `functions/shared/send-once.js`, tests `test/send-once.test.js` and `test/send-once.emulator.test.js`.
+- F4 slow loading. The office's Done jobs listener keeps the last 90 days live; older Done jobs load from "Load older completed jobs" (Completed and Invoices), when a Performance period reaches back further, and automatically at start-up when the server counts show an older Done job that is not invoiced and not removed, or a Done job with no date. Crew list their assigned jobs from the last 45 days, plus undated and still-open ones. Hours exports list the latest 20. A repeating job's series lookup reads only that series. Any windowed query that fails (index still building, offline) falls back to the old full query. Crew still never read prices. Still unbounded, on purpose: open and stale-open jobs (active work) and `jobMoney` (no date field; needs a migration). New `app/features/job-lists.js`, five composite indexes on `jobs`, tests `test/job-lists.test.js` and `test/job-lists.emulator.test.js`.
+
+After review, and only when the owner says merge:
+
+1. Firestore indexes: `firebase deploy --only firestore:indexes` from an isolated `firestore-deploy/` folder holding `firestore.indexes.json` (wait until they show Enabled; the app falls back safely while they build).
+2. Firestore rules: publish `cloud/firestore.production.rules` only, from the isolated `firestore-deploy/` folder with a dry run first. Never the emulator rules, never rulesets c093559b or a928d062.
+3. Functions: isolated `functions-deploy/` folder with `npm ci`, deploy only `sendCustomerQuote` and `sendCertificateEmail`. Do not change `INVITE_EMAIL_ENABLED`.
+4. Hosting: `bash tools/build-callup-hosting.sh`, then deploy with `--config cloud/firebase.hosting.json` so phones pick up `callup-shell-v169-bounded-lists`.
+
 ## Profile lock: Alex, Patrick and the box sync user stay Heartwood (not deployed)
 
 Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.

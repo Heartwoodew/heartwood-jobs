@@ -23,9 +23,7 @@
       return fleetHasProfile() && "tenantId" in fleetProfile() && fleetProfile().tenantId is string && fleetProfile().tenantId.size() > 0;
     }
     function fleetCallerTenant() {
-      return fleetExplicitTenant()
-        ? fleetProfile().tenantId
-        : ((fleetHasProfile() || fleetIsAlex() || fleetIsPatrick()) ? "heartwood" : "");
+      return fleetHasProfile() ? docCompany(fleetProfile()) : ((fleetIsAlex() || fleetIsPatrick()) ? "heartwood" : "");
     }
     function fleetMember(tenantId) {
       return fleetSignedIn()
