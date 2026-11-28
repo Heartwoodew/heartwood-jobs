@@ -191,19 +191,22 @@ test("the same address or PO matches an existing job, including the middle-dot f
   assert.equal(parts.suburb, "Redbank Plains");
 });
 
-test("the shell keeps inbox off the staff menu and bumps the cache for this screen", () => {
+test("the app no longer shows Inbox, and still caches the import parser for Job email", () => {
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   assert.match(app, /canImportInbox/);
-  assert.match(app, /k === "inbox" \? !canImport\(\)/);
-  assert.match(app, /data-iimport/);
-  assert.match(app, /data-go="inbox"/);
-  assert.match(app, /Supervisors and admins only/);
-  assert.match(app, /Import as job/);
-  assert.match(app, /Bulk import/);
+  assert.match(app, /NAV_TOP = \["home", "chat", "forward", "clients", "staff", "master"\]/);
+  assert.doesNotMatch(app, /\["inbox",/);
+  assert.doesNotMatch(app, /data-go="inbox"/);
+  assert.doesNotMatch(app, /data-iimport/);
+  assert.doesNotMatch(app, /Import as job/);
+  assert.doesNotMatch(app, /Bulk import/);
+  assert.doesNotMatch(app, /function inboxSub\(/);
+  assert.doesNotMatch(app, /collection\(db, "inbox"\)/);
+  assert.match(app, /closeInboxRoute/);
   assert.match(sw, /features\/inbox-import\.js/);
-
-  assert.match(sw, /callup-shell-v174-job-action-bar/);
+  assert.match(sw, /callup-shell-v175-remove-inbox/);
+  // Rules and the box sync stay in place. The app just stops reading inbox/.
   assert.match(readFileSync(new URL("../emulator/firestore.rules", import.meta.url), "utf8"), /match \/inbox\/\{id\}/);
   assert.match(readFileSync(new URL("../production/firestore.inbox.rules", import.meta.url), "utf8"), /BEGIN INBOX IMPORT RULES/);
 });
