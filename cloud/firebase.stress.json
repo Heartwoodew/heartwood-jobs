@@ -1,0 +1,11 @@
+{
+  "firestore": { "rules": "firestore.production.rules", "indexes": "firestore.indexes.json", "predeploy": ["node scripts/refuse-live-deploy.js"] },
+  "storage": { "rules": "production/storage.rules", "predeploy": ["node scripts/refuse-live-deploy.js"] },
+  "emulators": {
+    "auth": { "port": 9399 },
+    "firestore": { "port": 8180 },
+    "storage": { "port": 9299 },
+    "ui": { "enabled": false },
+    "singleProjectMode": true
+  }
+}
