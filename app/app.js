@@ -7151,6 +7151,145 @@ function refreshAfterImport() {
   else renderOperator();
 }
 const loadedJobs = () => [...jobs, ...(ui.undated || []), ...(ui.done || [])];
+function forwardView() {
+  if (!canForward()) return `<p class="pad">Supervisors and admins only.</p>`;
+  if (!ui.forwardState) {
+    ui.forwardState = { loading: true, emails: [], drafts: [], verifications: [], ignored: [] };
+    loadForward();
+  }
+  return forwardScreenHtml({ ...ui.forwardState, canMint: canMintForward(), canEditSupervisors: canEditForwardSupervisors(), canApprove: canApproveForward() });
+}
+async function loadForward() {
+  if (!canForward()) return;
+  const id = myCompanyId();
+  const supRef = doc(db, ...supervisorsPath(id));
+  try {
+    const [cfg, sup, drafts, mail] = await Promise.all([
+      getDoc(doc(db, "companies", id, "inbound", "config")),
+      getDoc(supRef),
+      getDocs(collection(db, "companies", id, "jobDrafts")),
+      getDocs(collection(db, "companies", id, "inboundMail")),
+    ]);
+    const rows = mail.docs.map(d => ({ id: d.id, ...d.data() }));
+    ui.forwardState = {
+      loading: false,
+      address: cfg.exists() ? (cfg.data().address || "") : "",
+      emails: collectSupervisorEmails(sup.exists() ? sup.data() : {}),
+      drafts: drafts.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => d.status === "pending"),
+      verifications: rows.filter(r => r.kind === "verification"),
+      ignored: rows.filter(r => r.kind === "ignored"),
+      error: "",
+    };
+  } catch (e) {
+    ui.forwardState = { loading: false, emails: [], drafts: [], verifications: [], ignored: [], error: e.code || e.message || "Couldn't load forwarding." };
+  }
+  if ((me && me.role === "admin" && ui.view === "forward") || ui.opTab === "forward") {
+    if (me && me.role === "admin" && !ui.myJobs) renderAdmin();
+    else renderOperator();
+  }
+}
+async function mintForwardAddress() {
+  if (!canMintForward()) return toast("An admin creates the forwarding address.");
+  const id = myCompanyId();
+  const bytes = new Uint8Array(8);
+  if (!globalThis.crypto || !crypto.getRandomValues) return toast("This browser can't create an address.");
+  crypto.getRandomValues(bytes);
+  const token = inboundToken(bytes);
+  const local = `${id}-${token}`;
+  const address = `${local}@${INBOUND_DOMAIN}`;
+  if (!token || !address.includes("@")) return toast("Couldn't create an address.");
+  try {
+    await runTransaction(db, async tx => {
+      const cfgRef = doc(db, "companies", id, "inbound", "config");
+      const existing = await tx.get(cfgRef);
+      if (existing.exists()) return;
+      tx.set(doc(db, "inboundRoutes", local), { companyId: id, address, createdBy: me.uid, createdAt: serverTimestamp() });
+      tx.set(cfgRef, { companyId: id, address, localPart: local, domain: INBOUND_DOMAIN, createdBy: me.uid, createdAt: serverTimestamp() });
+    });
+    ui.forwardState = null;
+    toast("Forwarding address created");
+    if (me.role === "admin" && !ui.myJobs) renderAdmin();
+    else renderOperator();
+  } catch (e) { toast("Not created: " + (e.code || e.message)); }
+}
+async function saveSupervisorEmails(next) {
+  const id = myCompanyId();
+  const payload = { emails: next };
+  if (id !== "heartwood") payload.companyId = id;
+  await setDoc(doc(db, ...supervisorsPath(id)), payload, { merge: true });
+  if (ui.forwardState) ui.forwardState = { ...ui.forwardState, emails: next };
+}
+function redrawForward() {
+  ui.forwardState = null;
+  if (me && me.role === "admin" && !ui.myJobs && ui.view === "forward") renderAdmin();
+  else renderOperator();
+}
+async function approveForwardDraft(root, id) {
+  if (!canApproveForward()) return toast("An admin approves this before it becomes a job.");
+  const draft = (ui.forwardState && ui.forwardState.drafts || []).find(d => d.id === id);
+  if (!draft || draft.status === "approved") return;
+  const edited = readDraftEdits(root, draft);
+  const built = jobFromDraft({ ...edited, id: draft.id, messageId: draft.messageId }, { companyId: myCompanyId(), uid: me.uid });
+  if (!built.ok) return toast(built.reason === "client-address" ? "Add a client and an address before approving." : "That draft can't be approved.");
+  try {
+    const ref = doc(db, "jobs", built.id);
+    const existing = await getDoc(ref);
+    if (!existing.exists()) await setDoc(ref, { ...built.job, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: me.uid });
+    await updateDoc(doc(db, "companies", myCompanyId(), "jobDrafts", draft.id), {
+      client: built.job.client, address: built.job.address, type: built.job.type, po: built.job.po,
+      description: built.job.description, date: built.job.date, notes: built.job.notes,
+      ...(built.job.supervisorName ? { supervisorName: built.job.supervisorName } : {}),
+      ...(built.job.supervisorEmail ? { supervisorEmail: built.job.supervisorEmail } : {}),
+      ...(built.job.contactPhone ? { supervisorPhone: built.job.contactPhone } : {}),
+      status: "approved", jobId: built.id, approvedBy: me.uid, approvedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    toast("Job approved");
+    redrawForward();
+  } catch (e) { toast("Not approved: " + (e.code || e.message)); }
+}
+async function discardForwardDraft(id) {
+  try {
+    await updateDoc(doc(db, "companies", myCompanyId(), "jobDrafts", id), {
+      status: "discarded", discardedBy: me.uid, discardedAt: serverTimestamp(),
+    });
+    toast("Draft discarded");
+    redrawForward();
+  } catch (e) { toast("Not discarded: " + (e.code || e.message)); }
+}
+function bindForward(A) {
+  const copy = A.querySelector("#fwdcopy");
+  if (copy) copy.onclick = async () => {
+    const address = copy.dataset.address || "";
+    try { await navigator.clipboard.writeText(address); toast("Copied"); }
+    catch { toast(address); }
+  };
+  const mint = A.querySelector("#fwdmint");
+  if (mint) mint.onclick = () => mintForwardAddress();
+  const refresh = A.querySelector("#fwdrefresh");
+  if (refresh) refresh.onclick = () => redrawForward();
+  const form = A.querySelector("#fwdsup");
+  if (form) form.onsubmit = async ev => {
+    ev.preventDefault();
+    const email = normalizeSupervisorEmail(form.email.value);
+    if (!email) return toast("Enter a valid email.");
+    const next = [...new Set([...(ui.forwardState && ui.forwardState.emails || []), email])];
+    try { await saveSupervisorEmails(next); form.reset(); toast("Supervisor saved"); redrawForward(); }
+    catch (e) { toast("Not saved: " + (e.code || e.message)); }
+  };
+  A.querySelectorAll("[data-fwd-remove]").forEach(b => b.onclick = async () => {
+    const next = (ui.forwardState && ui.forwardState.emails || []).filter(e => e !== b.dataset.fwdRemove);
+    try { await saveSupervisorEmails(next); redrawForward(); }
+    catch (e) { toast("Not saved: " + (e.code || e.message)); }
+  });
+  A.querySelectorAll("[data-fwd-approve]").forEach(b => b.onclick = () => approveForwardDraft(A, b.dataset.fwdApprove));
+  A.querySelectorAll("[data-fwd-discard]").forEach(b => b.onclick = () => discardForwardDraft(b.dataset.fwdDiscard));
+  A.querySelectorAll("[data-fwd-dismiss]").forEach(b => b.onclick = async () => {
+    try {
+      await updateDoc(doc(db, "companies", myCompanyId(), "inboundMail", b.dataset.fwdDismiss), { dismissed: true, dismissedAt: serverTimestamp() });
+      redrawForward();
+    } catch (e) { toast("Not hidden: " + (e.code || e.message)); }
+  });
+}
 // ---- Clients (clients/{id}: name, office{address,phone}, contacts[{kind,name,role,mobile,phone,email,source,default}]).
 // Workers read, admins edit. Contacts come from builders' emails (see data/clients_contacts.json).
 let CLI = null, CLI_ERR = "";
