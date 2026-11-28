@@ -1227,15 +1227,14 @@ body.admin .mdisp .route-open{display:block;width:calc(100% - 24px);margin:10px 
 .det-powered{margin:4px 0 8px}
 @media (max-width:760px){
   .top,body.admin .top,body.operator .top{
-    display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;
-    grid-template-areas:"mark help ticket out" "org org org org" "search search search search";
+    display:grid;grid-template-columns:minmax(0,1fr) auto auto;
+    grid-template-areas:"mark ticket out" "org org org" "search search search";
     align-items:center;column-gap:8px;row-gap:2px;max-width:100%;overflow:hidden}
   .brand,body.admin .brand,body.operator .brand{display:contents}
   .brand .wordmark{grid-area:mark;min-width:0}
   .brand .orgline,body.admin .brand .orgline,body.operator .brand .orgline{grid-area:org;padding:0 0 2px;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis}
   .top .gsearch{grid-area:search;margin:0;max-width:none;min-width:0;flex:none}
   .top #logout{grid-area:out;margin-left:0;justify-self:end;width:auto}
-  .top #helpbtn{grid-area:help;justify-self:end;width:40px;min-width:40px;max-width:40px;padding:0}
   .top #ticketbtn{grid-area:ticket;justify-self:end;width:auto;max-width:7.5rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
 
@@ -1387,7 +1386,47 @@ abbr.req{color:#9b2c2c;text-decoration:none;font-weight:700}
 .callup-help-videos summary{cursor:pointer;font-weight:600}
 .callup-help-videos ul{margin:6px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
 .callup-help-card{margin:8px;padding:10px;background:#f7f1e8;border-radius:8px}
-#helpbtn{min-width:40px;font-weight:700}
+#helpbtn.help-fab{
+  position:fixed;
+  right:max(16px, env(safe-area-inset-right, 0px));
+  bottom:calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index:35;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-height:44px;
+  min-width:44px;
+  padding:0 16px;
+  border-radius:999px;
+  border:1px solid #8a7058;
+  background:#142033;
+  color:#f0b429;
+  font-weight:800;
+  font-size:15px;
+  letter-spacing:.01em;
+  line-height:1;
+  box-shadow:0 4px 16px rgba(20,32,51,.4);
+  -webkit-tap-highlight-color:transparent
+}
+#helpbtn.help-fab:focus-visible{outline:2px solid #f0b429;outline-offset:2px}
+#helpbtn.help-fab:active{filter:brightness(1.12)}
+@media (max-width:760px){
+  #helpbtn.help-fab{right:max(10px, env(safe-area-inset-right, 0px))}
+}
+/* Crew tab bar sits at the bottom; keep Help? above it. */
+body.operator #helpbtn.help-fab{bottom:calc(78px + env(safe-area-inset-bottom, 0px))}
+/* Stack above the existing Done-today / Hubdoc FABs when those are on screen. */
+body:has(#fabwrap) #helpbtn.help-fab{bottom:calc(64px + env(safe-area-inset-bottom, 0px))}
+body.operator:has(#fabwrap) #helpbtn.help-fab{bottom:calc(130px + env(safe-area-inset-bottom, 0px))}
+/* Hide while the help panel is open, a crew job action stack is showing, or the Done pill is expanded.
+   A modal job-card dialog uses the browser top layer, so this button cannot cover Email job / Start Take 5 /
+   Quote this job / Close / Save Job; on a phone the sheet is fullscreen and the button is behind it. */
+body:has(#helppanel) #helpbtn.help-fab,
+body.operator:has(.mactions:not([hidden])) #helpbtn.help-fab,
+body:has(.donepill.open) #helpbtn.help-fab{visibility:hidden;opacity:0;pointer-events:none}
+/* Extra scroll padding so the last list row is not hidden under Help?. */
+.sm-main{padding-bottom:calc(72px + env(safe-area-inset-bottom, 0px))}
+body.operator .mob{padding-bottom:calc(144px + env(safe-area-inset-bottom, 0px))}
 #ticketbtn{font-weight:700}
 .ticketbox textarea{width:100%;font:inherit;padding:8px;border:1px solid var(--sm-line);border-radius:8px}
 .ticket-row{margin:8px 0;padding-top:8px;border-top:1px solid var(--sm-line)}
