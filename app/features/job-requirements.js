@@ -1,6 +1,11 @@
 // Job requirements. Office copies a builder pack onto the job and can edit it.
-// Assigned crew can read the text and tick items. They cannot change the words.
-// No prices, tip fees, rates, or ex GST text are stored or shown.
+// Everyone sees the lines as a plain list of job standards. There are no tick
+// boxes and no completion state in the UI. Stored done/doneBy/doneAt fields are
+// left on existing items and still preserved when a template is applied again,
+// but they are not shown or written from the tab. Assigned crew cannot change
+// the words. Office (admin, manager, supervisor) can edit via a compact
+// "Edit requirements" mode. No prices, tip fees, rates, or ex GST text are
+// stored or shown.
 //
 // Coral Homes: there is no per-job work-order email yet. Packs are the reusable
 // template from the 24 Nov 2026 "Heartwood Earthworx - Price File" (Annexure C
@@ -608,21 +613,34 @@ function grouped(items) {
     .filter(group => group.items.length);
 }
 
-export function crewRequirementsHtml({ items } = {}) {
+// Plain list of job standards. Used by the crew tab, the office tab, and any
+// later PDF or email that prints requirements. Never includes a checkbox or
+// a done/ticked state, even if those fields are still on the document.
+export function requirementsListHtml(items, { editable = false } = {}) {
   const groups = grouped((items || []).filter(item => cleanLine(item && item.text)));
   if (!groups.length) return `<p class="req-empty">No requirements yet</p>`;
-  return `<div class="req-crew">${groups.map(group => `<section class="req-sec"><h3>${esc(group.label)}</h3>${group.items.map(item => {
+  return groups.map(group => `<section class="req-sec"><h3>${esc(group.label)}</h3><ul class="req-list">${group.items.map(item => {
     const text = cleanLine(item.text);
-    return `<label class="req-line"><input type="checkbox" data-req-tick="${esc(item.id)}" ${item.done ? "checked" : ""}> <span>${esc(text)}</span></label>`;
-  }).join("")}</section>`).join("")}</div>`;
+    const actions = editable ? `<span class="req-actions">
+        <button type="button" class="req-icon" data-req-up="${esc(item.id)}" aria-label="Move up" title="Move up">↑</button>
+        <button type="button" class="req-icon" data-req-down="${esc(item.id)}" aria-label="Move down" title="Move down">↓</button>
+        <button type="button" class="req-icon" data-req-edit="${esc(item.id)}" aria-label="Edit" title="Edit">Edit</button>
+        <button type="button" class="req-icon" data-req-del="${esc(item.id)}" aria-label="Delete" title="Delete">Delete</button>
+      </span>` : "";
+    const src = editable ? `<span class="req-src">${esc(sourceLabel(item.source))}</span>` : "";
+    return `<li class="req-line" data-req-id="${esc(item.id)}"><span data-req-label>${esc(text)}</span>${src}${actions}</li>`;
+  }).join("")}</ul></section>`).join("");
+}
+
+export function crewRequirementsHtml({ items } = {}) {
+  return `<div class="req-crew">${requirementsListHtml(items)}</div>`;
 }
 
 function optionList(pairs, selected) {
   return pairs.map(([value, label]) => `<option value="${esc(value)}"${value === selected ? " selected" : ""}>${esc(label)}</option>`).join("");
 }
 
-export function officeRequirementsHtml({ items, meta, editorName, job } = {}) {
-  const groups = grouped(items || []);
+export function officeRequirementsHtml({ items, meta, editorName, job, editing } = {}) {
   const storey = meta && STOREYS.includes(meta.storey) ? meta.storey : "";
   const stage = meta && CLEAN_STAGES.includes(meta.cleanStage) ? meta.cleanStage : "";
   const companyId = (job && job.companyId) || "heartwood";
@@ -634,28 +652,17 @@ export function officeRequirementsHtml({ items, meta, editorName, job } = {}) {
     ? [["", "No template"], [HEARTWOOD_TEMPLATE_ID, "Heartwood"], [CORAL_TEMPLATE_ID, "Coral Homes"]]
     : [["", "No template"]];
   const notes = parseNotes(meta && meta.notes);
-  const list = groups.length
-    ? groups.map(group => `<section class="req-sec"><h3>${esc(group.label)}</h3>${group.items.map(item => {
-      const text = cleanLine(item.text);
-      return `<div class="req-line" data-req-id="${esc(item.id)}">
-        <label><input type="checkbox" data-req-done="${esc(item.id)}" ${item.done ? "checked" : ""}> <span data-req-label>${esc(text)}</span></label>
-        <span class="req-src">${esc(sourceLabel(item.source))}</span>
-        <button type="button" class="sm-btn" data-req-up="${esc(item.id)}">Up</button>
-        <button type="button" class="sm-btn" data-req-down="${esc(item.id)}">Down</button>
-        <button type="button" class="sm-btn" data-req-edit="${esc(item.id)}">Edit</button>
-        <button type="button" class="sm-btn" data-req-del="${esc(item.id)}">Delete</button>
-      </div>`;
-    }).join("")}</section>`).join("")
-    : `<p class="req-empty">No requirements yet</p>`;
+  const list = requirementsListHtml(items, { editable: !!editing });
   const editor = meta && meta.updatedBy
     ? `<p class="req-editor">Last edited by ${esc(editorName || "Office")}</p>`
     : "";
-  return `<div class="req-office">
+  return `<div class="req-office${editing ? " is-editing" : ""}">
     <div class="req-tools">
       <label>Template<select data-req-template>${optionList(templateOptions, templateId)}</select></label>
       <label>Storey<select data-req-storey>${optionList([["", "Not set"], ["single", "Single storey"], ["two", "Two storey"]], storey)}</select></label>
       <label>Stage<select data-req-stage>${optionList([["", "Not set"], ...CLEAN_STAGES.map(id => [id, CLEAN_STAGE_LABELS[id]])], stage)}</select></label>
       <button type="button" class="sm-btn primary" data-req-apply>Apply template</button>
+      <button type="button" class="sm-btn" data-req-toggle-edit aria-pressed="${editing ? "true" : "false"}">${editing ? "Done" : "Edit requirements"}</button>
     </div>
     ${editor}
     ${list}
@@ -685,10 +692,11 @@ export function mountRequirements(root, job, api) {
   if (!root || !job || !job.id || !api) return () => {};
   let items = [];
   let meta = null;
+  let editing = false;
   const paint = () => {
     const editorName = meta && meta.updatedBy && api.nameOf ? api.nameOf(meta.updatedBy) : "";
     root.innerHTML = api.office
-      ? officeRequirementsHtml({ items, meta, editorName, job })
+      ? officeRequirementsHtml({ items, meta, editorName, job, editing })
       : crewRequirementsHtml({ items });
   };
   const fail = err => {
@@ -698,6 +706,11 @@ export function mountRequirements(root, job, api) {
   const onClick = ev => {
     const button = ev.target.closest("button");
     if (!button || !api.office) return;
+    if (button.hasAttribute("data-req-toggle-edit")) {
+      editing = !editing;
+      paint();
+      return;
+    }
     if (button.hasAttribute("data-req-apply")) {
       const template = root.querySelector("[data-req-template]");
       const storey = root.querySelector("[data-req-storey]");
@@ -781,17 +794,7 @@ export function mountRequirements(root, job, api) {
       api.updateItem(job.id, swap, { sort }),
     ]).catch(fail);
   };
-  const onChange = ev => {
-    const box = ev.target;
-    if (!box || box.type !== "checkbox") return;
-    const id = box.getAttribute("data-req-tick") || box.getAttribute("data-req-done");
-    const item = items.find(row => row.id === id);
-    if (!item) return;
-    if (api.office) api.updateItem(job.id, item, { done: box.checked, doneBy: box.checked ? api.uid : "", doneAt: box.checked ? api.serverTimestamp() : null }).catch(fail);
-    else api.tick(job.id, item, box.checked).catch(fail);
-  };
   root.addEventListener("click", onClick);
-  root.addEventListener("change", onChange);
   const itemsRef = api.collection(api.db, "jobs", job.id, "requirementItems");
   const metaRef = api.doc(api.db, "jobs", job.id, "requirementMeta", "current");
   const unsubItems = api.onSnapshot(itemsRef, snap => {
@@ -804,7 +807,6 @@ export function mountRequirements(root, job, api) {
   }, () => { meta = null; paint(); });
   return () => {
     root.removeEventListener("click", onClick);
-    root.removeEventListener("change", onChange);
     unsubItems();
     unsubMeta();
   };

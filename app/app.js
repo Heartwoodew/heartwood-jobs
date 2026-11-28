@@ -220,7 +220,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v171-job-card-edit";
+let SHELL_VERSION = "callup-shell-v172-req-readonly";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -228,7 +228,6 @@ let ensureRequirementPlan = async () => ({ ok: false, applied: false });
 let readFileKind = async () => "";
 let commitRequirementPlan = async () => ({ ok: false, applied: false });
 let mountRequirements = () => () => {};
-let tickWriteBody = () => ({});
 let requirementText = text => String(text ?? "");
 let CLEAN_STAGES = [];
 let prepareTicket = () => ({ ok: false, reason: "loading" });
@@ -292,7 +291,7 @@ function loadFeaturePack() {
     ({ startDesktopInstall, refreshDesktopBanner, desktopBannerWouldShow } = desktop);
     ({ forwardScreenHtml, jobFromDraft, inboundToken, collectSupervisorEmails, normalizeSupervisorEmail, readDraftEdits, INBOUND_DOMAIN } = inbound);
     ({ SHELL_VERSION, prepareTicket, ticketDialogHtml, ticketFailureText, newTicketId, compressTicketShot, screenshotUploadPlan, masterTicketsHtml, ticketPage } = supportTickets);
-    ({ isCoralClient, canonicalClientName, planRequirementWrite, commitRequirementPlan, ensureRequirementPlan, mountRequirements, tickWriteBody, requirementText, CLEAN_STAGES } = requirements);
+    ({ isCoralClient, canonicalClientName, planRequirementWrite, commitRequirementPlan, ensureRequirementPlan, mountRequirements, requirementText, CLEAN_STAGES } = requirements);
     featuresOn = true;
     mountFeatureApps();
   })();
@@ -8499,7 +8498,6 @@ function requirementApi(office) {
     nameOf: requirementEditorName,
     toast,
     commit: (jobId, plan, existingIds) => commitRequirementPlan(requirementEnv(), jobId, plan, existingIds),
-    tick: (jobId, item, done) => updateDoc(doc(db, "jobs", jobId, "requirementItems", item.id), tickWriteBody(me.uid, done, serverTimestamp)),
     remove: (jobId, itemId) => deleteDoc(doc(db, "jobs", jobId, "requirementItems", itemId)),
     updateItem: (jobId, item, patch) => {
       const next = { updatedAt: serverTimestamp(), updatedBy: me.uid };

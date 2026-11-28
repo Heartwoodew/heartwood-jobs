@@ -1044,10 +1044,14 @@ body.operator .job-chat .chat-screen{height:calc(100dvh - 168px - env(safe-area-
 .req-tools,.req-add{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
 .req-tools label,.req-add label,.req-office > label{display:grid;gap:4px;font-size:13px}
 .req-sec h3{margin:8px 0 4px;font-size:15px}
-.req-line{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--sm-line)}
-.req-line label{display:flex;gap:8px;align-items:flex-start;flex:1;min-width:12rem}
+.req-list{list-style:none;margin:0;padding:0}
+.req-line{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--sm-line)}
+.req-line [data-req-label]{flex:1;min-width:12rem;line-height:1.35}
 .req-src,.req-empty,.req-editor{color:var(--sm-mut)}
-.req-line input[type="checkbox"]{width:22px;height:22px;margin-top:2px;flex:none}
+.req-src{font-size:12px;padding-top:2px}
+.req-actions{display:flex;gap:4px;flex:none;margin-left:auto}
+.req-icon{background:#fff;border:1px solid var(--sm-line);border-radius:4px;min-width:36px;min-height:36px;padding:0 8px;color:var(--sm-ink);font-size:13px;line-height:1}
+.req-icon[data-req-del]{color:#8a2f2f}
 .job-switch{display:flex;gap:8px;padding:8px 16px 0}
 .job-switch button{flex:1;border:none;border-radius:999px;background:#efe6da;min-height:44px;font-weight:750;color:#5c4e42}
 .job-switch button.on{background:#3b2a1a;color:#f6f1ea}

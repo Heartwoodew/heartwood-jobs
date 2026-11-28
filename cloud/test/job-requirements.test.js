@@ -6,6 +6,7 @@ import {
   CLEAN_STAGES, CORAL_CLIENT, REQUIREMENT_COST_CODES, buildTemplateItems, canonicalClientName,
   coralTemplateDoc, crewRequirementsHtml, detectCleanStage, detectStorey, isCoralClient, isNswJob,
   isPortMacquarie, itemWriteBody, officeRequirementsHtml, packKind, planRequirementWrite, requirementText, chosenTemplate,
+  requirementsListHtml, tickWriteBody,
 } from "../../app/features/job-requirements.js";
 import { CORAL_COST_CODE_MAP, coralCallupHook, parseInboxEmail } from "../../app/features/inbox-import.js";
 import { HEARTWOOD_CLIENTS } from "../../app/features/company.js";
@@ -246,34 +247,56 @@ test("re-applying keeps custom lines and ticks, and drops template lines that no
   assert.equal(next.meta.cleanStage, "final");
 });
 
-test("crew and office views show no money, and the crew view is a tick list", () => {
+test("crew and office views show a plain list of standards, with no money and no tick boxes", () => {
   const plan = planRequirementWrite(coral({ type: "spoil" }), [], { companyId: "heartwood", uid: "sam" });
   const poisoned = {
-    id: "rcustompoison1", section: "spoil", source: "custom", sort: 900, done: false,
+    id: "rcustompoison1", section: "spoil", source: "custom", sort: 900, done: true, doneBy: "op1",
     text: "Tip fee $40 ex GST at the day rate",
   };
-  const crew = crewRequirementsHtml({ items: [...plan.items, poisoned] });
+  const items = [...plan.items, { ...poisoned, source: "custom" }];
+  const crew = crewRequirementsHtml({ items });
   const office = officeRequirementsHtml({
-    items: [...plan.items, { ...poisoned, source: "custom" }],
+    items,
     meta: { ...plan.meta, updatedBy: "sam" },
     editorName: "Sam",
   });
-  for (const html of [crew, office]) {
+  const editing = officeRequirementsHtml({
+    items,
+    meta: { ...plan.meta, updatedBy: "sam" },
+    editorName: "Sam",
+    editing: true,
+  });
+  for (const html of [crew, office, editing, requirementsListHtml(items)]) {
     assert.doesNotMatch(html, MONEY);
     assert.doesNotMatch(html, /Xero|profit graph|job chat|artificial intelligence/i);
+    assert.doesNotMatch(html, /type="checkbox"|data-req-tick|data-req-done|\bchecked\b/);
   }
-  assert.match(crew, /type="checkbox"/);
-  assert.doesNotMatch(crew, /<textarea|<input (?!type="checkbox")/);
+  assert.match(crew, /Record the loads/);
+  assert.doesNotMatch(crew, /<textarea|<input /);
+  assert.doesNotMatch(crew, /data-req-up|data-req-edit|Edit requirements/);
   assert.match(office, /Apply template/);
+  assert.match(office, /Edit requirements/);
+  assert.match(office, /data-req-toggle-edit/);
   assert.match(office, /data-req-storey/);
   assert.match(office, /data-req-stage/);
-  assert.match(office, />Template</);
-  assert.match(office, />Custom</);
+  assert.doesNotMatch(office, /data-req-up|data-req-down|data-req-edit=|data-req-del/);
+  assert.doesNotMatch(office, /class="req-src"/);
   assert.match(office, /Last edited by Sam/);
   assert.match(office, /Heartwood/);
   assert.match(office, /Coral Homes/);
-  assert.equal(crewRequirementsHtml({ items: [] }), `<p class="req-empty">No requirements yet</p>`);
+  assert.match(editing, /is-editing/);
+  assert.match(editing, /aria-pressed="true"/);
+  assert.match(editing, />Done</);
+  assert.match(editing, /data-req-up/);
+  assert.match(editing, /data-req-down/);
+  assert.match(editing, /data-req-edit/);
+  assert.match(editing, /data-req-del/);
+  assert.match(editing, />Custom</);
+  assert.doesNotMatch(editing, /type="checkbox"/);
+  assert.match(crewRequirementsHtml({ items: [] }), /No requirements yet/);
   assert.match(officeRequirementsHtml({ items: [], meta: null }), /No requirements yet/);
+  assert.equal(tickWriteBody("op1", true, () => "ts").done, true);
+  assert.equal(tickWriteBody("op1", false, () => "ts").done, false);
   const body = itemWriteBody(poisoned, { companyId: "heartwood", uid: "sam", create: true, serverTimestamp: () => "ts" });
   for (const key of ["poAmount", "quoteAmount", "invoiceAmount", "rate", "tipFee", "price", "cost", "totalEx", "gst"]) {
     assert.equal(Object.hasOwn(body, key), false);
@@ -321,7 +344,7 @@ test("the office tab, the crew tab and the rules are wired, with no prices in th
   assert.match(detail, /No requirements yet|crewRequirementsHtml|mountJobRequirements/);
   assert.match(app, /planRequirementWrite\(seeded/);
   assert.match(sw, /features\/job-requirements\.js/);
-  assert.match(sw, /callup-shell-v171-job-card-edit/);
+  assert.match(sw, /callup-shell-v172-req-readonly/);
   const prod = readFileSync(new URL("../firestore.production.rules", import.meta.url), "utf8");
   const emu = readFileSync(new URL("../emulator/firestore.rules", import.meta.url), "utf8");
   const frag = readFileSync(new URL("../production/firestore.requirements.rules", import.meta.url), "utf8");
