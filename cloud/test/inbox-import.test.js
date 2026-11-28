@@ -205,7 +205,7 @@ test("the app no longer shows Inbox, and still caches the import parser for Job 
   assert.doesNotMatch(app, /collection\(db, "inbox"\)/);
   assert.match(app, /closeInboxRoute/);
   assert.match(sw, /features\/inbox-import\.js/);
-  assert.match(sw, /callup-shell-v175-remove-inbox/);
+  assert.match(sw, /callup-shell-v176-floating-help/);
   // Rules and the box sync stay in place. The app just stops reading inbox/.
   assert.match(readFileSync(new URL("../emulator/firestore.rules", import.meta.url), "utf8"), /match \/inbox\/\{id\}/);
   assert.match(readFileSync(new URL("../production/firestore.inbox.rules", import.meta.url), "utf8"), /BEGIN INBOX IMPORT RULES/);
