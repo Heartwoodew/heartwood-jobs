@@ -49,5 +49,5 @@ test("office app subscribes to older open jobs and merges them into the job list
   assert.match(sw, /"features\/job-window\.js"/);
   assert.match(sw, /"features\/job-lists\.js"/);
 
-  assert.match(sw, /callup-shell-v173-swms-coral/);
+  assert.match(sw, /callup-shell-v174-job-action-bar/);
 });
