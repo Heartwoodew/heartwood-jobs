@@ -5,7 +5,7 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWith
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocFromCache, getDocs, getDocsFromCache, query, where, limit, orderBy, onSnapshot, addDoc, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, arrayUnion, runTransaction, writeBatch, Timestamp,
-  disableNetwork, enableNetwork }
+  disableNetwork, enableNetwork, getCountFromServer }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref as storageRef, uploadBytes, uploadBytesResumable, deleteObject, connectStorageEmulator, listAll, getMetadata, getBlob }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
@@ -14,6 +14,7 @@ import { firebaseConfig, useEmulator, vapidKey } from "./firebase-config.js";
 // below, fetched when that screen opens and prefetched once the first screen has painted.
 import { JOB_MONEY_COLLECTION, jobMoneyDoc, mergeJobMoney, splitJobMoney } from "./features/job-money.js";
 import { OPEN_STATUSES, staleOpenJobs, mergeJobLists, parseHoursInput } from "./features/job-window.js";
+import { doneCutoff, crewCutoff, mergeById, isFallbackError, olderDoneDecision, doneSinceFor, crewJobs, olderDoneNote } from "./features/job-lists.js";
 import {
   DISPATCH_CATEGORIES, approvedSheet, dispatchSettingsHtml, estimateDuration, formatEstimate,
   historyMedians, isManualStart, keepsStart, normaliseTime, planAutoTimes, primaryKey, readDispatchLocal,
@@ -219,7 +220,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v168-profile-lock";
+let SHELL_VERSION = "callup-shell-v169-bounded-lists";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -951,8 +952,9 @@ async function bootSignedIn(user) {
       const u5 = onSnapshot(companyJobs([where("status", "in", [...OPEN_STATUSES])]), s => {
         staleJobs = staleOpenJobs(s.docs.map(d => ({ id: d.id, ...d.data() })), todayStr()); setJobs(); renderAdmin(); queueDispatchPersist(jobs);
       }, e => console.warn("older open jobs", e.code, e.message));
-      // Invoicing: every Done job (any date), admin only.
-      const u2 = onSnapshot(companyJobs([where("status", "==", "Done")]), s => { ui.done = s.docs.map(d => withMoney({ id: d.id, ...d.data() })); donePill(); if (ui.view === "invoices" || ui.view === "completed" || ui.view === "home") renderAdmin(); }, e => console.warn("done jobs", e.code || e.message));
+      // Invoicing: Done jobs, admin only. A live window of the last 90 days (F4); older Done jobs load on demand or
+      // automatically when one may still need invoicing (see features/job-lists.js and startDoneLists).
+      const u2 = startDoneLists();
       const u3 = onSnapshot(query(collection(db, "incidents"), where("companyId", "==", myCompanyId())), s => { ui.incidents = s.docs.map(d => ({ id: d.id, ...d.data() })); ui.perfIncState = "ok"; if (ui.view === "safety" || ui.view === "home" || ui.view === "staff") renderAdmin(); incRefresh(); }, e => { ui.perfIncState = "absent"; console.warn("incidents", e.code); });
       const u4 = onSnapshot(query(collection(db, "invites"), where("tenantId", "==", myTenant()), where("role", "in", [...myInviteRoles()])), s => {
         ui.invites = s.docs.map(d => ({ id: d.id, ...d.data() })); ui.invitesErr = "";
@@ -968,9 +970,25 @@ async function bootSignedIn(user) {
     });
   } else {
     // Operators may only list jobs assigned to them (enforced by firestore.rules).
-    // A date filter on top of array-contains needs an index this app does not add, so crew startup stays this query.
-    const q = companyJobs([where("assigned", "array-contains", user.uid)]);
-    const u1 = onSnapshot(q, s => { jobs = s.docs.map(d => withMoney({ id: d.id, ...d.data() })); renderOperator(); });
+    // F4: assigned jobs dated in the last 45 days or later, plus undated and still-open assigned jobs (indexes
+    // companyId + assigned + date / status). If a query fails (index still building, offline) the crew list falls
+    // back to every assigned job, as before.
+    const mine = where("assigned", "array-contains", user.uid);
+    const crew = { w: [], u: [], o: [], all: null };
+    const paintCrew = () => { jobs = (crew.all || crewJobs(crew.w, crew.u, crew.o)).map(withMoney); renderOperator(); };
+    let crewStops = [];
+    const crewFallback = e => {
+      console.warn("crew jobs", e && (e.code || e.message));
+      if (crew.all || !isFallbackError(e)) return;
+      crewStops.forEach(f => f()); crew.all = [];
+      crewStops = [onSnapshot(companyJobs([mine]), s => { crew.all = s.docs.map(d => ({ id: d.id, ...d.data() })); paintCrew(); })];
+    };
+    crewStops = [
+      onSnapshot(companyJobs([mine, where("date", ">=", crewCutoff(todayStr()))]), s => { crew.w = s.docs.map(d => ({ id: d.id, ...d.data() })); paintCrew(); }, crewFallback),
+      onSnapshot(companyJobs([mine, where("date", "==", "")]), s => { crew.u = s.docs.map(d => ({ id: d.id, ...d.data() })); paintCrew(); }, crewFallback),
+      onSnapshot(companyJobs([mine, where("status", "in", [...OPEN_STATUSES])]), s => { crew.o = s.docs.map(d => ({ id: d.id, ...d.data() })); paintCrew(); }, crewFallback),
+    ];
+    const u1 = () => crewStops.forEach(f => f());
     const stopShared = () => { CHAT.stop(); PUSH.stop(); COMP.stop(); stopPrestartNotices(); stopLocationNotice(); tsStop(); leaveStop(); claimsStop(); clockWatchStop(); stopClientErrors(); leaveCrewScreen(); perfStop(); if (ui.swmsUnsub) ui.swmsUnsub(); };
     unsub = () => { u1(); stopShared(); };
     queueStartup(() => {
@@ -1040,6 +1058,62 @@ function myCompanyId() {
 function myTenant() {
   return myCompanyId();
 }
+// ---- Done jobs (F4, 29 Nov 2026): bounded live window + older on demand. ui.done keeps its old meaning (every Done
+// job the office has loaded); ui.doneOlderState is "idle" (window only), "loading" or "all" (older loaded too).
+let DONE = { recent: [], older: [], stopOlder: null, mode: "" };
+function paintDone() {
+  ui.done = mergeById(DONE.recent, DONE.older).map(withMoney);
+  donePill();
+  if (ui.view === "invoices" || ui.view === "completed" || ui.view === "home" || ui.view === "staff") renderAdmin();
+}
+function startOlderDone(mode = "older", since = "") {
+  // mode "all": the old unbounded Done list (fallback). "older": Done jobs dated before the window (from `since`).
+  const covered = DONE.mode === "all" || (mode === "older" && DONE.mode === "older" && DONE.stopOlder && (DONE.since === "" || (since && since >= DONE.since)));
+  if (covered) return;
+  if (DONE.stopOlder) DONE.stopOlder();
+  DONE.mode = mode; DONE.since = since;
+  ui.doneOlderState = "loading";
+  const cut = doneCutoff(todayStr());
+  const q = mode === "all" ? companyJobs([where("status", "==", "Done")])
+    : companyJobs([where("status", "==", "Done"), ...(since ? [where("date", ">=", since)] : []), where("date", "<", cut)]);
+  DONE.stopOlder = onSnapshot(q, s => {
+    DONE.older = s.docs.map(d => ({ id: d.id, ...d.data() }));
+    ui.doneOlderState = mode === "all" || !since ? "all" : "since";
+    paintDone();
+  }, e => {
+    console.warn("older done jobs", e.code || e.message);
+    if (mode !== "all") { DONE.stopOlder = null; DONE.mode = ""; startOlderDone("all"); }
+  });
+}
+function startDoneLists() {
+  if (DONE.stopOlder) DONE.stopOlder();
+  DONE = { recent: [], older: [], stopOlder: null, mode: "" };
+  ui.doneOlderState = "idle";
+  const cut = doneCutoff(todayStr());
+  const stopRecent = onSnapshot(companyJobs([where("status", "==", "Done"), where("date", ">=", cut)]), s => {
+    DONE.recent = s.docs.map(d => ({ id: d.id, ...d.data() })); paintDone();
+  }, e => { console.warn("done jobs", e.code || e.message); if (isFallbackError(e)) startOlderDone("all"); });
+  // Server counts decide whether older Done jobs must load now. Any failure loads the old full list.
+  const count = cs => getCountFromServer(companyJobs([where("status", "==", "Done"), ...cs])).then(r => r.data().count);
+  Promise.all([
+    count([]), count([where("date", ">=", cut)]), count([where("date", "<", cut)]),
+    count([where("invoiced", "==", true), where("date", "<", cut)]), count([where("invoiceExcluded", "==", true), where("date", "<", cut)]),
+  ]).then(([total, recent, older, olderInvoiced, olderRemoved]) => {
+    const d = olderDoneDecision({ total, recent, older, olderInvoiced, olderRemoved });
+    if (d.load) startOlderDone(d.mode);
+  }).catch(e => { console.warn("done counts", e.code || e.message); startOlderDone("all"); });
+  return () => { stopRecent(); if (DONE.stopOlder) DONE.stopOlder(); DONE.stopOlder = null; DONE.mode = ""; };
+}
+// Banner + button for the Completed and Invoices screens while only the window is loaded.
+function olderDoneHtml() {
+  const st = ui.doneOlderState || "";
+  if (!st || st === "all") return "";
+  return `<p class="sub" id="olderdone">${esc(olderDoneNote(st))}${st === "loading" ? "" : ` <button type="button" class="sm-btn" id="loadolderdone">Load older completed jobs</button>`}</p>`;
+}
+// One delegated listener: the button is re-rendered with every admin repaint.
+document.addEventListener("click", e => {
+  if (e.target && e.target.closest && e.target.closest("#loadolderdone")) { startOlderDone("older"); renderAdmin(); }
+});
 function companyJobs(constraints = []) {
   return query(collection(db, "jobs"), where("companyId", "==", myCompanyId()), ...constraints);
 }
@@ -2495,7 +2569,7 @@ function completedView(all) {
   const cnt = k => pool.filter(j => queueOf(j) === k).length;
   const list = pool.filter(j => queueOf(j) === kind).sort((a, b) => ((b.date || "") + (b.time || "")).localeCompare((a.date || "") + (a.time || "")));
   const xc = canXero() && kind === "Completed"; ui.xcList = xc ? list : [];
-  return `<div class="sm-head"><h1>${kind} jobs</h1>${xc && list.length ? `<button id="xcall" class="sm-btn xero" title="Read-only: looks each job up in Xero. Nothing is created or changed in Xero.">Check all in Xero (${list.length})</button>` : ""}</div>${searchBar()}
+  return `<div class="sm-head"><h1>${kind} jobs</h1>${xc && list.length ? `<button id="xcall" class="sm-btn xero" title="Read-only: looks each job up in Xero. Nothing is created or changed in Xero.">Check all in Xero (${list.length})</button>` : ""}</div>${searchBar()}${olderDoneHtml()}
     <div class="qtabs">${["Completed", "Unsuccessful"].map(k => `<button data-cq="${k}" class="${QCLS[k]} ${kind === k ? "on" : ""}"><span class="qdot ${QCLS[k]}"></span>${k} <span>${cnt(k)}</span></button>`).join("")}</div>
     <table class="jt"><thead><tr><th></th><th>Job #</th><th>Client / Site</th><th>Description</th><th>Scheduled</th><th>Staff</th><th>Status</th>${xc ? "<th>Xero</th>" : ""}</tr></thead>
     <tbody>${groupByDate(list).map(([d, js]) => `<tr class="dayhdr"><td colspan="${xc ? 8 : 7}">${esc(d ? dayLabel(d) : "No date")} <span class="cnt">${js.length}</span></td></tr>${js.map(j => xc ? jobRow(j).replace(/<\/tr>$/, `<td>${xcCell(j)}</td></tr>`) : jobRow(j)).join("")}`).join("") || `<tr><td colspan="7" class="muted pad">No ${kind.toLowerCase()} jobs</td></tr>`}</tbody></table>`;
@@ -3837,7 +3911,7 @@ function hxPanel(ws) {
 function hxSubs() {
   if (ui.hxSub || !me || me.role !== "admin") return;
   ui.hxSub = () => {};
-  ui.hxSub = onSnapshot(query(collection(db, "hoursExports"), where("companyId", "==", myCompanyId()), orderBy("createdAt", "desc")), s => {
+  ui.hxSub = onSnapshot(query(collection(db, "hoursExports"), where("companyId", "==", myCompanyId()), orderBy("createdAt", "desc"), limit(20)), s => {
     ui.hxList = s.docs.slice(0, 20).map(d => ({ id: d.id, ...d.data() }));
     if (ui.hxListErr) { ui.hxListErr = ""; if (!ui.hxBusy) ui.hxErr = ""; }
     if (tsIsAdminSheet() && !ui.tsDirty && !ui.tsEdit) hxPaint();
@@ -5475,11 +5549,19 @@ function ensurePerfWatch() {
       perfRefresh();
     }, () => { ui.perfIncidents = []; ui.perfIncState = "absent"; perfRefresh(); });
   }
-  if (me.role !== "admin" && !ui.perfDoneUnsub) {
-    ui.perfDoneUnsub = onSnapshot(companyJobs([where("status", "==", "Done")]), s => {
+  // F4: Done jobs from the period start (or the 90-day window, whichever is earlier), not every Done job ever.
+  const doneSince = doneSinceFor(period.start, todayStr());
+  if (me.role === "admin" && doneSince < doneCutoff(todayStr())) startOlderDone("older", doneSince);
+  if (me.role !== "admin" && (!ui.perfDoneUnsub || ui.perfDoneSince > doneSince)) {
+    ui.perfDoneUnsub?.();
+    ui.perfDoneSince = doneSince;
+    ui.perfDoneUnsub = onSnapshot(companyJobs([where("status", "==", "Done"), where("date", ">=", doneSince)]), s => {
       ui.perfDone = s.docs.map(d => withMoney({ id: d.id, ...d.data() }));
       perfRefresh();
-    }, () => { ui.perfDone = []; });
+    }, e => {
+      if (!isFallbackError(e)) { ui.perfDone = []; return; }
+      ui.perfDoneUnsub = onSnapshot(companyJobs([where("status", "==", "Done")]), s => { ui.perfDone = s.docs.map(d => withMoney({ id: d.id, ...d.data() })); perfRefresh(); }, () => { ui.perfDone = []; });
+    });
   }
   watchTake5List();
 }
@@ -6355,8 +6437,9 @@ async function resolveSeriesTemplate(job) {
 async function loadSeriesRows(template) {
   const seriesId = template && template.seriesId;
   const memory = (typeof loadedJobs === "function" ? loadedJobs() : (jobs || [])).filter(row => row && row.seriesId === seriesId);
-  const snap = await getDocs(companyJobs([where("status", "in", ["Scheduled", "In progress", "Done"])]));
-  const remote = snap.docs.map(d => withMoney({ id: d.id, ...d.data() }));
+  // F4: only this series' jobs (companyId + seriesId equality, no composite index), not every open or Done job.
+  const snap = seriesId ? await getDocs(companyJobs([where("seriesId", "==", seriesId)])) : { docs: [] };
+  const remote = snap.docs.map(d => withMoney({ id: d.id, ...d.data() })).filter(j => ["Scheduled", "In progress", "Done"].includes(j.status));
   const byId = new Map();
   for (const row of [...memory, ...remote]) {
     if (row && row.seriesId === seriesId && row.id !== template.id) byId.set(row.id, row);
@@ -7767,7 +7850,7 @@ function invoicesView() {
        ${ui.inv === "numbered" ? `<button id="imark" class="sm-btn primary" ${sel.length ? "" : "disabled"}>Mark invoiced (${sel.length})</button>${canXero() ? ` <button id="ixero" class="sm-btn xero" title="Creates DRAFT invoices in Xero (not approved, not emailed). If one is still waiting after 30 minutes it says so, and you can use Download Xero CSV." ${sel.length ? "" : "disabled"}>Send to Xero as draft (${sel.length})</button>` : ""}` : ""}`;
   return `<div class="sm-head"><h1>Invoices</h1>${canFindPo() && PO_LOOKUP_AUTOMATIC ? `<button id="findall" class="sm-btn" title="Run Find PO on every open and not-yet-invoiced job">🔎 Find all POs</button>` : ""}<span class="sub">Next invoice number: <b id="inext">${nextInvoiceGuess()}</b></span></div>
     ${searchBar()}${strip}
-    <div class="qtabs">${tab("ready", "Ready to invoice", ready)}${tab("numbered", canXero() ? "Invoiced (numbered, import into Xero)" : "Invoiced (numbered)", numbered)}${tab("recent", "Recent (last 30 days)", recent)}${tab("removed", "Removed", removed)}</div>
+    ${olderDoneHtml()}<div class="qtabs">${tab("ready", "Ready to invoice", ready)}${tab("numbered", canXero() ? "Invoiced (numbered, import into Xero)" : "Invoiced (numbered)", numbered)}${tab("recent", "Recent (last 30 days)", recent)}${tab("removed", "Removed", removed)}</div>
     <div class="filters">${acts}<label class="ck sub"><input type="checkbox" id="iall"> select all</label>
       <span class="sub">${canSeeMoney() ? `Selected total ${money(tot(sel)) || "$0.00"} ex GST` : ""}</span>
       <span class="sub muted" style="margin-left:auto">${ui.inv === "ready" ? (canXero() ? "Completed jobs with no invoice number. Price and description save as you type. Send to Xero assigns numbers and queues DRAFT invoices (not approved or emailed). Invoice date = job date, due +7 days." : "Completed jobs with no invoice number. Price and description save as you type. Invoice date = job date, due +7 days.") : ui.inv === "numbered" ? (canXero() ? "Import the CSV into Xero, then Mark invoiced." : "Import the CSV, then Mark invoiced.") : ""}</span></div>

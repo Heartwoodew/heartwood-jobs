@@ -174,6 +174,7 @@ export function query(ref, ...extras) {
 export function where(field, op, value) { return { _where: { field, op, value } }; }
 export function orderBy() { return {}; }
 export function limitToLast() { return {}; }
+export function limit() { return {}; }
 export function serverTimestamp() { return { _server: true }; }
 export function deleteField() { return { _delete: true }; }
 function chatStamp(value) {
@@ -222,6 +223,11 @@ export function getDocFromCache(ref) {
 }
 export function getDocsFromCache(ref) { return getDocs(ref); }
 export function disableNetwork() { return Promise.resolve(); }
+// F4: Done-job start-up counts. Zero everywhere, so the app keeps the 90-day window only.
+export function getCountFromServer(ref) {
+  record("getCountFromServer", { col: ref && ref._col });
+  return Promise.resolve({ data: () => ({ count: 0 }) });
+}
 export function enableNetwork() { return Promise.resolve(); }
 export function getDocs(ref) {
   const col = ref && ref._col;
