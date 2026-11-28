@@ -1069,9 +1069,7 @@ service cloud.firestore {
       return fleetHasProfile() && "tenantId" in fleetProfile() && fleetProfile().tenantId is string && fleetProfile().tenantId.size() > 0;
     }
     function fleetCallerTenant() {
-      return fleetExplicitTenant()
-        ? fleetProfile().tenantId
-        : ((fleetHasProfile() || fleetIsAlex() || fleetIsPatrick()) ? "heartwood" : "");
+      return fleetHasProfile() ? docCompany(fleetProfile()) : ((fleetIsAlex() || fleetIsPatrick()) ? "heartwood" : "");
     }
     function fleetMember(tenantId) {
       return fleetSignedIn()
@@ -1496,7 +1494,7 @@ service cloud.firestore {
     function tsHeartwoodAdmin() {
       return isAlex() || isPatrick() || (
         hasProfile() && profile().role == "admin"
-        && (!("tenantId" in profile()) || profile().tenantId == "heartwood")
+        && docCompany(profile()) == "heartwood"
       );
     }
     function tsMine(id) {
@@ -1637,10 +1635,7 @@ service cloud.firestore {
         && tenantId.matches('^[a-z0-9][a-z0-9-]{0,39}$')
         && (
           ((isAlex() || isPatrick()) && tenantId == "heartwood")
-          || (hasProfile() && (
-            ("tenantId" in profile() && profile().tenantId == tenantId)
-            || (!("tenantId" in profile()) && tenantId == "heartwood")
-          ))
+          || (hasProfile() && docCompany(profile()) == tenantId)
         );
     }
     // Clock-off after a break and a machine pick used to hit Firestore's 1000-expression limit (permission-denied):

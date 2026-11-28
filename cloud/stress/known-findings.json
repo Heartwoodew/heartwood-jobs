@@ -1,11 +1,6 @@
 {
   "_comment": "Ops that currently fail for a known, reported reason. CI stays green on these and fails on anything new. Remove an entry when its fix lands (the run then fails if the op still misbehaves, proving the fix).",
   "ops": {
-    "attack.legacyAdmin.readHeartwoodExport": "F2 hxAdmin/tsHeartwoodAdmin default a missing tenantId to heartwood",
-    "attack.legacyAdmin.listHeartwoodTimesheets": "F2",
-    "attack.legacyAdmin.getHeartwoodTimesheet": "F2",
-    "attack.legacyAdmin.createHeartwoodExport": "F2",
-    "attack.legacyAdmin.markHeartwoodSheetSent": "F2",
     "hot.company.txBump": "F3 companyStatsBump intermittently hits the 1000-expression cap",
     "hot.company.txBump(sequential)": "F3"
   },
