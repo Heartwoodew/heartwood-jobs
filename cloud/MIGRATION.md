@@ -1,3 +1,13 @@
+## Crew map: drop the sharing-limit paragraph, keep the map key (not deployed)
+
+Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+The Home crew map card no longer shows the paragraph above the map that explained why a phone browser stops sharing when the screen is locked, and that a faded dot is the last reported position. The map itself, the note under the map (blue / grey / amber dots), the legend chips (Clocked on, Stale, Clocked off, Today's job), and the crew list stay as they are. The unused `LIVE_LIMIT_NOTE` string is removed. `.crew-note` stays, because the status line, loading state, empty list and paused-company message still use it.
+
+Service worker `callup-shell-v170-crew-map-text`. Main is `callup-shell-v168-profile-lock`. A parallel fix PR is taking `callup-shell-v169-bounded-lists`, so this shell is v170 so they do not clash.
+
+After review, and only when the owner says merge: hosting only. Build a fresh folder with `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f`. No rules deploy, no functions deploy, no index deploy, no Storage change, no Stripe change, no backfill.
+
 ## Stress-test fixes: permissions gap, duplicate customer emails, slow loading (not deployed)
 
 Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production, and no email was sent while building it. The branch also carries the emulator-only stress harness (`npm run stress`), which found these.

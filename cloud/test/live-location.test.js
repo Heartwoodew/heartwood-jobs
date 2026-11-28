@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  COMPANY_TIME_ZONE, CREW_UNSHARED, LIVE_LIMIT_NOTE, LIVE_SHARE_TEXT, MAP_LIBRARY, MAP_OFFLINE, MAP_TILES, SHARE_FIX_WAIT_MS, SHARE_MIN_METRES, SHARE_MIN_MS,
+  COMPANY_TIME_ZONE, CREW_UNSHARED, LIVE_SHARE_TEXT, MAP_LIBRARY, MAP_OFFLINE, MAP_TILES, SHARE_FIX_WAIT_MS, SHARE_MIN_METRES, SHARE_MIN_MS,
   SHOW_AFTER_CLOCK_OFF, STALE_MINUTES,
   canSeeCrewMap, clockOffLocationUpdate, companySharesLocation, companyTimeZone, crewListHtml, crewMapModel, crewMapNotice, crewPinNote, haversineMetres, homeCrewSlot, isPositionStale, jobPoint,
   lastSeenLabel, liveCollectionPath, liveLocationBody, mapFailureStatus, seenClock, shareIndicator, shouldSendPosition, showOnCrewMap,
@@ -110,7 +110,6 @@ test("the map shows clocked-on crew and today's job pins, with no prices", () =>
   assert.equal(shareIndicator({ clockedOn: true, sharing: "off" }).text, "Location off");
   assert.equal(shareIndicator({ clockedOn: false, sharing: "gps" }).visible, false);
   assert.equal(shareIndicator({ clockedOn: true, sharing: "ask" }).text, LIVE_SHARE_TEXT);
-  assert.match(LIVE_LIMIT_NOTE, /locked/);
 });
 
 test("every company keeps the last position, fades it after 10 minutes, and keeps it after clock off", () => {
@@ -275,12 +274,37 @@ test("pinned jobs stay on the map when nobody is clocked on, with no prices", ()
   assert.equal(jobPoint({ address: "9 Other St", geo: { lat: -27.4, lng: 153.4, query: "somewhere else" } }), null);
 });
 
+
+test("the crew map keeps the map key and drops the sharing-limit paragraph", () => {
+  const app = read("../../app/app.js");
+  const src = read("../../app/features/live-location.js");
+  const screen = app.slice(app.indexOf("function crewMapScreen"), app.indexOf("function homeCrewCard"));
+  const status = app.slice(app.indexOf("function paintCrewMapStatus"), app.indexOf("function bindCrewMapRetry"));
+  assert.doesNotMatch(screen, /A phone browser can't keep sharing/);
+  assert.doesNotMatch(screen, /A dot stays at the last place that phone reported/);
+  assert.doesNotMatch(screen, /LIVE_LIMIT_NOTE/);
+  assert.doesNotMatch(app, /LIVE_LIMIT_NOTE/);
+  assert.doesNotMatch(src, /LIVE_LIMIT_NOTE/);
+  assert.doesNotMatch(src, /A phone browser can't keep sharing/);
+  assert.match(status, /Blue dots are people clocked on/);
+  assert.match(status, /Grey dots are a last position older than/);
+  assert.match(status, /Amber dots are today's jobs that already have a map pin/);
+  assert.match(screen, /crew-legend/);
+  assert.match(screen, /Clocked on/);
+  assert.match(screen, /Stale/);
+  assert.match(screen, /Clocked off/);
+  assert.match(screen, /Today's job/);
+  assert.match(screen, /id="crewmap"/);
+  assert.match(screen, /id="crewlist"/);
+  assert.match(screen, /id="crewmapstatus"/);
+});
+
 test("the map library is not part of the offline shell", () => {
   const sw = read("../../app/sw.js");
   const app = read("../../app/app.js");
   const css = read("../../app/styles.css");
 
-  assert.match(sw, /callup-shell-v169-bounded-lists/);
+  assert.match(sw, /callup-shell-v170-crew-map-text/);
   assert.match(app, /releaseLiveDoc/);
   assert.match(app, /clockOffLocationUpdate/);
   assert.match(app, /SHOW_AFTER_CLOCK_OFF/);
