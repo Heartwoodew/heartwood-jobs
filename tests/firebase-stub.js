@@ -176,7 +176,9 @@ export function orderBy() { return {}; }
 export function limit() { return {}; }
 export function limitToLast() { return {}; }
 export function writeBatch() {
-  return { set() {}, update() {}, delete() {}, commit() { return Promise.resolve(); } };
+  const batch = { set() {}, update() {}, delete() {} };
+  batch.commit = () => Promise.resolve(record("writeBatch", {}));
+  return batch;
 }
 export function serverTimestamp() { return { _server: true }; }
 export function deleteField() { return { _delete: true }; }
