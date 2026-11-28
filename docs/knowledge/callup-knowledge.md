@@ -658,21 +658,23 @@ The live security rules for incidents are **GAP** (not in this repo). The emulat
 
 ## SWMS list
 
-SWMS are **Heartwood-only for now**. `companySwms` in `app/features/swms-sign.js` uses `isHeartwoodCompany` from `app/features/company.js`. Company id `heartwood`, and a missing company id (legacy Heartwood records), get the five documents below. Other companies start with none, including a new sign-up and a test company.
+SWMS are **Heartwood-only for now**. `companySwms` in `app/features/swms-sign.js` uses `isHeartwoodCompany` from `app/features/company.js`. Company id `heartwood`, and a missing company id (legacy Heartwood records), get the seven documents below. Other companies start with none, including a new sign-up and a test company.
 
 An empty list means no SWMS reminder on admin Home or operator Today, no Sign SWMS prompt, and no due or overdue counts. A job hides **View SWMS**. The SWMS screen says `No SWMS set up for your company yet.` It does not list Heartwood titles and it does not build a placeholder PDF. Incidents keep working unchanged.
 
-`app/features/swms-sign.js` `SWMS`, version `2026-07` (`SWMS_VERSION`):
+`app/features/swms-sign.js` `SWMS`, version `2026-11` (`SWMS_VERSION`, set label `November 2026`). This is the official 25 November 2026 pack Heartwood sent to Coral Homes. The PDF bytes are not in the repo. A signature stored as `2026-07` is an old version until that person signs again. Screw piers are a Heartwood service and are not one of these documents. Rock breaking is not a Heartwood activity and is not listed.
 
-| Id | Title |
-| --- | --- |
-| `working-near-roads` | Working near roads |
-| `mobile-plant` | Mobile plant |
-| `working-with-silica` | Working with silica |
-| `hazardous-substances` | Hazardous substances |
-| `electrical` | Electrical & underground services |
+| Id | Title | Short |
+| --- | --- | --- |
+| `mobile-plant` | Powered mobile plant | Plant |
+| `excavation-earthworks` | Excavation, earthworks and trenching | Excavation |
+| `working-near-roads` | Working near roads and traffic | Roads |
+| `electrical` | Work near underground and overhead services | Services |
+| `working-with-silica` | Working with silica | Silica |
+| `hazardous-substances` | Hazardous substances | Haz subs |
+| `site-cleaning` | Site cleaning | Site clean |
 
-The one-line blurbs in that array are labels, not the SWMS text. `placeholderLines` (lines 70–81) says the official PDF is not in the repository and not to send the placeholder to a client.
+The one-line blurbs in that array are labels, not the SWMS text. `placeholderLines` says the official PDF is not in the repository, names the set `November 2026`, and says not to send the placeholder to a client. `tools/upload_swms_chunks.py` only prints a dry-run and a backup plan. It does not upload.
 
 ## Sign
 
@@ -687,7 +689,7 @@ Entry points: SWMS screen, the reminder banner, a job’s **View SWMS**, operato
 5. **Sign SWMS** stays disabled until the PDF was opened, the box is ticked, the ink length is more than 8 pointer samples, and the name is at least 2 characters (line 2471).
 6. The PNG must be at most 90000 characters or the error is `Signature too large, please clear and sign again.` (line 2504).
 
-The write is `swmsSignatures` via `swmsSignatureData` (`swms-sign.js` lines 52–66): uid, name, swms id and title, version `2026-07`, optional job id and label, signature, `signedAtMs`, `expiresAtMs` 12 calendar months later (`addMonths`), device user agent. The page also sends `signedAt: serverTimestamp()` (line 2506).
+The write is `swmsSignatures` via `swmsSignatureData`: uid, name, swms id and title, version `2026-11`, optional job id and label, signature, `signedAtMs`, `expiresAtMs` 12 calendar months later (`addMonths`), device user agent. The page also sends `signedAt: serverTimestamp()`.
 
 Rules paste (`cloud/emulator/firestore.rules` lines 327–331, and `cloud/production/firestore.swms.rules`): read your own signatures, or an admin (Alex, Patrick, or profile role admin) reads all. Create only, with the field checks including signature size and expiry between 364 and 367 days. Update and delete are false. Publishing that paste is **GAP**.
 
@@ -700,20 +702,20 @@ Toast: `Signed {title} · valid to {date}`. Save failure: `Could not save: {code
 | State | When | Label in the module |
 | --- | --- | --- |
 | none | no signature | Not signed |
-| old | `version` is not `2026-07` | New version – re-sign |
+| old | `version` is not `2026-11` | New version – re-sign |
 | exp | expiry is now or past | Expired |
 | due | expiry is inside 30 days (`SWMS_DUE_DAYS`) | Due soon |
 | ok | otherwise | Signed |
 
 The page rewrites ok / due / exp labels with Brisbane dates (`swmsStatus`, `app/app.js` lines 2372–2378).
 
-`swmsReminderHtml` shows when the company's list is non-empty and any document is not `ok`. Today that list is Heartwood's five. Other companies get no reminder. It is on admin Home and on the operator Today screen.
+`swmsReminderHtml` shows when the company's list is non-empty and any document is not `ok`. Today that list is Heartwood's seven. Other companies get no reminder. It is on admin Home and on the operator Today screen.
 
 Everyone subscribes to their own signatures. Admins also subscribe to the whole collection (`swmsSub`, lines 2389–2395). A listen error is `console.warn` only.
 
 ## Admin register and PDF
 
-`swmsAdminHtml` (lines 2415–2436) is under the SWMS screen for `me.role === "admin"`: per person, five columns, overdue count, due-soon count, and every signature including replaced ones.
+`swmsAdminHtml` is under the SWMS screen for `me.role === "admin"`: per person, seven columns (`swmsShort`), overdue count, due-soon count, and every signature including replaced ones.
 
 **View signature** shows the stored PNG (`sigDetail`, lines 2437–2445). It includes the uid.
 
@@ -1199,7 +1201,7 @@ Provenance: `gh pr list` and `gh pr view` on 2026-11-08; `git show` of the three
 | No straight-line distance as drive kilometres | `route-config.js` line 10 |
 | Quote total blocked until every used rate is set | `quotes.js` `calcQuote` |
 | One category per quote; spoil must not be saved on a backslab description | quotes step 0; `editJob` lines 1265–1267 |
-| SWMS signature PNG data URL ≤ 90000 characters; 12 calendar months; five document ids for Heartwood only. Other companies start with none | `signSwms`; `companySwms` in `swms-sign.js`; SWMS rules |
+| SWMS signature PNG data URL ≤ 90000 characters; 12 calendar months; seven document ids for Heartwood only (`2026-11`). Other companies start with none | `signSwms`; `companySwms` in `swms-sign.js`; SWMS rules |
 | SWMS official PDF absent from git | `swms-sign.js` lines 1–3 |
 | Export zip refuses above 32 MiB | `MAX_EXPORT_BYTES` |
 | Timesheet lunch 30 minutes on every complete day | `TS_LUNCH` |

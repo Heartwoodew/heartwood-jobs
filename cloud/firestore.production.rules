@@ -1357,8 +1357,9 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // SWMS PDFs (base64 chunks, uploaded by tools/upload_swms.py). Any logged-in worker reads; only Alex / the box write.
+    // SWMS PDFs (base64 chunks). tools/upload_swms_chunks.py plans the November 2026 upload and does not write.
     // Heartwood's own SWMS PDFs: Heartwood staff only. Other companies see the labelled placeholder.
+    // Comment only. Do not publish this rules file from the SWMS catalogue change.
     match /swmsChunks/{cid} { allow read: if isWorker() && notOtherCompany(); allow write: if isOwner() || isSync(); }
     // Clients + contacts (supervisor / accounts names, mobiles, emails from builders' emails). Workers read (job Supervisor
     // card, tap-to-call); admins (Alex, Patrick, box) add/edit.

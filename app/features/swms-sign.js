@@ -2,27 +2,38 @@ import { isHeartwoodCompany } from "./company.js";
 import { DEFAULT_ORG, POWERED_BY, PRODUCT_NAME } from "../org-settings.js";
 
 // SWMS sign-off maths and the signature document shape.
-// The July 2026 PDFs are not in this repository. Nothing here invents
-// hazards, controls, or work methods. A missing PDF stays a placeholder.
+// Official 25 November 2026 pack. Heartwood-only. The PDFs are not in this
+// repository. Nothing here invents hazards, controls, or work methods.
+// A missing PDF stays a labelled placeholder. Screw piers are a Heartwood
+// service but are not in this pack.
 
-export const SWMS_VERSION = "2026-07";
+export const SWMS_VERSION = "2026-11";
+export const SWMS_SET_LABEL = "November 2026";
 export const SWMS_VALID_MONTHS = 12;
 export const SWMS_DUE_DAYS = 30;
 
+// id, title, one-line label, short column header. Official order.
 export const SWMS = [
-  ["working-near-roads", "Working near roads", "Traffic, plant near live lanes"],
-  ["mobile-plant", "Mobile plant", "Excavators, loaders, tippers"],
-  ["working-with-silica", "Working with silica", "Dust from cutting, digging, concrete"],
-  ["hazardous-substances", "Hazardous substances", "Fuels, oils, chemicals"],
-  ["electrical", "Electrical & underground services", "Energised installations, services strikes"],
+  ["mobile-plant", "Powered mobile plant", "Excavator, skid steer, tipper and trailer", "Plant"],
+  ["excavation-earthworks", "Excavation, earthworks and trenching", "Cut and fill, trenches, benching", "Excavation"],
+  ["working-near-roads", "Working near roads and traffic", "Plant near live lanes and estate roads", "Roads"],
+  ["electrical", "Work near underground and overhead services", "BYDA, services strikes, overhead lines", "Services"],
+  ["working-with-silica", "Working with silica", "Dust from cutting, digging, concrete", "Silica"],
+  ["hazardous-substances", "Hazardous substances", "Fuels, oils, chemicals", "Haz subs"],
+  ["site-cleaning", "Site cleaning", "Spoil and rubble load-out, site trim", "Site clean"],
 ];
 
 export const SWMS_IDS = SWMS.map(row => row[0]);
 
+export function swmsShort(id) {
+  const row = SWMS.find(item => item[0] === id);
+  return row ? row[3] : "";
+}
+
 // Shown on the SWMS screen when this company has no documents.
 export const SWMS_EMPTY = "No SWMS set up for your company yet.";
 
-// Heartwood keeps the five documents above. Every other company, including a
+// Heartwood keeps the seven documents above. Every other company, including a
 // new sign-up and a test company, starts with none. A missing company id is
 // Heartwood (legacy records). isHeartwoodCompany owns that rule.
 export function companySwms(companyId) {
@@ -135,7 +146,7 @@ export function placeholderLines(title, orgName = DEFAULT_ORG.name) {
     "is not in the jobs app repository and was not found",
     "in the company library (swmsChunks).",
     "Document name: " + String(title || "SWMS"),
-    "Set: July 2026",
+    "Set: " + SWMS_SET_LABEL,
     "Do not send this file to a client as the SWMS.",
     "No hazards, controls or work methods are written here.",
     POWERED_BY,

@@ -86,7 +86,7 @@ test("phone SWMS sign-off, admin list, and signed PDF", async () => {
     assert.equal(rec.jobId, "j2");
     assert.match(rec.jobLabel, /2402/);
     assert.match(rec.jobLabel, /Brightvale/);
-    assert.equal(rec.version, "2026-07");
+    assert.equal(rec.version, "2026-11");
     assert.equal(typeof rec.signedAtMs, "number");
     assert.ok(rec.expiresAtMs > rec.signedAtMs);
     assert.deepEqual(sign.errors, []);

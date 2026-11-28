@@ -25,7 +25,7 @@ import {
   bindDescriptionPicker, collectSuggestions, descriptionPickerHtml, detailsFromClient, emailsFromRecipientDoc,
   inputAttrs, listsHtml, loadBook, matchClient, prefillPatch, pushRecentEmail, rememberBook, saveBook, unionEmails,
 } from "./features/autofill.js";
-import { SWMS, SWMS_EMPTY, SWMS_VERSION, sigMs, sigExp, latestSig, statusOf, swmsSignatureData, buildPlaceholderPdf, companySwms, swmsReminderModel, swmsSignoffOrg } from "./features/swms-sign.js";
+import { SWMS, SWMS_EMPTY, SWMS_SET_LABEL, SWMS_VERSION, sigMs, sigExp, latestSig, statusOf, swmsSignatureData, buildPlaceholderPdf, companySwms, swmsReminderModel, swmsSignoffOrg, swmsShort } from "./features/swms-sign.js";
 import {
   acceptLoadingHtml, acceptScreenModel, acceptViewHtml, buildInviteDraft, inviteFailureText,
   newInviteToken, pendingInviteForEmail, staffViewHtml, appOriginFor, invitableRoles, CREW_ROLES, inviteLockId, inviteLockDocId, dispatchRoster,
@@ -220,7 +220,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v172-req-readonly";
+let SHELL_VERSION = "callup-shell-v173-swms-coral";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -9396,7 +9396,7 @@ function myIncidentsHtml() {
     <div class="hbody"><div class="hcl">${esc(r.type)}</div><div class="sub">${esc(fmtDT(r.occurredAt))} · ${esc(r.location || "")}</div></div><span class="qpill ${incCls(r)}">${esc(r.status)}</span></div>`).join("")}</div>`;
 }
 
-// ------------------------------------------------------------------ SWMS (Safe Work Method Statements, Jul 2026)
+// ------------------------------------------------------------------ SWMS (Safe Work Method Statements, November 2026)
 // Official PDFs are not in this repository. When swmsChunks has the file, that PDF is used.
 // When it does not, the app opens a placeholder page that is explicitly not a SWMS.
 const swmsCache = {}, swmsBin = {}, swmsPlaceholder = {};
@@ -9443,7 +9443,7 @@ const swmsList = (jobId = "") => `<div class="swlistwrap"><div class="swlist">${
     <button type="button" class="swopen" data-swmsf="${id}"><span class="swic">📄</span><span><b>${t}</b><small>${d}</small></span></button>
     <div class="swst"><span class="swpill ${st.cls}" data-swstatus="${st.k}">${st.k === "ok" ? "✔ " : st.k === "due" ? "⏳ " : "✖ "}${esc(st.label)}</span>
       <button type="button" class="swbtn ${st.k === "ok" ? "" : "primary"}" data-swsign="${id}" data-job="${esc(jobId)}">${st.k === "none" ? "Read & sign" : st.k === "ok" ? "Sign again" : "Re-sign"}</button></div></div>`).join("")}</div>
-  <p class="sub muted">${esc(orgSettings().name)} SWMS · version July 2026 · tap a title to read the PDF. Signatures last 12 months. A signature due within 30 days asks you to sign again. ${esc(POWERED_BY)}.</p></div>`;
+  <p class="sub muted">${esc(orgSettings().name)} SWMS · version ${esc(SWMS_SET_LABEL)} · tap a title to read the PDF. Signatures last 12 months. A signature due within 30 days asks you to sign again. ${esc(POWERED_BY)}.</p></div>`;
 function swmsView() {
   if (!companyHasSwms()) return `<div class="sm-head"><h1>SWMS</h1></div>${swmsEmptyHtml()}`;
   return `<div class="sm-head"><h1>SWMS</h1></div>${swmsReminderHtml()}<h3 class="swh">My signatures</h3>${swmsList()}${me.role === "admin" ? swmsAdminHtml() : ""}`;
@@ -9461,12 +9461,11 @@ function swmsAdminHtml() {
   const people = [...new Map([...staff.filter(s => s.uid).map(s => [useEmulator && s.uid === ALEX_UID ? "ALEX_UID" : s.uid, s.name]), ...all.map(s => [s.uid, s.name])]).entries()];
   const cells = people.map(([uid, name]) => ({ uid, name, sts: catalogue.map(([id]) => swmsStatus(latestSig(all, uid, id))) }));
   const over = cells.filter(c => c.sts.some(s => s.k !== "ok" && s.k !== "due")).length, dueN = cells.filter(c => c.sts.some(s => s.k === "due")).length;
-  const short = { "working-near-roads": "Roads", "mobile-plant": "Plant", "working-with-silica": "Silica", "hazardous-substances": "Haz subs", "electrical": "Electrical" };
   const rows = [...all].sort((a, b) => sigMs(b) - sigMs(a));
-  const cards = `<div class="swpeople">${cells.map(c => `<article class="swperson"><b>${esc(c.name)}</b>${c.sts.map((s, i) => `<div class="swprow"><span>${short[catalogue[i][0]]}</span><span class="swpill ${s.cls}" data-swstatus="${s.k}" ${s.sig ? `data-swsig="${esc(s.sig.id)}"` : ""}>${esc(swFlag(s))}</span></div>`).join("")}</article>`).join("")}</div>`;
+  const cards = `<div class="swpeople">${cells.map(c => `<article class="swperson"><b>${esc(c.name)}</b>${c.sts.map((s, i) => `<div class="swprow"><span>${esc(swmsShort(catalogue[i][0]))}</span><span class="swpill ${s.cls}" data-swstatus="${s.k}" ${s.sig ? `data-swsig="${esc(s.sig.id)}"` : ""}>${esc(swFlag(s))}</span></div>`).join("")}</article>`).join("")}</div>`;
   return `<h3 class="swh">Team status <span class="swpill sw-exp">${over} overdue or missing</span> <span class="swpill sw-due">${dueN} due soon</span></h3>
   ${cards}
-  <div class="swtablewrap team"><table class="swtable"><thead><tr><th>Worker</th>${catalogue.map(([id]) => `<th>${short[id]}</th>`).join("")}</tr></thead><tbody>
+  <div class="swtablewrap team"><table class="swtable"><thead><tr><th>Worker</th>${catalogue.map(([id]) => `<th>${esc(swmsShort(id))}</th>`).join("")}</tr></thead><tbody>
   ${cells.map(c => `<tr><td><b>${esc(c.name)}</b></td>${c.sts.map(s => `<td><span class="swpill ${s.cls}" data-swstatus="${s.k}" ${s.sig ? `data-swsig="${esc(s.sig.id)}"` : ""}>${esc(swFlag(s))}</span></td>`).join("")}</tr>`).join("")}
   </tbody></table></div>
   ${swmsDownloadHtml()}
@@ -9496,7 +9495,7 @@ function signSwms(id, jobId) {
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   if (jobId && !opts.some(j => j.id === jobId)) { const j = jobs.find(x => x.id === jobId); if (j) opts.unshift(j); }
   const jl = j => `#${jobNo(j)} · ${j.address || ""}`;
-  const v = incOverlay(`<h3>✍ Sign SWMS</h3><div class="swsh"><b>${esc(title)}</b><small>${esc(desc)} · version July 2026</small></div>
+  const v = incOverlay(`<h3>✍ Sign SWMS</h3><div class="swsh"><b>${esc(title)}</b><small>${esc(desc)} · version ${esc(SWMS_SET_LABEL)}</small></div>
     <div class="swstep"><span class="n">1</span><div><b>Read the SWMS</b><button type="button" class="swbtn wide" id="swread">📄 Open ${esc(title)} SWMS</button><iframe id="swframe" class="swframe" hidden title="SWMS document"></iframe><p class="swph" id="swph" hidden></p></div></div>
     <label class="swck"><input type="checkbox" id="swok"> <span>I have read and understood this SWMS and will follow it.</span></label>
     <div class="swstep"><span class="n">2</span><div><b>Job</b> <small class="muted">(optional)</small>
