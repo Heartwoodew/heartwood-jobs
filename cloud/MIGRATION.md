@@ -1,3 +1,11 @@
+## Job card quick edit for date and crew (not deployed)
+
+Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+On the job detail card, tapping When or Staff opens a quick editor (date, start time and hours; or a multi-select of active staff). Saving uses the same `writeJob` path and fields as Save Job on the Details form (`date`, `time`, `durationHrs`, `timeSource`, `assigned`, `assignedNames`, `editedInApp`, `updatedAt`, `updatedBy`, and `seriesException` on a series occurrence), then refreshes the header, the Details fields, and the planner via `queueDispatchPersist`. The overlay is drawn inside the job dialog so it works on iPhone Safari. Tiles are tappable only when `canUpdateJobs()` is true: Heartwood admin only; other companies admin, manager, or supervisor. Crew see the tiles read-only. No prices are shown. Firestore rules are unchanged.
+
+Service worker `callup-shell-v171-job-card-edit` (hosting). v169 and v170 are reserved for parallel PRs. Deploy only when the owner says merge: hosting from a fresh clone with `bash tools/build-callup-hosting.sh` and `--config cloud/firebase.hosting.json`. No rules or functions deploy.
+
 ## Crew map: drop the sharing-limit paragraph, keep the map key (not deployed)
 
 Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.

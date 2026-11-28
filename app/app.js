@@ -220,7 +220,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v170-crew-map-text";
+let SHELL_VERSION = "callup-shell-v171-job-card-edit";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -6860,14 +6860,170 @@ function editJob(j) {
   };
 }
 
+function jobFactWhenInner(j) {
+  return `<small>When</small><b>${j.date ? esc(shortDate(j.date)) : "Unscheduled"}</b><span class="sub">${esc(j.time || "")}${j.durationHrs ? " · " + esc(j.durationHrs) + "h" : ""}</span>`;
+}
+function jobFactStaffInner(j) {
+  const names = namesOf(j);
+  return `<small>Staff</small><b>${names.length ? esc(names.map(label).join(", ")) : `<span class="unal">Unallocated</span>`}</b>`;
+}
+const JOB_FACT_AFFORD = `<span class="kf-affordance" aria-hidden="true"></span>`;
+function jobFactTile(kind, inner, canEdit, aria) {
+  if (!canEdit) return `<div class="kf kf-${kind}">${inner}</div>`;
+  return `<button type="button" class="kf kf-${kind} kf-edit" data-quick="${kind}" aria-label="${esc(aria)}">${inner}${JOB_FACT_AFFORD}</button>`;
+}
+function closeJobQuickEditor(dialog) {
+  if (!dialog) return;
+  dialog.querySelectorAll(".jc-quick").forEach(el => el.remove());
+}
+function paintJobFactTiles(form, job) {
+  const canEdit = canUpdateJobs();
+  const when = form.querySelector(".kf-when");
+  const staffTile = form.querySelector(".kf-staff");
+  if (when) when.innerHTML = jobFactWhenInner(job) + (canEdit ? JOB_FACT_AFFORD : "");
+  if (staffTile) staffTile.innerHTML = jobFactStaffInner(job) + (canEdit ? JOB_FACT_AFFORD : "");
+}
+function syncJobFormSchedule(form, data, timeTouched) {
+  if (form.date && data.date !== undefined) form.date.value = data.date || "";
+  if (form.time && data.time !== undefined) {
+    form.time.value = data.time || "";
+    if (timeTouched) form.time.dataset.touched = "1";
+  }
+  if (form.durationHrs && data.durationHrs !== undefined) form.durationHrs.value = data.durationHrs == null ? "" : data.durationHrs;
+  if (data.assignedNames) {
+    const lower = new Set(data.assignedNames.map(n => String(n).toLowerCase()));
+    form.querySelectorAll("[name=assigned]").forEach(cb => {
+      const person = staff.find(s => skey(s) === cb.value);
+      cb.checked = !!(person && lower.has(person.name.toLowerCase()));
+    });
+    refreshJobLeaveWarn(form);
+  }
+}
+async function saveJobQuickPatch(job, form, patch, opts = {}) {
+  if (!canUpdateJobs()) { toast("You don't have permission to change this job."); return false; }
+  const date = patch.date !== undefined ? patch.date : job.date;
+  const names = patch.assignedNames || namesOf(job);
+  if (!confirmIfOnLeave(date, names)) return false;
+  const prevDate = job.date;
+  const data = { ...patch, editedInApp: true, updatedAt: serverTimestamp(), updatedBy: me.uid };
+  if (job.seriesRole === "occurrence") data.seriesException = true;
+  const write = writeJob(job.id, data);
+  try {
+    const result = await settleOrQueue(write);
+    if (result.queued) write.catch(e => toast("Job not saved: " + (e.code || e.message)));
+    const local = { ...patch };
+    Object.assign(job, local, { editedInApp: true });
+    if (job.seriesRole === "occurrence") job.seriesException = true;
+    syncJobFormSchedule(form, local, opts.timeTouched);
+    paintJobFactTiles(form, job);
+    queueDispatchPersist([...(jobs || []).filter(x => x.id !== job.id), { ...job }], [data.date || prevDate, prevDate].filter(Boolean));
+    toast(result.queued ? "Saved on this phone. It uploads when you have signal." : "Saved");
+    return true;
+  } catch (e) {
+    toast("Not saved: " + ((e && (e.code || e.message)) || "failed"));
+    return false;
+  }
+}
+function bindJobQuickEditor(dialog, wrap, onSave) {
+  const form = wrap.querySelector("form");
+  wrap.querySelector("[data-x]").onclick = () => closeJobQuickEditor(dialog);
+  wrap.addEventListener("click", ev => { if (ev.target === wrap) closeJobQuickEditor(dialog); });
+  let busy = false;
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (busy) return;
+    busy = true;
+    const btn = form.querySelector("[type=submit]");
+    if (btn) btn.disabled = true;
+    try { if (await onSave(form)) closeJobQuickEditor(dialog); }
+    finally { busy = false; if (btn) btn.disabled = false; }
+  };
+}
+function openJobWhenEditor(dialog, form, job) {
+  closeJobQuickEditor(dialog);
+  const wrap = document.createElement("div");
+  wrap.className = "jc-quick";
+  wrap.setAttribute("role", "dialog");
+  wrap.setAttribute("aria-modal", "true");
+  wrap.setAttribute("aria-label", "Edit date, start time and hours");
+  const dateVal = esc((form.date && form.date.value) || job.date || "");
+  const timeVal = esc((form.time && form.time.value) || job.time || "");
+  const hrsVal = esc((form.durationHrs && form.durationHrs.value) ?? (job.durationHrs ?? ""));
+  wrap.innerHTML = `<form class="embox msheet jc-quick-box">
+    <h3>When</h3>
+    <div class="row"><label>Date<input type="date" name="date" value="${dateVal}"></label>
+      <label>Start<input type="time" name="time" value="${timeVal}"></label></div>
+    <label>Hours<input type="number" step="any" min="0" max="999" inputmode="decimal" name="durationHrs" value="${hrsVal}"></label>
+    <p class="sub">Change the start time to pin it. Leave it and the board spaces this job. Hours on the job do not change timesheets.</p>
+    <button type="submit" class="mbtn complete">Save</button>
+    <button type="button" class="mbtn" data-x>Cancel</button></form>`;
+  dialog.appendChild(wrap);
+  const timeInput = wrap.querySelector("[name=time]");
+  if (timeInput) timeInput.addEventListener("input", () => { timeInput.dataset.touched = "1"; });
+  bindJobQuickEditor(dialog, wrap, async quick => {
+    const timeTouched = quick.time.dataset.touched === "1";
+    return saveJobQuickPatch(job, form, {
+      date: quick.date.value,
+      time: quick.time.value,
+      durationHrs: parseHoursInput(quick.durationHrs.value),
+      timeSource: timeTouched || isManualStart(job) ? "manual" : "auto",
+    }, { timeTouched });
+  });
+  const first = wrap.querySelector("[name=date]");
+  if (first && first.focus) first.focus();
+}
+function openJobStaffEditor(dialog, form, job) {
+  closeJobQuickEditor(dialog);
+  const wrap = document.createElement("div");
+  wrap.className = "jc-quick";
+  wrap.setAttribute("role", "dialog");
+  wrap.setAttribute("aria-modal", "true");
+  wrap.setAttribute("aria-label", "Edit staff");
+  const cur = namesOf(job).map(n => n.toLowerCase());
+  const boxes = [...form.querySelectorAll("[name=assigned]")];
+  const checked = new Set(boxes.length
+    ? boxes.filter(x => x.checked).map(x => x.value)
+    : staff.filter(s => cur.includes(s.name.toLowerCase())).map(s => skey(s)));
+  wrap.innerHTML = `<form class="embox msheet jc-quick-box">
+    <h3>Staff</h3>
+    <fieldset class="staffs">${staff.map(s => `<label class="ck"><input type="checkbox" name="assigned" value="${esc(skey(s))}" ${checked.has(skey(s)) ? "checked" : ""}> <span class="av">${esc(s.name[0])}</span>${esc(label(s.name))}</label>`).join("")}</fieldset>
+    <p class="sub muted">No one ticked = Unallocated. ${esc(syncNote("Saved to the app, then synced at the next sync.", "Saved straight away."))}</p>
+    <button type="submit" class="mbtn complete">Save</button>
+    <button type="button" class="mbtn" data-x>Cancel</button></form>`;
+  dialog.appendChild(wrap);
+  bindJobQuickEditor(dialog, wrap, async quick => {
+    const picked = [...quick.querySelectorAll("[name=assigned]:checked")].map(x => staff.find(s => skey(s) === x.value)).filter(Boolean);
+    return saveJobQuickPatch(job, form, {
+      assigned: picked.filter(s => s.uid).map(s => s.uid),
+      assignedNames: picked.map(s => s.name),
+    });
+  });
+}
+function wireJobFactsQuickEdit(dialog, form, job) {
+  if (!canUpdateJobs()) return;
+  const when = form.querySelector("[data-quick=when]");
+  const staffBtn = form.querySelector("[data-quick=staff]");
+  if (when) when.onclick = () => openJobWhenEditor(dialog, form, job);
+  if (staffBtn) staffBtn.onclick = () => openJobStaffEditor(dialog, form, job);
+  if (!dialog.dataset.quickEsc) {
+    dialog.dataset.quickEsc = "1";
+    dialog.addEventListener("cancel", ev => {
+      if (!dialog.querySelector(".jc-quick")) return;
+      ev.preventDefault();
+      closeJobQuickEditor(dialog);
+    });
+  }
+}
+
 function jobTabs(d, j) {
   const f = d.querySelector("#jf"), top = f.querySelector(".jc-top"), body = f.querySelector(".jc-body");
-  const names = namesOf(j), q = queueOf(j);
+  const q = queueOf(j), canEditFacts = canUpdateJobs();
   const st = j.status === "Done" ? `<span class="qpill q-comp">Work completed</span>` : j.status === "In progress" ? ipPill(j) || `<span class="qpill ip">In progress</span>` : `<span class="qpill ${QCLS[q]}">${esc(q)}</span>`;
   top.insertAdjacentHTML("afterend", `<div class="jc-facts">
     <div class="kf kf-addr"><small>Address</small><b>${j.address ? `<a href="${mapsUrl(j.address)}" target="_blank" rel="noopener">📍 ${esc(j.address)}</a>` : "—"}</b><span class="sub">${esc(j.client || "")}</span></div>
-    <div class="kf"><small>When</small><b>${j.date ? esc(shortDate(j.date)) : "Unscheduled"}</b><span class="sub">${esc(j.time || "")}${j.durationHrs ? " · " + esc(j.durationHrs) + "h" : ""}</span></div>
-    <div class="kf"><small>Staff</small><b>${names.length ? esc(names.map(label).join(", ")) : `<span class="unal">Unallocated</span>`}</b></div>
+    ${jobFactTile("when", jobFactWhenInner(j), canEditFacts, "Edit date, start time and hours")}
+    ${jobFactTile("staff", jobFactStaffInner(j), canEditFacts, "Edit staff")}
     <div class="kf"><small>PO</small><b>${j.po ? esc(j.po) : `<span class="nopo">No PO</span>`}</b></div>
     <div class="kf"><small>Status</small><b class="pstack">${st}</b></div>${canXero() && q === "Completed" ? `<div class="kf kf-xero"><small>Xero</small><b>${xcCell(j)}</b></div>` : ""}</div>
     <div class="jc-tabs" role="tablist">${[["details", "Details"], ["req", "Requirements"], ["chat", "Chat"], ["photos", "Photos"], ["sup", "Supervisor"], ["safety", "Safety"], ["hist", "History"]].map(([k, l]) => `<button type="button" role="tab" data-jt="${k}">${l}${k === "chat" ? CHAT.badge("job_" + j.id) : ""}</button>`).join("")}</div>`);
@@ -6898,6 +7054,7 @@ function jobTabs(d, j) {
   const openChat = ui.openJobChat && !n;
   ui.openJobChat = false;
   show(openChat ? "chat" : "details");
+  wireJobFactsQuickEdit(d, f, j);
 }
 // ------------------------------------------------------------------ invoicing (admin only)
 // Invoice fields live on the job doc: invoiceNo (text), invoiceDescription, invoiceContact,
