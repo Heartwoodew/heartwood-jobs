@@ -8,7 +8,6 @@ export const LIVE_SHARE_TEXT = "Your location is shared with your managers only 
 export const GPS_REMIND_BODY = "Please turn on location sharing — clock on in CallUp, allow location, and keep CallUp open on site.";
 export const GPS_REMIND_SENT = "Reminder sent";
 export const GPS_REMIND_NONE = "No device registered — ask them to open CallUp";
-export const LIVE_LIMIT_NOTE = "A phone browser can't keep sharing once the phone is locked or CallUp isn't on screen. The time is when that phone last sent a position.";
 export const CREW_UNSHARED = "Clocked on, location not shared";
 export const MAP_OFFLINE = "The map needs a connection. The list below still shows who is clocked on.";
 export const MAP_LIBRARY = "The map couldn't load. Tap Retry. The list below still shows who is clocked on.";

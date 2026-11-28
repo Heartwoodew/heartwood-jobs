@@ -67,7 +67,7 @@ import {
   paidShift, periodOpenForWorker, prestartStatus, sheetHours, sheetLock, shiftHours, sortedEntries, stampText, clockFailureText,
 } from "./features/timesheet.js";
 import {
-  LIVE_LIMIT_NOTE, LIVE_SHARE_TEXT, SHARE_FIX_WAIT_MS, SHARE_MIN_MS, SHOW_AFTER_CLOCK_OFF, STALE_MINUTES, canSeeCrewMap, clockOffLocationUpdate,
+  LIVE_SHARE_TEXT, SHARE_FIX_WAIT_MS, SHARE_MIN_MS, SHOW_AFTER_CLOCK_OFF, STALE_MINUTES, canSeeCrewMap, clockOffLocationUpdate,
   companySharesLocation, companyTimeZone, crewListHtml, crewMapModel,
   crewMapNotice, crewPinNote, homeCrewSlot, jobPoint, liveCollectionPath, liveLocationBody, locationRemindBannerHtml, mapFailureStatus, shareIndicator, shouldSendPosition,
 } from "./features/live-location.js";
@@ -220,7 +220,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v169-bounded-lists";
+let SHELL_VERSION = "callup-shell-v170-crew-map-text";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -4640,7 +4640,6 @@ function canUpdateJobs() {
 }
 function crewMapScreen() {
   return `<div class="crew-map-wrap">
-    <p class="crew-note">${esc(LIVE_LIMIT_NOTE)} A dot stays at the last place that phone reported. It fades after ${STALE_MINUTES} minutes without an update${SHOW_AFTER_CLOCK_OFF ? ", and stays faded after clock off" : ""}.</p>
     <div class="crew-map-frame">
       <div id="crewmap" class="crew-map" role="region" aria-label="Live crew map"></div>
       <p id="crewmapempty" class="crew-map-note" hidden></p>
