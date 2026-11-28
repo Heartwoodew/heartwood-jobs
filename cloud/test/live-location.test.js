@@ -304,7 +304,7 @@ test("the map library is not part of the offline shell", () => {
   const app = read("../../app/app.js");
   const css = read("../../app/styles.css");
 
-  assert.match(sw, /callup-shell-v173-swms-coral/);
+  assert.match(sw, /callup-shell-v174-job-action-bar/);
   assert.match(app, /releaseLiveDoc/);
   assert.match(app, /clockOffLocationUpdate/);
   assert.match(app, /SHOW_AFTER_CLOCK_OFF/);

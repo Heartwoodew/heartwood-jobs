@@ -1,3 +1,11 @@
+## Job detail action bar fits a phone (not deployed)
+
+Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+On a ~375pt iPhone the job card's sticky footer was a single non-wrapping flex row, so Email job was clipped on the left and the row could overflow. Secondary actions (Email job, Start Take 5 when it is on and not already done, Quote this job for people who can quote) now wrap in a compact grid above Close and a prominent Save Job. The bar respects the iOS safe-area inset, does not scroll sideways, and on phones and tablets sits below the scroll area so it cannot cover the form. The quote wizard footer is unchanged. Crew job screens still use their own stacked buttons.
+
+Service worker `callup-shell-v174-job-action-bar` (hosting). v169–v173 are reserved for parallel PRs. Deploy only when the owner says merge: hosting from a fresh folder with `bash tools/build-callup-hosting.sh` and `--config cloud/firebase.hosting.json --project heartwood-9f37f`. No rules deploy. No functions deploy.
+
 ## Heartwood SWMS November 2026 Coral pack (not deployed)
 
 Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production Firestore, Storage, Hosting, or Functions. No email is sent. Official SWMS PDFs are not in git.
