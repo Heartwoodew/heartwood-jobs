@@ -50,8 +50,8 @@ test("Help? is a 44px navy and amber pill, above page content, below overlays, a
   // Hidden while the help panel, crew job actions, or an open Done pill need the corner.
   assert.match(css, /body:has\(#helppanel\) #helpbtn\.help-fab/);
   assert.match(css, /body\.operator:has\(\.mactions:not\(\[hidden\]\)\) #helpbtn\.help-fab/);
-  // The job-card footer CSS is left to the parallel HEA-51 change.
-  assert.doesNotMatch(css, /jc-foot-secondary/);
+  // The job-card footer CSS belongs to the HEA-51 action bar change (PR 152, now on main); Help? leaves it alone.
+  assert.doesNotMatch(fab, /jc-foot-secondary/);
 });
 
 test("scroll containers keep the last row clear of Help?", () => {
