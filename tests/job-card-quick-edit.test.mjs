@@ -14,7 +14,7 @@ assert.ok(helpersAt > 0 && tabsAt > helpersAt && invoiceAt > tabsAt, "quick-edit
 const helpers = app.slice(helpersAt, tabsAt);
 const tabs = app.slice(tabsAt, invoiceAt);
 
-const SHELL = "callup-shell-v176-floating-help";
+const SHELL = "callup-shell-v177-crew-legend";
 
 test("When and Staff tiles are tappable only when canUpdateJobs is true", () => {
   assert.match(tabs, /const q = queueOf\(j\), canEditFacts = canUpdateJobs\(\);/);

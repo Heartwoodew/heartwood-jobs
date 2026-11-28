@@ -49,5 +49,5 @@ test("office app subscribes to older open jobs and merges them into the job list
   assert.match(sw, /"features\/job-window\.js"/);
   assert.match(sw, /"features\/job-lists\.js"/);
 
-  assert.match(sw, /callup-shell-v176-floating-help/);
+  assert.match(sw, /callup-shell-v177-crew-legend/);
 });

@@ -67,7 +67,7 @@ import {
   paidShift, periodOpenForWorker, prestartStatus, sheetHours, sheetLock, shiftHours, sortedEntries, stampText, clockFailureText,
 } from "./features/timesheet.js";
 import {
-  LIVE_SHARE_TEXT, SHARE_FIX_WAIT_MS, SHARE_MIN_MS, SHOW_AFTER_CLOCK_OFF, STALE_MINUTES, canSeeCrewMap, clockOffLocationUpdate,
+  LIVE_SHARE_TEXT, SHARE_FIX_WAIT_MS, SHARE_MIN_MS, SHOW_AFTER_CLOCK_OFF, canSeeCrewMap, clockOffLocationUpdate,
   companySharesLocation, companyTimeZone, crewListHtml, crewMapModel,
   crewMapNotice, crewPinNote, homeCrewSlot, jobPoint, liveCollectionPath, liveLocationBody, locationRemindBannerHtml, mapFailureStatus, shareIndicator, shouldSendPosition,
 } from "./features/live-location.js";
@@ -212,7 +212,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v176-floating-help";
+let SHELL_VERSION = "callup-shell-v177-crew-legend";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -4634,7 +4634,7 @@ function crewMapScreen() {
       <div id="crewmap" class="crew-map" role="region" aria-label="Live crew map"></div>
       <p id="crewmapempty" class="crew-map-note" hidden></p>
     </div>
-    <p id="crewmapstatus" class="crew-note"></p>
+    <p id="crewmapstatus" class="crew-note" hidden></p>
     <button type="button" id="crewmapretry" class="sm-btn" hidden>Retry</button>
     <p class="crew-legend"><span class="crew-dot crew"></span> Clocked on <span class="crew-dot stale"></span> Stale ${SHOW_AFTER_CLOCK_OFF ? `<span class="crew-dot off"></span> Clocked off ` : ""}<span class="crew-dot job"></span> Today's job</p>
     <div id="crewlist"><p class="crew-note">Loading crew…</p></div>
@@ -4683,13 +4683,17 @@ function paintCrewMapStatus(model, failure) {
   }
   if (retry) retry.hidden = !(failure && failure.retry);
   if (!status) return;
-  if (failure) { status.textContent = failure.text; return; }
-  if (ui.crewErr) { status.textContent = "The crew list isn't available on this sign-in."; return; }
-  const parts = [];
-  if (notice && !gps) parts.push(notice);
-  else parts.push(`Blue dots are people clocked on. Grey dots are a last position older than ${STALE_MINUTES} minutes${SHOW_AFTER_CLOCK_OFF ? ", or someone who has clocked off" : ""}. Amber dots are today's jobs that already have a map pin.`);
-  if (gap) parts.push(gap);
-  status.textContent = parts.join(" ");
+  let text = "";
+  if (failure) text = failure.text;
+  else if (ui.crewErr) text = "The crew list isn't available on this sign-in.";
+  else {
+    const parts = [];
+    if (notice && !gps) parts.push(notice);
+    if (gap) parts.push(gap);
+    text = parts.join(" ");
+  }
+  status.hidden = !text;
+  status.textContent = text;
 }
 function bindCrewMapRetry() {
   const btn = document.getElementById("crewmapretry");
@@ -4717,7 +4721,7 @@ function paintCrew() {
   const status = document.getElementById("crewmapstatus");
   if (!companySharesLocation({ status: ui.companyStatus }) || ui.crewErr === "paused") {
     list.innerHTML = `<p class="crew-note">Location sharing is off while this company is paused.</p>`;
-    if (status) status.textContent = "A paused company cannot see or share locations.";
+    if (status) { status.hidden = false; status.textContent = "A paused company cannot see or share locations."; }
     const retry = document.getElementById("crewmapretry");
     if (retry) retry.hidden = true;
     const note = document.getElementById("crewmapempty");
