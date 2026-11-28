@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, query, where } from "firebase/firestore";
+import { SWMS } from "../../app/features/swms-sign.js";
 
 const ALEX = "1JKLsoxkQNfkphBBO0vDz2ziEyj2";
 const OP = "op1";
@@ -431,6 +432,22 @@ test("second-company audit: Heartwood admins, clients, SWMS, receipts, Find PO, 
   await assertSucceeds(setDoc(doc(bo, "swmsSignatures/bs3"), { ...sig, companyId: "bravo" }));
   await assertFails(setDoc(doc(bo, "swmsSignatures/bs4"), { ...sig, companyId: "heartwood" }));
   await assertSucceeds(setDoc(doc(op, "swmsSignatures/hs1"), { ...sig, uid: OP, name: "Sam", companyId: "heartwood" }));
+  const now = Date.now();
+  const heartwoodSig = {
+    uid: OP, name: "Sam", swmsTitle: "SWMS", version: "2026-11", jobId: "", jobLabel: "",
+    sig: "data:image/png;base64," + "A".repeat(40),
+    signedAt: serverTimestamp(), signedAtMs: now, expiresAtMs: now + 365 * 24 * 3600 * 1000,
+    device: "test", companyId: "heartwood",
+  };
+  for (const [id] of SWMS) {
+    await assertSucceeds(setDoc(doc(op, "swmsSignatures", "seven-" + id), { ...heartwoodSig, swmsId: id }));
+  }
+  for (const id of ["made-up-method", "screw-pier", "rock-breaking"]) {
+    await assertFails(setDoc(doc(op, "swmsSignatures", "bad-" + id), { ...heartwoodSig, swmsId: id }));
+  }
+  const stranger = db("no-profile");
+  await assertFails(setDoc(doc(stranger, "swmsSignatures/nope-excavation"), { ...heartwoodSig, uid: "no-profile", swmsId: "excavation-earthworks" }));
+  await assertFails(setDoc(doc(stranger, "swmsSignatures/nope-clean"), { ...heartwoodSig, uid: "no-profile", swmsId: "site-cleaning" }));
 
   // Receipts: other companies must tag their own company, so they never reach Heartwood's Hubdoc queue.
   const r = { uid: "bravoOp", status: "queued", supplier: "Shop", amountInc: 5 };

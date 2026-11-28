@@ -1423,7 +1423,7 @@ service cloud.firestore {
              "signedAt", "signedAtMs", "expiresAtMs", "device", "companyId"])
         && docData().keys().hasAll(["uid", "name", "swmsId", "version", "sig", "signedAt"])
         && docData().signedAt == request.time
-        && docData().swmsId in ["working-near-roads", "mobile-plant", "working-with-silica", "hazardous-substances", "electrical"]
+        && docData().swmsId in ["working-near-roads", "mobile-plant", "working-with-silica", "hazardous-substances", "electrical", "excavation-earthworks", "site-cleaning"]
         &&textLen(docData().name, 2, 80)
         && docData().sig is string && docData().sig.size() < 100000
         && docData().sig.matches("data:image/png;base64,[A-Za-z0-9+/=]+");
@@ -1641,7 +1641,7 @@ service cloud.firestore {
       }
       function swmsIdOk() {
         return docData().swmsId is string
-          && docData().swmsId.matches('^(working-near-roads|mobile-plant|working-with-silica|hazardous-substances|electrical)$');
+          && docData().swmsId.matches('^(working-near-roads|mobile-plant|working-with-silica|hazardous-substances|electrical|excavation-earthworks|site-cleaning)$');
       }
       function swmsSigOk() {
         return textLen(docData().sig, 32, 90000)

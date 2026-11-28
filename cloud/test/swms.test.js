@@ -128,6 +128,12 @@ test("SWMS signature rules are an additive block and do not touch receipts, fina
   assert.match(rulesSlice(frag), /docData\(\)\.uid == request\.auth\.uid/);
   assert.match(rulesSlice(frag), /signedAt == request\.time/);
   assert.match(rulesSlice(frag), /allow update, delete: if false/);
+  const prod = readFileSync(new URL("../firestore.production.rules", import.meta.url), "utf8");
+  const allow = "working-near-roads|mobile-plant|working-with-silica|hazardous-substances|electrical|excavation-earthworks|site-cleaning";
+  assert.match(rulesSlice(frag), new RegExp(allow.replace(/[|]/g, "\\|")));
+  assert.match(prod, new RegExp(allow.replace(/[|]/g, "\\|")));
+  assert.match(prod, /"excavation-earthworks", "site-cleaning"/);
+  assert.doesNotMatch(prod, /screw-pier|rock-breaking/);
   assert.doesNotMatch(rulesSlice(frag), /match \/receipts\/|match \/xeroQueue\/|match \/jobs\/|finance|SCHEDULING_APPROVED/);
   assert.doesNotMatch(rulesSlice(frag), /match \/b\/\{bucket\}/);
   const storage = readFileSync(new URL("../emulator/storage.rules", import.meta.url), "utf8");

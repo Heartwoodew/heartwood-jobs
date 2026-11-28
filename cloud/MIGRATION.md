@@ -4,7 +4,7 @@ Do not deploy from this branch. Do not merge it from the agent. Nothing here wri
 
 Heartwood's catalogue is the seven documents sent to Coral Homes on 26 Nov 2026 (HEW-SWMS-001 to 007, signed 25 Nov 2026). `SWMS_VERSION` is `2026-11`, so a signature stored as `2026-07` shows as an old version until that person signs again. Other companies still start with no SWMS. `tools/upload_swms_chunks.py` prints a dry-run and a backup plan. `--apply` refuses. `APPLY_SWMS_CHUNKS` does not enable a write.
 
-Service worker `callup-shell-v173-swms-coral` (hosting). Deploy only when the owner says merge, and only after a backup of `swmsChunks` and an explicit go-ahead to upload the PDFs. No functions deploy. The production rules edit is a comment only; do not publish a ruleset from this change. The signature allow-list still names the original five ids, so `excavation-earthworks` and `site-cleaning` cannot be saved until a later, separately approved rules change. The original five ids can be re-signed.
+Service worker `callup-shell-v173-swms-coral` (hosting). Deploy only when the owner says merge, and only after a backup of `swmsChunks` and an explicit go-ahead to upload the PDFs. No functions deploy. The signature allow-list now names all seven ids (`excavation-earthworks` and `site-cleaning` added to the original five) in `firestore.production.rules`, `emulator/firestore.rules`, and `production/firestore.swms.rules`. Do not publish that ruleset from this change. After merge, and only when the owner says so, publish `cloud/firestore.production.rules` with a dry run first so the two new documents can be signed.
 
 ## Job requirements are a plain list, not a tick list (not deployed)
 
