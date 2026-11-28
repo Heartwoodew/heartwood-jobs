@@ -1,3 +1,19 @@
+## Job requirements are a plain list, not a tick list (not deployed)
+
+Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+Alex (29 Nov 2026): the Requirements tab should show what the job standard is. Items do not need to be ticked. The four full-width Up / Down / Edit / Delete buttons per item were cluttered.
+
+What changed:
+- Crew and office both see a clean read-only list of job standards. There are no checkboxes and no completion state in the UI.
+- Stored `done`, `doneBy` and `doneAt` fields are left on existing items and still preserved when a template is applied again. The tab no longer reads or writes them.
+- Office roles that could already edit (admin, manager, supervisor, including Heartwood supervisors on requirements) get an "Edit requirements" toggle that reveals compact inline up / down / edit / delete buttons. Apply template, add a line, and notes stay available.
+- No "requirements not ticked" warning or gate was found on close, Take 5, or anywhere else, so none was removed.
+- No PDF or email currently prints requirements. A shared `requirementsListHtml` helper is the plain list to use if one is added later.
+- Firestore rules are unchanged. Assigned crew can still tick at the rules layer; the UI no longer does. No rules or functions deploy.
+
+Service worker `callup-shell-v172-req-readonly` (hosting only). v169–v171 are reserved for parallel PRs. Deploy only when the owner says merge: hosting from a fresh clone with `bash tools/build-callup-hosting.sh` and `--config cloud/firebase.hosting.json`. No Firestore rules, Storage rules, or functions.
+
 ## Job card quick edit for date and crew (not deployed)
 
 Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
@@ -126,7 +142,7 @@ After review, and only when the owner says merge:
 
 ## Job requirements (merged as PR 139)
 
-Office job cards have a Requirements tab after Details. Crew have a Requirements tab beside Job and Chat, with the words read-only and tick boxes only. A new Coral Homes job, including one saved from the inbox form, copies the Coral pack plus the Heartwood backslab, site-clean and spoil lines. Any other new job copies the Heartwood default checklist. The office can switch template afterwards. Custom lines stay when a template is applied again. There is no Coral call-up parser until a real work-order email exists. The cost-code map is the hook for that later change. Crew do not see prices.
+Office job cards have a Requirements tab after Details. Crew have a Requirements tab beside Job and Chat. The original release showed tick boxes; a later change (callup-shell-v172-req-readonly) made both views a plain list of job standards. A new Coral Homes job, including one saved from the inbox form, copies the Coral pack plus the Heartwood backslab, site-clean and spoil lines. Any other new job copies the Heartwood default checklist. The office can switch template afterwards. Custom lines stay when a template is applied again. There is no Coral call-up parser until a real work-order email exists. The cost-code map is the hook for that later change. Crew do not see prices.
 
 Service worker `callup-shell-v161-requirements`. That rules deploy is what pushed the compiled rules over 256000 bytes. Do not deploy those rules again until the size comes down.
 

@@ -169,6 +169,6 @@ test("help answers every role from the knowledge list and hides money from crew"
   const officeAnswer = await askHelp("How do I add a job?", office, async () => ({ enabled: true, reply: "Open Jobs and tap New Job." }));
   assert.equal(officeAnswer.source, "helper");
   assert.equal(helpVisible({ uid: "owner", role: "admin", companyId: "brand-new" }), true);
-  assert.match(sw, /callup-shell-v171-job-card-edit/);
+  assert.match(sw, /callup-shell-v172-req-readonly/);
   assert.match(sw, /features\/help\.js/);
 });
