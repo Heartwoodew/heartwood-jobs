@@ -201,15 +201,7 @@ let receiptDownloadName = name => name;
 let receiptObjectName = name => name;
 let receiptStoragePath = () => "";
 let RECEIPT_MAX_BYTES = 8 * 1024 * 1024;
-let addressWithSuburb = value => value || "";
-let bulkCandidates = () => [];
 let canImportInbox = me => !!(me && (me.role === "admin" || me.role === "manager" || me.role === "supervisor" || me.staffRole === "manager" || me.staffRole === "supervisor"));
-let composeAddress = () => "";
-let defaultImportMode = () => "job";
-let duplicateWarning = () => "";
-let findExistingJob = () => null;
-let isImported = () => false;
-let parseInboxEmail = () => ({});
 let forwardScreenHtml = () => "";
 let jobFromDraft = () => ({ ok: false, reason: "loading" });
 let inboundToken = () => "";
@@ -220,7 +212,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v174-job-action-bar";
+let SHELL_VERSION = "callup-shell-v175-remove-inbox";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -287,7 +279,7 @@ function loadFeaturePack() {
     ({ assignmentWarning, cellLeaveText, certificateContentType, certificateObjectName, certificateStoragePath, leaveCreateBody, leaveDecisionBody, leaveScreenHtml, newLeaveId, plannerLeaveHtml, saveCertificate, certificateDownloadName, weekLeaveHtml } = leave);
     ({ ACCOUNTS_TO, XLSX_MIME, buildHoursReport, deliverHoursFile, exportFileName, newExportId, reportSheets, xlsxBytes } = hours);
     ({ claimCreateBody, claimDecisionBody, claimsScreenHtml, newClaimId, receiptContentType, receiptDownloadName, receiptObjectName, receiptStoragePath, RECEIPT_MAX_BYTES } = claims);
-    ({ addressWithSuburb, bulkCandidates, canImportInbox, composeAddress, defaultImportMode, duplicateWarning, findExistingJob, isImported, parseInboxEmail } = inbox);
+    ({ canImportInbox } = inbox);
     ({ startDesktopInstall, refreshDesktopBanner, desktopBannerWouldShow } = desktop);
     ({ forwardScreenHtml, jobFromDraft, inboundToken, collectSupervisorEmails, normalizeSupervisorEmail, readDraftEdits, INBOUND_DOMAIN } = inbound);
     ({ SHELL_VERSION, prepareTicket, ticketDialogHtml, ticketFailureText, newTicketId, compressTicketShot, screenshotUploadPlan, masterTicketsHtml, ticketPage } = supportTickets);
@@ -486,6 +478,7 @@ function goHelp(view) {
   if (panel) panel.remove();
   if (!me) return;
   const admin = me.role === "admin" && !ui.myJobs;
+  if (view === "inbox") view = "home";
   if (admin) {
     ui.view = view === "timesheet" ? "timesheet" : view;
     ui.navOpen = false;
@@ -2417,21 +2410,21 @@ function queueOf(j) {
 const jobNo = j => j.sm8JobNo ? j.sm8JobNo : companyJobPrefix(orgSettings()) + "-" + String(j.id || "").slice(-4).toUpperCase();
 const firstLine = s => String(s || "").split(/\n|\. /)[0];
 const shortDate = s => s ? new Date(s + "T00:00:00Z").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "Unscheduled";
-const NAV = [["home", "⌂", "Home"], ["compliance", "🚐", "Compliance"], ["prestart", "☑", "Prestart"], ["take5", "✋", "Take 5s"], ["chat", "💬", "Team chat"], ["dispatch", "▦", "Dispatch Board"], ["capacity", "▦", "Capacity"], ["jobs", "☰", "Jobs"], ["unscheduled", "◷", "Unscheduled"], ["quotes", "✎", "Quotes"], ["completed", "✔", "Completed"], ["crew", "⌖", "Crew map"], ["safety", "⚠", "Safety"], ["swms", "📋", "SWMS"], ["clients", "👤", "Clients"], ["staff", "👥", "Staff"], ["inbox", "✉", "Inbox", 0, 1], ["forward", "📨", "Job email"],
+const NAV = [["home", "⌂", "Home"], ["compliance", "🚐", "Compliance"], ["prestart", "☑", "Prestart"], ["take5", "✋", "Take 5s"], ["chat", "💬", "Team chat"], ["dispatch", "▦", "Dispatch Board"], ["capacity", "▦", "Capacity"], ["jobs", "☰", "Jobs"], ["unscheduled", "◷", "Unscheduled"], ["quotes", "✎", "Quotes"], ["completed", "✔", "Completed"], ["crew", "⌖", "Crew map"], ["safety", "⚠", "Safety"], ["swms", "📋", "SWMS"], ["clients", "👤", "Clients"], ["staff", "👥", "Staff"], ["forward", "📨", "Job email"],
   ["invoices", "$", "Invoices"], ["reports", "📈", "Reports", 1], ["myjobs", "👷", "My jobs"], ["timesheet", "⏱", "Timesheet"], ["leave", "🌴", "Leave"], ["claims", "🧾", "Reimbursements"], ["reimb", "💵", "Receipt ledger", 0, 1], ["settings", "⚙", "Company"], ["master", "▣", "Master"]];
 ui.view = "home"; ui.queue = "All"; ui.dview = "week"; ui.wk = 0; ui.q = "";
 const PHONE = matchMedia("(max-width:760px)");
 const TOUCH = matchMedia("(pointer:coarse)");
 PHONE.addEventListener?.("change", () => { if (me && me.role === "admin") renderAdmin(); });
 // Grouped side menu: top items, then collapsible groups (open/closed remembered on this device; the group holding the current screen is always open).
-const NAV_TOP = ["home", "chat", "inbox", "forward", "clients", "staff", "master"];
+const NAV_TOP = ["home", "chat", "forward", "clients", "staff", "master"];
 const NAV_FOOT = ["settings"];
 const NAV_GROUPS = [["jobs", "☰", "Jobs", ["dispatch", "capacity", "jobs", "unscheduled", "quotes", "completed", "myjobs", "crew"]], ["money", "$", "Money", ["invoices", "claims", "reimb", "timesheet", "leave"]], ["safety", "⚠", "Safety", ["safety", "swms", "prestart", "take5", "compliance"]]];
 const NAV_LBL = { safety: "Incidents" };
 ui.navCol = (() => { try { return JSON.parse(localStorage.getItem("hwNavCol") || "{}"); } catch { return {}; } })();
 function shell(inner) {
   const cur = NAV.find(n => n[0] === ui.view);
-  const item = k => { const x = NAV.find(n => n[0] === k); if (!x || x[3] || (k === "inbox" ? !canImport() : (x[4] && !isOwner())) || (k === "forward" && !canForward()) || (k === "invoices" && (!me || me.role !== "admin")) || (k === "staff" && !canInvite()) || (k === "quotes" && !canQuote()) || (k === "capacity" && !canSeeCapacity()) || (k === "compliance" && !COMP.canSee()) || (k === "prestart" && !COMP.canPrestart()) || (k === "take5" && !take5EntryVisible({ enabled: ui.take5On !== false })) || (k === "crew" && !canSeeCrewMap(me))) return "";
+  const item = k => { const x = NAV.find(n => n[0] === k); if (!x || x[3] || (x[4] && !isOwner()) || (k === "forward" && !canForward()) || (k === "invoices" && (!me || me.role !== "admin")) || (k === "staff" && !canInvite()) || (k === "quotes" && !canQuote()) || (k === "capacity" && !canSeeCapacity()) || (k === "compliance" && !COMP.canSee()) || (k === "prestart" && !COMP.canPrestart()) || (k === "take5" && !take5EntryVisible({ enabled: ui.take5On !== false })) || (k === "crew" && !canSeeCrewMap(me))) return "";
     const badge = k === "chat" ? CHAT.badge("staff") : "";
     if (k === "master" && !(me && me.platformOwner)) return "";
     return `<button class="sm-nav ${ui.view === k ? "on" : ""}" data-view="${k}" title="${esc(NAV_LBL[k] || x[2])}"><span class="ic">${x[1]}</span><span class="lbl">${esc(NAV_LBL[k] || x[2])}</span>${badge}</button>`; };
@@ -3200,10 +3193,8 @@ const canSeeCapacity = () => canSeeMoney();
 const crewText = t => canSeeMoney() ? String(t ?? "") : noDollars(t);
 const canInvite = () => !!(me && (me.role === "admin" || me.role === "manager" || me.role === "supervisor" || me.staffRole === "manager" || me.staffRole === "supervisor"));
 const canEditTitles = () => !!(me && (me.role === "admin" || me.role === "manager" || me.staffRole === "manager"));
-// Inbox and import: admins and supervisors. Operators (staff) do not see the Inbox.
-// Builder-email Inbox and Find PO (Orbit portal, Alex's mailbox, box workers) are Heartwood-only.
-const canImport = () => canImportInbox(me) && myCompanyId() === "heartwood";
-// Forwarded job email: same people who can open Inbox (admin, manager, supervisor). Crew cannot.
+// Find PO (Orbit portal, Alex's mailbox, box workers) is Heartwood-only.
+// Forwarded job email (Job email): admins, managers and supervisors. Crew cannot.
 // Heartwood job writes stay with an admin. Other companies' office can approve.
 const canForward = () => canImportInbox(me);
 const canMintForward = () => !!(me && (me.role === "admin" || me.role === "manager" || me.staffRole === "manager" || (myCompanyId() === "heartwood" && (isOwner() || me.uid === "R7t41e54Ykcdk9WPdVZnDd697iI2"))));
@@ -5268,7 +5259,6 @@ function attentionHtml(all) {
   const incs = (ui.incidents || []).filter(r => r.status !== "Closed");
   const owed = isOwner() ? owedList() : [], dk = receiptDupKey;
   const dups = owed.filter(r => owed.filter(x => dk(x) === dk(r)).length > 1);
-  const unread = canImport() && ui.inbox ? inboxUnread() : 0;
   const jl = j => `<div class="at-j" data-id="${j.id}"><b>${esc(j.date ? shortDate(j.date) : "—")}</b> ${esc(j.time || "")} · ${esc(j.address || j.client || "")} <span class="jn">#${esc(jobNo(j))}</span></div>`;
   const row = (n, txt, cls, body, go) => !n ? "" : body
     ? `<details class="at-row ${cls}"><summary><span class="at-n">${n}</span><span class="at-t">${txt}</span><span class="car">▸</span></summary><div class="at-list">${body}</div></details>`
@@ -5276,7 +5266,6 @@ function attentionHtml(all) {
   const rows = [
     row(unal.length, `job${unal.length === 1 ? "" : "s"} with no one allocated`, "red", unal.slice(0, 15).map(jl).join("")),
     row(nopo.length, `job${nopo.length === 1 ? "" : "s"} with no PO number`, "amber", nopo.slice(0, 15).map(jl).join("")),
-    row(unread, `unread builder email${unread === 1 ? "" : "s"}`, "", "", "inbox"),
     row(incs.length, `open safety incident${incs.length === 1 ? "" : "s"}`, "red", incs.map(r => `<div class="at-j" data-incid="${esc(r.id)}"><b>${esc(r.reportNo || "")}</b> ${esc(r.type || "")} · ${esc(r.location || "")}</div>`).join("")),
     row(owed.length, `receipt${owed.length === 1 ? "" : "s"} to check / reimburse${dups.length ? ` · <span class="dupw">${dups.length} possible duplicate${dups.length === 1 ? "" : "s"}</span>` : ""}`, dups.length ? "amber" : "", "", "reimb")].join("");
   return `<div class="hsec attn"><div class="hsec-h">Needs attention</div>${rows || `<p class="muted pad">All clear. Nothing needs you right now.</p>`}</div>`;
@@ -5323,13 +5312,13 @@ function homeBody(all, admin, btns) {
   return `<div class="home"><div class="hhead"><h1>${greet()}, ${esc(String(me.name || "").split(" ")[0])}</h1><div class="muted">${esc(dayLabel(t0))} · ${esc(orgSettings().name)}</div></div>
     ${admin ? COMP.adminBannerHtml() : ""}${admin ? healthStripHtml(all) : ""}${admin ? cloudExpiryNotice(all) : ""}
     ${swmsReminderHtml()}${locationNoticeHtml()}${admin ? attentionHtml(all) + homeCrewCard() : `<div class="hbtns opbtns"><button class="hbtn inc" data-inc=""><span class="ic">⚠</span>Report incident</button><button class="hbtn" data-go="swms"><span class="ic">📋</span>SWMS</button></div>`}
-    <div class="hstats hidden">${stat(today.length, "Today", "q-wo")}${stat(ip, "In progress", "ip", admin ? "q-ip" : "")}${admin ? stat(ready, "Ready to invoice", "q-comp", "invoices") + stat(unal, "Unallocated", "q-uns", "dispatch") + (canImport() && ui.inbox ? stat(inboxUnread(), "Unread builder emails", "q-inbox", "inbox") : "") : stat(tomorrow.length, "Tomorrow", "q-quote")}</div>
+    <div class="hstats hidden">${stat(today.length, "Today", "q-wo")}${stat(ip, "In progress", "ip", admin ? "q-ip" : "")}${admin ? stat(ready, "Ready to invoice", "q-comp", "invoices") + stat(unal, "Unallocated", "q-uns", "dispatch") : stat(tomorrow.length, "Tomorrow", "q-quote")}</div>
     <div class="hbtns hidden"><button class="hbtn inc" data-inc=""><span class="ic">⚠</span>Report incident</button>${btns.map(([go, ic, n]) => `<button class="hbtn" data-go="${go}"><span class="ic">${ic}</span>${n}</button>`).join("")}</div>
     ${sec("Today", t0, byPlan(today))}${sec("Tomorrow", t1, byPlan(tomorrow))}${admin ? "" : myIncidentsHtml()}</div>`;
 }
 function homeView(all) {
   if (me && me.role === "admin") hxSubs();
-  return homeBody(all, true, NAV.filter(x => x[0] !== "home" && !x[3] && (x[0] === "inbox" ? canImport() : (!x[4] || isOwner()))).map(([k, ic, n]) => [k, ic, n]));
+  return homeBody(all, true, NAV.filter(x => x[0] !== "home" && !x[3] && (!x[4] || isOwner())).map(([k, ic, n]) => [k, ic, n]));
 }
 // Invite email status (inviteStatus/{inviteId}, written by inviteEmailWorker; office of that company may get it).
 // Heartwood invites are never emailed from the app, so only other companies show the line.
@@ -5954,13 +5943,24 @@ function take5Page() {
   }
   return `<div class="sm-head"><h1>Take 5s</h1></div><p class="pad sub">A Take 5 is the five-step check before work starts. Open a job and tap Start Take 5. It is also in this menu.</p>${take5ListHtml(ui.take5s || [], { empty: "No Take 5s yet. Open a job and tap Start Take 5." })}`;
 }
+function closeInboxRoute() {
+  if (typeof location !== "undefined") {
+    const raw = String(location.hash || "").replace(/^#\/?/, "");
+    if (raw.toLowerCase() === "inbox") {
+      try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+    }
+  }
+  if (ui.view === "inbox") ui.view = "home";
+  if (ui.opTab === "inbox") ui.opTab = "today";
+}
 function renderAdmin() {
   noteFirstScreen();
+  closeInboxRoute();
   if (me && !ADMIN_SAFE.has(ui.view) && !featuresOn) {
     loadFeaturePack().then(() => { if (me && me.role === "admin") renderAdmin(); });
     return;
   }
-  donePill(); reimbPill(); inboxSub();
+  donePill(); reimbPill();
   if (!me || me.role !== "admin") return;
   if (ui.view === "invoices" && me.role !== "admin") ui.view = "home";
   PUSH.settle();
@@ -5987,13 +5987,12 @@ function renderAdmin() {
   const staffHtml = ui.view === "staff" ? staffPageHtml() : null;
   paintBrand();
   refreshAutofillLists();
-  paintApp(shell(staffHtml != null ? staffHtml : ui.view === "master" ? masterView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? safetyView() : ui.view === "swms" ? swmsView() : ui.view === "clients" ? clientsView() : ui.view === "inbox" ? inboxView(all) : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
-  const A = $("#app"); inboxBadge(); bindTrialBanner(A); bindMasterReturn(A);
+  paintApp(shell(staffHtml != null ? staffHtml : ui.view === "master" ? masterView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? safetyView() : ui.view === "swms" ? swmsView() : ui.view === "clients" ? clientsView() : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
+  const A = $("#app"); bindTrialBanner(A); bindMasterReturn(A);
   CHAT.watch([...(jobs || []), ...(ui.undated || [])]);
   if (ui.view === "chat") CHAT.mount(A);
   if (ui.view === "invoices") bindInvoices(A);
   if (ui.view === "clients") bindClients(A);
-  if (ui.view === "inbox") bindInbox(A);
   if (ui.view === "forward") bindForward(A);
   if (ui.view === "reimb") bindReimb(A);
   if (ui.view === "timesheet") bindTs(A, renderAdmin);
@@ -6010,7 +6009,7 @@ function renderAdmin() {
   A.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { ui.navOpen = false;
     if (b.dataset.view === "myjobs") { ui.myJobs = true; ui.opSel = null; window.scrollTo(0, 0); return renderAdmin(); }
     if (b.dataset.view !== "compliance") COMP.abandon();
-    ui.view = b.dataset.view; if ((ui.view === "invoices" && me.role !== "admin") || (ui.view === "forward" && !canForward())) ui.view = "home"; ui.forceRender = true; renderAdmin(); });
+    ui.view = b.dataset.view; if (ui.view === "inbox" || (ui.view === "invoices" && me.role !== "admin") || (ui.view === "forward" && !canForward())) ui.view = "home"; ui.forceRender = true; renderAdmin(); });
   // The menu is a deliberate tap: force the redraw, or an open Prestart/Compliance form swallows it and the admin is stuck there.
   if ($("#burger")) $("#burger").onclick = () => { ui.navOpen = !ui.navOpen; ui.forceRender = true; renderAdmin(); };
   A.querySelectorAll("[data-grp]").forEach(b => b.onclick = () => { const g = b.dataset.grp; if (NAV_GROUPS.find(x => x[0] === g)[3].includes(ui.view)) return;
@@ -6045,7 +6044,7 @@ function renderAdmin() {
     if (v === "myjobs") { ui.myJobs = true; ui.opSel = null; window.scrollTo(0, 0); return renderAdmin(); }
     if (v === "q-ip") { ui.view = "jobs"; ui.queue = "All"; } else ui.view = v;
     if (ui.view !== "compliance") COMP.abandon();
-    if (ui.view === "invoices" && me.role !== "admin") ui.view = "home";
+    if (ui.view === "inbox" || (ui.view === "invoices" && me.role !== "admin")) ui.view = "home";
     ui.navOpen = false; window.scrollTo(0, 0); ui.forceRender = true; renderAdmin(); });
   const pool = [...jobs, ...(ui.undated || [])];
   A.querySelectorAll("[data-id]").forEach(el => {
@@ -6655,7 +6654,6 @@ function wireCertificate(form, job) {
 }
 function editJob(j) {
   if (!featuresOn) { loadFeaturePack().then(() => editJob(j)); return; }
-  const importing = !!(j && j._import);
   refreshAutofillLists();
   const suggest = currentSuggestions();
   const n = !j || !j.id;
@@ -6675,14 +6673,13 @@ function editJob(j) {
       <label class="jc-st">Job Status<select name="status">${STATUSES.map(s => `<option value="${s}" ${j.status === s ? "selected" : ""}>${SL[s]}</option>`).join("")}</select></label>
       <button value="cancel" formnovalidate class="jc-x" title="Close">✕</button></div>
     <div class="jc-body"><div class="jc-col">
-      ${importing ? importBanner(j) : ""}
       <h4>Client &amp; Site</h4>
       ${clientFieldHtml({ value: j.client || "", canAdd: canOfferNewClient(me) })}
       ${n ? "" : `<div class="supcard" data-sup="${esc(j.id)}"></div>`}
       <label>Job (site) address<input name="address" ${inputAttrs("address")} value="${esc(j.address)}" required></label>
-      ${importing ? "" : `<div class="row"><label>Contact name<input name="contactName" maxlength="80" ${inputAttrs("contactName")} value="${esc(j.contactName || j.supervisorName || "")}"></label>
+      <div class="row"><label>Contact name<input name="contactName" maxlength="80" ${inputAttrs("contactName")} value="${esc(j.contactName || j.supervisorName || "")}"></label>
         <label>Phone<input name="contactPhone" maxlength="40" ${inputAttrs("phone")} value="${esc(j.contactPhone || j.supervisorPhone || "")}"></label>
-        <label>Email<input name="contactEmail" maxlength="120" ${inputAttrs("email")} value="${esc(j.contactEmail || j.clientEmail || j.supervisorEmail || "")}"></label></div>`}
+        <label>Email<input name="contactEmail" maxlength="120" ${inputAttrs("email")} value="${esc(j.contactEmail || j.clientEmail || j.supervisorEmail || "")}"></label></div>
       ${j.address ? `<a class="sub" href="${mapsUrl(j.address)}" target="_blank" rel="noopener">📍 Open in Maps</a>` : ""}
       <h4>Job Description</h4>
       ${descriptionPickerHtml(suggest.description)}
@@ -6766,7 +6763,6 @@ function editJob(j) {
     d.close();
     queueMicrotask(() => QG.openQuoteWizard && QG.openQuoteWizard(null, { job: drafted }));
   };
-  if (importing) wireImportForm(j, f);
   wireCertificate(f, j);
   f.addEventListener("change", () => refreshJobLeaveWarn(f));
   refreshJobLeaveWarn(f);
@@ -6814,20 +6810,12 @@ function editJob(j) {
     const saveBtn = f.querySelector("button[value=save]");
     if (saveBtn) saveBtn.disabled = true;
     try {
-      if (importing && !canImport()) { $("#ferr").textContent = "Supervisors and admins only."; return; }
-      if (importing) {
-        const cur = (ui.inbox || []).find(m => m.id === j._import.emailId);
-        if (!cur) { $("#ferr").textContent = "That email is no longer in the inbox."; return; }
-        if (isImported(cur)) { $("#ferr").textContent = "That email is already imported."; return; }
-      }
       let write;
       if (n) {
-        const extra = importing ? importFieldExtras(j, f) : {};
         const sp = splitJobMoney(data);
-        write = setDoc(newRef, scopeRecord({ ...sp.job, ...extra, source: importing ? "inbox" : "app", log: [], createdAt: serverTimestamp() }, myCompanyId()));
+        write = setDoc(newRef, scopeRecord({ ...sp.job, source: "app", log: [], createdAt: serverTimestamp() }, myCompanyId()));
         if (sp.hasMoney) write = Promise.all([write, jobMoneyWrite(newRef.id, sp.money)]);
-        if (importing) write = write.then(() => markInboxImported(j._import.emailId, newRef.id));
-        const seeded = { ...data, ...extra, id: newRef.id, companyId: myCompanyId() };
+        const seeded = { ...data, id: newRef.id, companyId: myCompanyId() };
         if (deviceOnline()) {
           write = write.then(() => commitRequirementPlan(
             requirementEnv(),
@@ -7158,438 +7146,11 @@ async function supervisorFor(j) {
   const m = await supervisors(), base = String(j.po || "").split("/")[0].replace(/\D/g, "");
   return (base && m.byPo?.[base]) || m.byClient?.[j.client] || m.remembered?.[(j.client || "").replace(/[.\/]/g, "_")] || null;
 }
-// ---- Inbox: inbox/{gmailMessageId} written by tools/sync_inbox.py. Admins and supervisors import.
-// Staff (operators) do not see this screen. Import opens the new-job form; nothing is created until Save.
 function refreshAfterImport() {
   if (me && me.role === "admin" && !ui.myJobs) renderAdmin();
   else renderOperator();
 }
-function inboxSub() {
-  if (ui.holdSideWork || !canImport() || ui.inboxSub) return;
-  ui.inboxSub = onSnapshot(collection(db, "inbox"), s => { ui.inbox = s.docs.map(d => ({ id: d.id, ...d.data() })); ui.inboxErr = "";
-    if (me && me.role === "admin" && !ui.myJobs) { if (ui.view === "inbox" || ui.view === "home") renderAdmin(); else inboxBadge(); }
-    else if (ui.opTab === "inbox") renderOperator(); },
-    e => { ui.inbox = []; ui.inboxErr = e.code || e.message;
-      if (me && me.role === "admin" && !ui.myJobs && ui.view === "inbox") renderAdmin();
-      else if (ui.opTab === "inbox") renderOperator(); });
-}
-const inboxUnread = () => (ui.inbox || []).filter(m => !m.read).length;
-function inboxBadge() { document.querySelectorAll('.sm-nav[data-view="inbox"]').forEach(b => { let x = b.querySelector(".nbadge"); const n = inboxUnread();
-  if (!n) return x && x.remove(); if (!x) { x = document.createElement("span"); x.className = "nbadge"; b.appendChild(x); } x.textContent = n; }); }
-const BLD = ["All", "Orbit", "Torsion", "Silkwood"];
-const mailDate = s => { const d = new Date(s); return isNaN(d) ? "" : d.toLocaleString("en-AU", { timeZone: TZ, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }); };
 const loadedJobs = () => [...jobs, ...(ui.undated || []), ...(ui.done || [])];
-function importJobLabel(j) {
-  if (!j) return "an existing job";
-  return `#${jobNo(j)}${j.date ? " · " + shortDate(j.date) : ""}${j.po ? " · PO " + j.po : ""}`;
-}
-function importBanner(j) {
-  const p = j._import || {};
-  const existing = p.existing;
-  const warn = [...(p.warnings || [])];
-  if (existing) warn.unshift(duplicateWarning(existing, importJobLabel(existing.job)));
-  if (p.jobLike === false) warn.push("This email does not look like a job. Check every field before you save.");
-  return `<div class="import-banner">
-    <b>Import from ${esc(p.builder || "builder")} email.</b>
-    <span class="sub">Review and edit, then save. Nothing is created until you save.</span>
-    ${p.subject ? `<div class="sub">${esc(p.subject)}</div>` : ""}
-    <div class="row">
-      <label>Lot<input name="ilot" value="${esc(p.lot || "")}" autocomplete="off"></label>
-      <label>Street<input name="istreet" value="${esc(p.street || "")}" autocomplete="address-line1"></label>
-      <label>Suburb<input name="isuburb" ${inputAttrs("suburb")} value="${esc(p.suburb || "")}"></label>
-    </div>
-    <div class="row">
-      <label>Supervisor<input name="isup" maxlength="80" ${inputAttrs("supervisor")} value="${esc(p.supervisorName || "")}"></label>
-      <label>Phone<input name="iphone" maxlength="40" ${inputAttrs("phone")} value="${esc(p.supervisorPhone || "")}"></label>
-      <label>Email<input name="iemail" maxlength="120" ${inputAttrs("email")} value="${esc(p.supervisorEmail || "")}"></label>
-    </div>
-    <p class="sub">${p.costCode ? `Cost code ${esc(p.costCode)}${p.typeLabel ? " · " + esc(p.typeLabel) : ""}` : esc(p.typeLabel || "No cost code found")}</p>
-    ${warn.map(w => `<p class="iwarn">${esc(w)}</p>`).join("")}
-    ${existing ? `<button type="button" class="sm-btn" id="importdate">Update ${esc(importJobLabel(existing.job))}'s date</button>` : ""}
-  </div>`;
-}
-function importFieldExtras(j, f) {
-  const p = j._import || {};
-  const name = (f.isup && f.isup.value || p.supervisorName || "").trim();
-  const email = (f.iemail && f.iemail.value || p.supervisorEmail || "").trim();
-  const phone = (f.iphone && f.iphone.value || p.supervisorPhone || "").trim();
-  return {
-    inboxId: p.emailId || "",
-    ...(p.costCode ? { costCode: p.costCode } : {}),
-    ...(name ? { supervisorName: name, contactName: name } : {}),
-    ...(email ? { supervisorEmail: email } : {}),
-    ...(phone ? { contactPhone: phone } : {}),
-  };
-}
-function wireImportForm(j, f) {
-  const syncAddr = () => { f.address.value = composeAddress({ lot: f.ilot.value.trim(), street: f.istreet.value.trim(), suburb: f.isuburb.value.trim() }); };
-  ["ilot", "istreet", "isuburb"].forEach(name => { if (f[name]) f[name].oninput = syncAddr; });
-  const dateBtn = $("#importdate");
-  if (dateBtn) dateBtn.onclick = () => importUpdateDate(j, f).catch(e => { const err = $("#ferr"); if (err) err.textContent = e.message || "Not saved"; });
-}
-async function lookupImportDuplicate(draft) {
-  const pool = loadedJobs();
-  let hit = findExistingJob(pool, draft);
-  const po = String(draft.po || "").trim().toUpperCase().replace(/\s+/g, "");
-  if (!hit && po) {
-    try {
-      const snap = await getDocs(query(collection(db, "jobs"), where("companyId", "==", myCompanyId()), where("po", "==", po)));
-      hit = findExistingJob([...pool, ...snap.docs.map(d => ({ id: d.id, ...d.data() }))], { ...draft, po });
-    } catch { /* loaded jobs still apply */ }
-  }
-  return hit;
-}
-async function markInboxImported(emailId, jobId) {
-  const cur = (ui.inbox || []).find(m => m.id === emailId);
-  if (cur && isImported(cur) && cur.importedJobId && cur.importedJobId !== jobId) throw new Error("That email is already imported.");
-  await updateDoc(doc(db, "inbox", emailId), {
-    imported: true, importedJobId: jobId, importedAt: serverTimestamp(), importedBy: me.uid,
-    jobIds: arrayUnion(jobId), read: true, readAt: serverTimestamp(),
-  });
-}
-async function importUpdateDate(j, f) {
-  if (!canImport()) throw new Error("Supervisors and admins only.");
-  const date = f.date.value;
-  if (!date) throw new Error("Enter the date to put on the existing job.");
-  const hit = await lookupImportDuplicate({ po: f.po.value, address: f.address.value });
-  if (!hit) throw new Error("No job with this address or PO is loaded.");
-  const emailId = j._import.emailId;
-  const cur = (ui.inbox || []).find(m => m.id === emailId);
-  if (cur && isImported(cur)) throw new Error("That email is already imported.");
-  if (!confirmIfOnLeave(date, namesOf(hit.job))) return;
-  await updateDoc(doc(db, "jobs", hit.job.id), { date, editedInApp: true, inboxId: emailId, updatedAt: serverTimestamp(), updatedBy: me.uid });
-  await markInboxImported(emailId, hit.job.id);
-  $("#dlg").close();
-  toast(`Updated the date on ${importJobLabel(hit.job)}`);
-  refreshAfterImport();
-}
-function openImport(email) {
-  if (!canImport()) return toast("Supervisors and admins only.");
-  if (!email) return;
-  if (isImported(email)) return toast("That email is already imported.");
-  const parsed = parseInboxEmail(email, { today: todayStr() });
-  const existing = findExistingJob(loadedJobs(), parsed);
-  editJob({
-    date: parsed.date || "", time: "07:00", durationHrs: 4, status: "Scheduled", type: parsed.type || "other",
-    assigned: [], client: parsed.client || "", address: parsed.address || "", po: parsed.po || "",
-    description: parsed.description || "", notes: parsed.notes || "",
-    _import: { ...parsed, emailId: email.id, existing },
-  });
-}
-function inboxView(all) {
-  if (!canImport()) return `<div class="sm-head"><h1>Inbox</h1></div><p class="muted pad">Supervisors and admins only.</p>`;
-  if (ui.ibMode === "review") return inboxReview(all);
-  if (ui.ibMode === "bulk") return inboxBulk(all);
-  const b = ui.ib || "All", w = (ui.iq || "").toLowerCase().split(/\s+/).filter(Boolean), unreadOnly = ui.ibUnread;
-  const L = (ui.inbox || []).filter(m => (b === "All" || m.builder === b) && (!unreadOnly || !m.read)
-      && w.every(x => [m.subject, m.fromName, m.fromEmail, m.snippet, m.matchKey, m.jobLabel, (m.attachments || []).join(" ")].join(" ").toLowerCase().includes(x)))
-    .sort((x, y) => String(y.date).localeCompare(String(x.date)));
-  const cnt = k => (ui.inbox || []).filter(m => (k === "All" || m.builder === k) && !m.read).length;
-  const jobsById = new Map(all.map(j => [j.id, j]));
-  const side = m => {
-    const js = (m.jobIds || []).map(i => jobsById.get(i)).filter(Boolean);
-    const imported = isImported(m);
-    const jobBtns = js.map(j => `<button class="sm-btn ijob" data-ijob="${esc(j.id)}">Job #${esc(jobNo(j))}</button>`).join("");
-    const importBtn = imported
-      ? `<span class="sub iimported">Imported</span>`
-      : `<button type="button" class="sm-btn primary" data-iimport="${esc(m.id)}">Import as job</button>`;
-    return `${jobBtns}${importBtn}<button class="sm-btn iread" data-iread="${esc(m.id)}" title="${m.read ? "Mark unread" : "Mark read"}">${m.read ? "●" : "✓"}</button>`;
-  };
-  return `<div class="sm-head"><h1>Inbox</h1><span class="sub">Builder emails · last 30 days · ${ui.inbox ? ui.inbox.length : "…"} emails</span>
-      <span class="headbtns"><button type="button" class="sm-btn" id="ibulk">Bulk import</button></span></div>
-    ${ui.inboxErr ? `<p class="err pad">Inbox not available: ${esc(ui.inboxErr)}</p>` : ""}
-    <div class="ibar">${BLD.map(k => `<button class="qtab ${b === k ? "on" : ""}" data-ib="${k}">${k}${cnt(k) ? ` <span class="nbadge">${cnt(k)}</span>` : ""}</button>`).join("")}
-      <label class="ck ibun"><input type="checkbox" id="ibun" ${unreadOnly ? "checked" : ""}> Unread only</label></div>
-    <div class="sbar"><span class="sbar-ic">🔍</span><input id="iq" type="search" placeholder="Search subject, sender, job, lot, attachment…" value="${esc(ui.iq || "")}"></div>
-    <div class="ilist">${L.map(m => `<div class="irow ${m.read ? "" : "unread"} ${isImported(m) ? "iimported" : ""}"><a class="imain" href="${esc(m.link || "")}" target="_blank" rel="noopener" data-imsg="${esc(m.id)}">
-        <div class="itop"><span class="ibld b-${esc((m.builder || "").toLowerCase())}">${esc(m.builder)}</span><b class="ifrom">${esc(m.fromName || m.fromEmail)}</b><span class="idate">${esc(mailDate(m.date))}</span></div>
-        <div class="isubj">${esc(m.subject)}</div><div class="isnip sub">${esc(m.snippet)}</div>
-        ${(m.attachments || []).length ? `<div class="sub iatt">📎 ${esc(m.attachments.join(", "))}</div>` : ""}</a>
-        <div class="iside">${side(m)}${!((m.jobIds || []).length) && m.matchKey && !isImported(m) ? `<span class="sub muted">${esc(m.matchKey)} · no job</span>` : ""}</div></div>`).join("")
-      || `<p class="pad muted">${ui.inbox ? "No emails" : "Loading…"}</p>`}</div>`;
-}
-function inboxBulk(all) {
-  const rows = bulkCandidates(ui.inbox || [], { today: todayStr() });
-  const sel = new Set(ui.ibSel || []);
-  return `<div class="sm-head"><h1>Bulk import</h1><span class="sub">Unimported emails that look like jobs. Nothing is saved on this step.</span>
-      <span class="headbtns"><button type="button" class="sm-btn" id="iback">Back</button></span></div>
-    <div class="ibar"><button type="button" class="sm-btn primary" id="ireview">Review selected</button>
-      <button type="button" class="sm-btn" id="iall">Select all</button></div>
-    <div class="ilist">${rows.map(m => { const d = parseInboxEmail(m, { today: todayStr() }); const hit = findExistingJob(all, d);
-      return `<label class="irow ibulk"><input type="checkbox" data-isel="${esc(m.id)}" ${sel.has(m.id) ? "checked" : ""}>
-        <span class="imain"><span class="itop"><span class="ibld b-${esc((m.builder || "").toLowerCase())}">${esc(m.builder)}</span><b>${esc(d.address || m.subject || "Email")}</b></span>
-        <span class="sub">${esc([d.typeLabel || d.type, d.date, d.po].filter(Boolean).join(" · "))}</span>
-        ${hit ? `<span class="iwarn">${esc(duplicateWarning(hit, importJobLabel(hit.job)))}</span>` : ""}</span></label>`; }).join("")
-      || `<p class="pad muted">No unimported job emails.</p>`}</div>`;
-}
-function inboxReview(all) {
-  const ids = ui.ibReview || [];
-  ui.ibDraft = ui.ibDraft || {};
-  ids.forEach(id => {
-    if (ui.ibDraft[id]) return;
-    const email = (ui.inbox || []).find(m => m.id === id);
-    const parsed = email ? parseInboxEmail(email, { today: todayStr() }) : null;
-    if (!parsed) return;
-    const existing = findExistingJob(all, parsed);
-    ui.ibDraft[id] = { ...parsed, mode: defaultImportMode(existing), existingBy: existing ? existing.by : "", existingLabel: existing ? importJobLabel(existing.job) : "" };
-  });
-  const card = id => {
-    const row = ui.ibDraft[id];
-    if (!row) return "";
-    const kind = [row.costCode ? "Cost code " + row.costCode : "", row.typeLabel].filter(Boolean).join(" · ");
-    return `<div class="irow ireview"><div class="imain">
-      <div class="itop"><b>${esc(row.subject || row.address || "Email")}</b></div>
-      ${kind ? `<div class="sub">${esc(kind)}</div>` : ""}
-      ${row.warnings && row.warnings.length ? row.warnings.map(w => `<p class="iwarn">${esc(w)}</p>`).join("") : ""}
-      ${row.existingLabel ? `<p class="iwarn">${esc(duplicateWarning({ by: row.existingBy || "address" }, row.existingLabel))}</p>
-        <label class="ck"><input type="radio" name="mode-${esc(id)}" data-iid="${esc(id)}" data-field="mode" value="create" ${row.mode !== "date" ? "checked" : ""}> Save as a new job</label>
-        <label class="ck"><input type="radio" name="mode-${esc(id)}" data-iid="${esc(id)}" data-field="mode" value="date" ${row.mode === "date" ? "checked" : ""}> Update ${esc(row.existingLabel)}'s date</label>` : ""}
-      <div class="row">
-        <label>Client<input data-iid="${esc(id)}" data-field="client" ${inputAttrs("client")} value="${esc(row.client)}"></label>
-        <label>Address<input data-iid="${esc(id)}" data-field="address" ${inputAttrs("address")} value="${esc(row.address)}"></label>
-        <label>Suburb<input data-iid="${esc(id)}" data-field="suburb" ${inputAttrs("suburb")} value="${esc(row.suburb)}"></label>
-      </div>
-      <div class="row">
-        <label>Category<select data-iid="${esc(id)}" data-field="type">${jobCategorySelectHtml(ui.tradeSetup, row.type || "", { blank: "Choose category" })}</select></label>
-        <label>Required date<input type="date" data-iid="${esc(id)}" data-field="date" value="${esc(row.date)}"></label>
-        <label>PO<input data-iid="${esc(id)}" data-field="po" value="${esc(row.po)}"></label>
-      </div>
-      <div class="row">
-        <label>Supervisor<input data-iid="${esc(id)}" data-field="supervisorName" maxlength="80" ${inputAttrs("supervisor")} value="${esc(row.supervisorName)}"></label>
-        <label>Phone<input data-iid="${esc(id)}" data-field="supervisorPhone" maxlength="40" ${inputAttrs("phone")} value="${esc(row.supervisorPhone)}"></label>
-        <label>Email<input data-iid="${esc(id)}" data-field="supervisorEmail" maxlength="120" ${inputAttrs("email")} value="${esc(row.supervisorEmail)}"></label>
-      </div>
-      <label>Notes<textarea data-iid="${esc(id)}" data-field="notes" rows="2">${esc(row.notes)}</textarea></label>
-    </div></div>`;
-  };
-  return `<div class="sm-head"><h1>Review import</h1><span class="sub">Check these, then save. Nothing is written until you save.</span>
-      <span class="headbtns"><button type="button" class="sm-btn" id="iback">Back</button>
-      <button type="button" class="sm-btn primary" id="isave">Save imports</button></span></div>
-    <div class="ilist">${ids.map(card).join("") || `<p class="pad muted">Nothing selected.</p>`}</div>`;
-}
-function readImportReview(A) {
-  A.querySelectorAll("[data-iid]").forEach(el => {
-    const row = (ui.ibDraft || {})[el.dataset.iid];
-    if (!row || !el.dataset.field) return;
-    if (el.type === "radio") { if (el.checked) row[el.dataset.field] = el.value; return; }
-    row[el.dataset.field] = el.value;
-  });
-}
-async function saveBulkImport(A) {
-  if (!canImport()) return toast("Supervisors and admins only.");
-  readImportReview(A);
-  const ids = ui.ibReview || [];
-  let saved = 0, failed = 0;
-  for (const id of ids) {
-    const row = (ui.ibDraft || {})[id];
-    const email = (ui.inbox || []).find(m => m.id === id);
-    if (!row || !email || isImported(email)) continue;
-    const address = addressWithSuburb(row.address, row.suburb);
-    try {
-      if (row.mode === "date") {
-        const existing = await lookupImportDuplicate({ po: row.po, address });
-        if (!existing) throw new Error("No matching job");
-        if (!row.date) throw new Error("Date required");
-        if (!confirmIfOnLeave(row.date, namesOf(existing.job))) continue;
-        await updateDoc(doc(db, "jobs", existing.job.id), { date: row.date, editedInApp: true, inboxId: id, updatedAt: serverTimestamp(), updatedBy: me.uid });
-        await markInboxImported(id, existing.job.id);
-      } else {
-        const typ = row.type || "other";
-        const desc = String(row.description || "");
-        if (typ === "backslab" && desc.toLowerCase().includes("spoil")) throw new Error("Spoil must be its own job");
-        if (typ === "spoil" && /back ?slab|slab clean|back blade/.test(desc.toLowerCase())) throw new Error("Backslab must be its own job");
-        if (!String(row.client || "").trim() || !address) throw new Error("Client and address are required");
-        const ref = await addDoc(collection(db, "jobs"), {
-          client: String(row.client).trim(), address, type: typ,
-          po: String(row.po || "").trim().toUpperCase().replace(/\s+/g, ""),
-          description: desc.trim(), date: row.date || "", time: "07:00", durationHrs: 4,
-          assigned: [], assignedNames: [], status: "Scheduled", notes: String(row.notes || "").trim(),
-          loads: null, editedInApp: true, source: "inbox", inboxId: id, log: [], companyId: myCompanyId(),
-          ...(row.costCode ? { costCode: String(row.costCode) } : {}),
-          ...(row.supervisorName ? { supervisorName: String(row.supervisorName).trim(), contactName: String(row.supervisorName).trim() } : {}),
-          ...(row.supervisorEmail ? { supervisorEmail: String(row.supervisorEmail).trim() } : {}),
-          ...(row.supervisorPhone ? { contactPhone: String(row.supervisorPhone).trim() } : {}),
-          createdAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: me.uid,
-        });
-        await markInboxImported(id, ref.id);
-      }
-      rememberEntries({
-        client: row.client, address, suburb: row.suburb, description: row.description,
-        supervisor: row.supervisorName, contactName: row.supervisorName, phone: row.supervisorPhone, email: row.supervisorEmail,
-      });
-      saved += 1;
-    } catch (e) { failed += 1; console.warn("import", id, e); }
-  }
-  ui.ibMode = ""; ui.ibReview = []; ui.ibDraft = {};
-  toast(failed ? `Saved ${saved}. ${failed} not saved.` : `Saved ${saved} job${saved === 1 ? "" : "s"}.`);
-  refreshAfterImport();
-}
-function forwardView() {
-  if (!canForward()) return `<p class="pad">Supervisors and admins only.</p>`;
-  if (!ui.forwardState) {
-    ui.forwardState = { loading: true, emails: [], drafts: [], verifications: [], ignored: [] };
-    loadForward();
-  }
-  return forwardScreenHtml({ ...ui.forwardState, canMint: canMintForward(), canEditSupervisors: canEditForwardSupervisors(), canApprove: canApproveForward() });
-}
-async function loadForward() {
-  if (!canForward()) return;
-  const id = myCompanyId();
-  const supRef = doc(db, ...supervisorsPath(id));
-  try {
-    const [cfg, sup, drafts, mail] = await Promise.all([
-      getDoc(doc(db, "companies", id, "inbound", "config")),
-      getDoc(supRef),
-      getDocs(collection(db, "companies", id, "jobDrafts")),
-      getDocs(collection(db, "companies", id, "inboundMail")),
-    ]);
-    const rows = mail.docs.map(d => ({ id: d.id, ...d.data() }));
-    ui.forwardState = {
-      loading: false,
-      address: cfg.exists() ? (cfg.data().address || "") : "",
-      emails: collectSupervisorEmails(sup.exists() ? sup.data() : {}),
-      drafts: drafts.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => d.status === "pending"),
-      verifications: rows.filter(r => r.kind === "verification"),
-      ignored: rows.filter(r => r.kind === "ignored"),
-      error: "",
-    };
-  } catch (e) {
-    ui.forwardState = { loading: false, emails: [], drafts: [], verifications: [], ignored: [], error: e.code || e.message || "Couldn't load forwarding." };
-  }
-  if ((me && me.role === "admin" && ui.view === "forward") || ui.opTab === "forward") {
-    if (me && me.role === "admin" && !ui.myJobs) renderAdmin();
-    else renderOperator();
-  }
-}
-async function mintForwardAddress() {
-  if (!canMintForward()) return toast("An admin creates the forwarding address.");
-  const id = myCompanyId();
-  const bytes = new Uint8Array(8);
-  if (!globalThis.crypto || !crypto.getRandomValues) return toast("This browser can't create an address.");
-  crypto.getRandomValues(bytes);
-  const token = inboundToken(bytes);
-  const local = `${id}-${token}`;
-  const address = `${local}@${INBOUND_DOMAIN}`;
-  if (!token || !address.includes("@")) return toast("Couldn't create an address.");
-  try {
-    await runTransaction(db, async tx => {
-      const cfgRef = doc(db, "companies", id, "inbound", "config");
-      const existing = await tx.get(cfgRef);
-      if (existing.exists()) return;
-      tx.set(doc(db, "inboundRoutes", local), { companyId: id, address, createdBy: me.uid, createdAt: serverTimestamp() });
-      tx.set(cfgRef, { companyId: id, address, localPart: local, domain: INBOUND_DOMAIN, createdBy: me.uid, createdAt: serverTimestamp() });
-    });
-    ui.forwardState = null;
-    toast("Forwarding address created");
-    if (me.role === "admin" && !ui.myJobs) renderAdmin();
-    else renderOperator();
-  } catch (e) { toast("Not created: " + (e.code || e.message)); }
-}
-async function saveSupervisorEmails(next) {
-  const id = myCompanyId();
-  const payload = { emails: next };
-  if (id !== "heartwood") payload.companyId = id;
-  await setDoc(doc(db, ...supervisorsPath(id)), payload, { merge: true });
-  if (ui.forwardState) ui.forwardState = { ...ui.forwardState, emails: next };
-}
-function redrawForward() {
-  ui.forwardState = null;
-  if (me && me.role === "admin" && !ui.myJobs && ui.view === "forward") renderAdmin();
-  else renderOperator();
-}
-async function approveForwardDraft(root, id) {
-  if (!canApproveForward()) return toast("An admin approves this before it becomes a job.");
-  const draft = (ui.forwardState && ui.forwardState.drafts || []).find(d => d.id === id);
-  if (!draft || draft.status === "approved") return;
-  const edited = readDraftEdits(root, draft);
-  const built = jobFromDraft({ ...edited, id: draft.id, messageId: draft.messageId }, { companyId: myCompanyId(), uid: me.uid });
-  if (!built.ok) return toast(built.reason === "client-address" ? "Add a client and an address before approving." : "That draft can't be approved.");
-  try {
-    const ref = doc(db, "jobs", built.id);
-    const existing = await getDoc(ref);
-    if (!existing.exists()) await setDoc(ref, { ...built.job, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), updatedBy: me.uid });
-    await updateDoc(doc(db, "companies", myCompanyId(), "jobDrafts", draft.id), {
-      client: built.job.client, address: built.job.address, type: built.job.type, po: built.job.po,
-      description: built.job.description, date: built.job.date, notes: built.job.notes,
-      ...(built.job.supervisorName ? { supervisorName: built.job.supervisorName } : {}),
-      ...(built.job.supervisorEmail ? { supervisorEmail: built.job.supervisorEmail } : {}),
-      ...(built.job.contactPhone ? { supervisorPhone: built.job.contactPhone } : {}),
-      status: "approved", jobId: built.id, approvedBy: me.uid, approvedAt: serverTimestamp(), updatedAt: serverTimestamp(),
-    });
-    toast("Job approved");
-    redrawForward();
-  } catch (e) { toast("Not approved: " + (e.code || e.message)); }
-}
-async function discardForwardDraft(id) {
-  try {
-    await updateDoc(doc(db, "companies", myCompanyId(), "jobDrafts", id), {
-      status: "discarded", discardedBy: me.uid, discardedAt: serverTimestamp(),
-    });
-    toast("Draft discarded");
-    redrawForward();
-  } catch (e) { toast("Not discarded: " + (e.code || e.message)); }
-}
-function bindForward(A) {
-  const copy = A.querySelector("#fwdcopy");
-  if (copy) copy.onclick = async () => {
-    const address = copy.dataset.address || "";
-    try { await navigator.clipboard.writeText(address); toast("Copied"); }
-    catch { toast(address); }
-  };
-  const mint = A.querySelector("#fwdmint");
-  if (mint) mint.onclick = () => mintForwardAddress();
-  const refresh = A.querySelector("#fwdrefresh");
-  if (refresh) refresh.onclick = () => redrawForward();
-  const form = A.querySelector("#fwdsup");
-  if (form) form.onsubmit = async ev => {
-    ev.preventDefault();
-    const email = normalizeSupervisorEmail(form.email.value);
-    if (!email) return toast("Enter a valid email.");
-    const next = [...new Set([...(ui.forwardState && ui.forwardState.emails || []), email])];
-    try { await saveSupervisorEmails(next); form.reset(); toast("Supervisor saved"); redrawForward(); }
-    catch (e) { toast("Not saved: " + (e.code || e.message)); }
-  };
-  A.querySelectorAll("[data-fwd-remove]").forEach(b => b.onclick = async () => {
-    const next = (ui.forwardState && ui.forwardState.emails || []).filter(e => e !== b.dataset.fwdRemove);
-    try { await saveSupervisorEmails(next); redrawForward(); }
-    catch (e) { toast("Not saved: " + (e.code || e.message)); }
-  });
-  A.querySelectorAll("[data-fwd-approve]").forEach(b => b.onclick = () => approveForwardDraft(A, b.dataset.fwdApprove));
-  A.querySelectorAll("[data-fwd-discard]").forEach(b => b.onclick = () => discardForwardDraft(b.dataset.fwdDiscard));
-  A.querySelectorAll("[data-fwd-dismiss]").forEach(b => b.onclick = async () => {
-    try {
-      await updateDoc(doc(db, "companies", myCompanyId(), "inboundMail", b.dataset.fwdDismiss), { dismissed: true, dismissedAt: serverTimestamp() });
-      redrawForward();
-    } catch (e) { toast("Not hidden: " + (e.code || e.message)); }
-  });
-}
-function bindInbox(A) {
-  const all = loadedJobs();
-  const go = () => refreshAfterImport();
-  A.querySelectorAll("[data-ib]").forEach(x => x.onclick = () => { ui.ib = x.dataset.ib; go(); });
-  const u = A.querySelector("#ibun"); if (u) u.onchange = () => { ui.ibUnread = u.checked; go(); };
-  const qi = A.querySelector("#iq"); if (qi) qi.oninput = () => { ui.iq = qi.value; const p = qi.selectionStart; go(); const n = $("#iq"); if (n) { n.focus(); n.setSelectionRange(p, p); } };
-  const setRead = (id, v) => updateDoc(doc(db, "inbox", id), { read: v, readAt: serverTimestamp() }).catch(e => toast("Not saved: " + (e.code || e.message)));
-  A.querySelectorAll("[data-imsg]").forEach(x => x.addEventListener("click", () => { const m = (ui.inbox || []).find(y => y.id === x.dataset.imsg); if (m && !m.read) setRead(m.id, true); }));
-  A.querySelectorAll("[data-iread]").forEach(x => x.onclick = () => { const m = (ui.inbox || []).find(y => y.id === x.dataset.iread); if (m) setRead(m.id, !m.read); });
-  A.querySelectorAll("[data-ijob]").forEach(x => x.onclick = () => { const j = all.find(y => y.id === x.dataset.ijob); j ? editJob(j) : toast("Job not loaded"); });
-  A.querySelectorAll("[data-iimport]").forEach(x => x.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); const m = (ui.inbox || []).find(y => y.id === x.dataset.iimport); openImport(m); });
-  const bulk = A.querySelector("#ibulk"); if (bulk) bulk.onclick = () => { ui.ibMode = "bulk"; go(); };
-  const back = A.querySelector("#iback"); if (back) back.onclick = () => { ui.ibMode = ui.ibMode === "review" ? "bulk" : ""; go(); };
-  A.querySelectorAll("[data-isel]").forEach(x => x.onchange = () => {
-    const set = new Set(ui.ibSel || []);
-    if (x.checked) set.add(x.dataset.isel); else set.delete(x.dataset.isel);
-    ui.ibSel = [...set];
-  });
-  const allBtn = A.querySelector("#iall"); if (allBtn) allBtn.onclick = () => { ui.ibSel = bulkCandidates(ui.inbox || [], { today: todayStr() }).map(m => m.id); go(); };
-  const review = A.querySelector("#ireview"); if (review) review.onclick = () => {
-    const ids = [...A.querySelectorAll("[data-isel]:checked")].map(x => x.dataset.isel);
-    if (!ids.length) return toast("Select at least one email.");
-    ui.ibReview = ids; ui.ibDraft = {}; ui.ibMode = "review"; go();
-  };
-  const save = A.querySelector("#isave"); if (save) save.onclick = () => saveBulkImport(A);
-  wireReviewPrefill(A);
-}
 // ---- Clients (clients/{id}: name, office{address,phone}, contacts[{kind,name,role,mobile,phone,email,source,default}]).
 // Workers read, admins edit. Contacts come from builders' emails (see data/clients_contacts.json).
 let CLI = null, CLI_ERR = "";
@@ -8223,7 +7784,7 @@ function bindOp(mine) {
   if ($("#toadmin")) $("#toadmin").onclick = () => { ui.myJobs = false; ui.opSel = null; renderAdmin(); };
   // A tab tap is a deliberate move: force the redraw, or an open Prestart/Compliance form keeps the screen (stuck until reload).
   $("#app").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { ui.opTab = b.dataset.tab; ui.forceRender = true; renderOperator(); window.scrollTo(0, 0); });
-  $("#app").querySelectorAll("[data-go]").forEach(b => b.onclick = () => { if (b.dataset.go === "swms") return swmsOverlay(); ui.opTab = b.dataset.go; renderOperator(); window.scrollTo(0, 0); });
+  $("#app").querySelectorAll("[data-go]").forEach(b => b.onclick = () => { if (b.dataset.go === "swms") return swmsOverlay(); ui.opTab = b.dataset.go === "inbox" ? "today" : b.dataset.go; renderOperator(); window.scrollTo(0, 0); });
   $("#app").querySelectorAll("[data-ps-open]").forEach(b => b.onclick = () => {
     ui.prestartKind = b.dataset.psKind || "";
     tsOpenPrestart(b.dataset.psOpen || "");
@@ -8275,6 +7836,7 @@ function withRunOrder(list) {
 }
 function renderOperator() {
   noteFirstScreen();
+  closeInboxRoute();
   if (!ui.opTab || ui.opTab === "home") ui.opTab = "today";
   if ((!OP_SAFE.has(ui.opTab) || ui.opSel) && !featuresOn) {
     loadFeaturePack().then(() => { if (me) renderOperator(); });
@@ -8283,7 +7845,6 @@ function renderOperator() {
   refreshAutofillLists();
   paintBrand();
   PUSH.settle();
-  if (canImport()) inboxSub();
   const forceOp = ui.forceRender;
   if (!forceOp && document.querySelector("#compform, #prestartform")) return;
   ui.forceRender = false;
@@ -8363,13 +7924,7 @@ function renderOperator() {
     bindOp(mine); bindStaff($("#app")); return;
   }
   if (ui.opTab === "staff") ui.opTab = "more";
-  if (ui.opTab === "inbox" && canImport()) {
-    const pool = loadedJobs();
-    paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Inbox</div><div class="mob-sub">Import builder emails as jobs</div></div>
-      ${inboxView(pool)}${opTabs("more")}</div>`);
-    bindInbox($("#app")); bindOp(mine); return;
-  }
-  if (ui.opTab === "inbox") ui.opTab = "more";
+  if (ui.opTab === "inbox") ui.opTab = "today";
   if (ui.opTab === "forward" && canForward()) {
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Job email</div><div class="mob-sub">Forwarded mail waiting for approval</div></div>
       ${forwardView()}${opTabs("more")}</div>`);
@@ -8399,7 +7954,6 @@ function renderOperator() {
     const capBtn = canSeeCapacity() ? `<button type="button" class="mob-more" data-go="capacity"><b>Capacity</b><small>Who is free this week</small></button>` : "";
     const fleetBtn = COMP.canSee() ? `<button type="button" class="mob-more" data-go="fleet"><b>Compliance</b><small>Registration and COI status</small></button>` : "";
     const staffBtn = canInvite() ? `<button type="button" class="mob-more" data-go="staff"><b>Staff</b><small>Everyone with a login or an invite</small></button>` : "";
-    const inboxBtn = canImport() ? `<button type="button" class="mob-more" data-go="inbox"><b>Inbox</b><small>Import builder emails as jobs</small></button>` : "";
     const forwardBtn = canForward() ? `<button type="button" class="mob-more" data-go="forward"><b>Job email</b><small>Forwarded mail to approve</small></button>` : "";
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">More</div><div class="mob-sub">${esc(me.name || "")} · ${esc(orgSettings().name)}</div></div>
       <div class="mob-menu">
@@ -8418,7 +7972,6 @@ function renderOperator() {
         ${quoteBtn}
         ${staffBtn}
         ${canEditTitles() ? `<button type="button" class="mob-more" data-go="settings"><b>Company</b><small>Add or remove trades. Details and billing stay with an admin.</small></button>` : ""}
-        ${inboxBtn}
         ${forwardBtn}
         <button type="button" class="mob-more" data-raise-ticket><b>Raise ticket</b><small>Tell CallUp support what went wrong</small></button>
         ${PUSH.panelHtml()}

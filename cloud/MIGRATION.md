@@ -1,3 +1,13 @@
+## Remove Inbox from the app (not deployed)
+
+Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+Alex asked to take Inbox off the app. The side-menu item, unread badge, Home attention/stat cards, operator More button, and the import-from-builder-email screen are gone for every role and company. `#inbox` and any leftover `view`/`opTab` of inbox fall back to Home (today, for crew). The app no longer subscribes to the `inbox` collection.
+
+Job email (forwarded inbound mail) is unchanged. `features/inbox-import.js` stays in the shell because Job email still parses with `parseInboxEmail`, and `canImportInbox` still gates who can open Job email. Firestore rules, functions, and the box-side `tools/sync_inbox.py` / hipages sync are not changed. Existing jobs can still show "Linked to a builder email" when they have `inboxId`. The in-app import-jobs-from-email flow is gone; new jobs are created with New Job or approved from Job email.
+
+Service worker `callup-shell-v175-remove-inbox` (hosting only). v169–v174 are reserved for parallel PRs. Deploy only when the owner says merge: build a fresh folder with `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config firebase.hosting.json --project heartwood-9f37f`. No rules deploy. No functions deploy. No Storage, index, Stripe or production data change.
+
 ## Job detail action bar fits a phone (not deployed)
 
 Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
