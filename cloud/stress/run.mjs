@@ -100,7 +100,7 @@ for (const [name, o] of Object.entries(ops)) {
 }
 const result = {
   tier: t, project: PROJECT, startedAt: new Date(started).toISOString(), wallMs: Date.now() - started, timings, totals,
-  duplicateSends: m.duplicateSends ?? null, quoteDoubleSend: m.quoteDoubleSend ?? null,
+  duplicateSends: m.duplicateSends ?? null, quoteDoubleSend: m.quoteDoubleSend ?? null, certDoubleSend: m.certDoubleSend ?? null,
   externals: { resendCalls: calls.resend.length, resendNonCallup: calls.resend.filter(c => c.to.some(x => !String(x).startsWith("callup932+"))).length,
     stripeCalls: calls.stripe.length, fcm: calls.fcm.length, blocked: calls.blocked.length, blockedHosts: [...new Set(calls.blocked.map(b => b.host))] },
   verdict: failures.length ? "fail" : "pass", failures, knownFindings: knownHits,

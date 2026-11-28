@@ -6,6 +6,7 @@ import { defineSecret } from "firebase-functions/params";
 import { initializeApp, getApps } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { resendPayload, sendViaResend } from "./shared/staff-invites.js";
+import { firestoreSendOnce, normEmail, sendOnceKey } from "./shared/send-once.js";
 import {
   acceptCustomerQuote, callerIsAdmin, clientIp, newPublicToken, planQuoteEmail, publicQuoteHtml, tokenOk, PUBLIC_QUOTE_ORIGIN,
 } from "./shared/quote-public.js";
@@ -31,18 +32,49 @@ export async function sendCustomerQuoteWork({ uid, quoteId, to, origin }, deps) 
   const profile = await deps.loadProfile(uid);
   if (!callerIsAdmin(uid, profile, companyId)) return { ok: false, code: "permission-denied", message: "Only an admin can send a quote." };
   const company = await deps.loadCompany(companyId);
-  const token = tokenOk(quote.publicToken) ? quote.publicToken : newPublicToken();
-  if (token !== quote.publicToken) await deps.saveToken(quoteId, token);
-  const plan = planQuoteEmail({
-    company, quote, to, token, origin: origin || deps.origin || PUBLIC_QUOTE_ORIGIN,
-    env: deps.env || {}, allowLiveMail: deps.allowLiveMail === true,
-  });
-  if (!plan.ok) return { ok: false, code: "invalid-argument", message: plan.reason === "allow-list" ? "That address is not allowed in this test." : "Enter the customer's email." };
-  if (!plan.held) {
-    const result = await deps.send(resendPayload(plan.message));
-    if (!result || result.ok === false) return { ok: false, code: "failed-precondition", message: "The email was not sent." };
+  // Send once (F1): claim before the token, so two quick taps can't mint two links or send two emails.
+  const once = deps.sendOnce || null;
+  const key = once ? sendOnceKey("quote", [String(quoteId), normEmail(to), quoteContent(quote)]) : "";
+  const claim = once ? await once.claim(key) : { claimed: true, nonce: "" };
+  if (!claim.claimed) {
+    return { ok: true, held: false, duplicate: true, link: tokenOk(quote.publicToken) ? `${origin || deps.origin || PUBLIC_QUOTE_ORIGIN}/q/${quote.publicToken}` : "" };
   }
-  return { ok: true, held: plan.held === true, link: plan.link };
+  const release = async (ok, id) => { if (once) await once.finish(key, claim.nonce, ok, id); };
+  try {
+    const token = tokenOk(quote.publicToken) ? quote.publicToken : newPublicToken();
+    if (token !== quote.publicToken) await deps.saveToken(quoteId, token);
+    const plan = planQuoteEmail({
+      company, quote, to, token, origin: origin || deps.origin || PUBLIC_QUOTE_ORIGIN,
+      env: deps.env || {}, allowLiveMail: deps.allowLiveMail === true,
+    });
+    if (!plan.ok) {
+      await release(false);
+      return { ok: false, code: "invalid-argument", message: plan.reason === "allow-list" ? "That address is not allowed in this test." : "Enter the customer's email." };
+    }
+    if (!plan.held) {
+      const result = await deps.send(resendPayload(plan.message), once ? `${key}:${claim.nonce}` : "");
+      if (!result || result.ok === false) {
+        await release(false);
+        return { ok: false, code: "failed-precondition", message: "The email was not sent." };
+      }
+      await release(true, result.id);
+    } else {
+      await release(true);
+    }
+    return { ok: true, held: plan.held === true, link: plan.link };
+  } catch (err) {
+    await release(false).catch(() => {});
+    throw err;
+  }
+}
+
+// What the customer would see. Fields the send itself changes (the link token, acceptance) or that only move
+// timestamps are left out, so the second tap of a double tap hashes the same as the first.
+const QUOTE_VOLATILE = /^(publicToken|customerAccepted|updatedAt|updatedAtIso|updatedBy|sentAt|sentAtIso|emailed|emailedAt|lastSent)/;
+export function quoteContent(quote) {
+  const out = {};
+  for (const k of Object.keys(quote || {}).sort()) if (!QUOTE_VOLATILE.test(k) && k !== "id") out[k] = quote[k];
+  return out;
 }
 
 export async function readPublicQuote(token, deps) {
@@ -102,10 +134,11 @@ export const sendCustomerQuote = onCall(
         return snap.exists ? snap.data() : { name: companyId === "heartwood" ? "Heartwood Earthworx" : "CallUp" };
       },
       saveToken: (id, token) => db.collection("quotes").doc(id).set({ publicToken: token }, { merge: true }),
-      send: payload => sendViaResend({ apiKey: RESEND_API_KEY.value(), payload, fetchImpl: fetch }),
+      send: (payload, idempotencyKey) => sendViaResend({ apiKey: RESEND_API_KEY.value(), payload, fetchImpl: fetch, idempotencyKey }),
+      sendOnce: firestoreSendOnce(db, { kind: "quote", uid: request.auth.uid }),
     });
     if (!result.ok) throw new HttpsError(result.code || "failed-precondition", result.message);
-    return { ok: true, held: result.held === true };
+    return { ok: true, held: result.held === true, duplicate: result.duplicate === true };
   },
 );
 

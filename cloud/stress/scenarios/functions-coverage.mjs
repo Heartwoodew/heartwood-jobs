@@ -298,7 +298,8 @@ export async function functionsCoverage(S, t, m, fns) {
     const crew = await httpsCode(fns.sendCustomerQuote.run(callReq(co.staff[0], { quoteId: qid, to: "callup932+customer@gmail.com" })));
     const sends = resendSince(n).filter(c => c.to.includes("callup932+customer@gmail.com"));
     m.quoteDoubleSend = sends.length;
-    return { pass: a.ok && !crew.ok, detail: `two quick taps: ${[a, b].map(x => x.ok ? "ok" : x.code).join("/")}, customer emails=${sends.length} (no Idempotency-Key), keys=${JSON.stringify(sends.map(s => s.key))}; crew: ${crew.ok ? "ALLOWED" : crew.code}` };
+    // F1 (29 Nov 2026): a mailSendClaims transaction claim + Resend Idempotency-Key, so two quick taps send once.
+    return { pass: a.ok && b.ok && sends.length === 1 && sends.every(s => !!s.key) && !crew.ok, detail: `two quick taps: ${[a, b].map(x => x.ok ? "ok" + (x.v && x.v.duplicate ? "(duplicate)" : "") : x.code).join("/")}, customer emails=${sends.length}, keys=${JSON.stringify(sends.map(s => s.key))}; crew: ${crew.ok ? "ALLOWED" : crew.code}` };
   });
   await run("publicQuotePage", "http", async () => {
     const token = (await snap(`quotes/${qid}`)).data().publicToken;
@@ -319,8 +320,11 @@ export async function functionsCoverage(S, t, m, fns) {
     const other = await httpsCode(fns.sendCertificateEmail.run(callReq(co.adm, { jobId: jobIdOf(co.id, 0), to: "callup932+cert@gmail.com", fileName: "Certificate.pdf", pdfBase64: "JVBERi0=" })));
     const n = calls.resend.length;
     const pdf = Buffer.from("%PDF-1.4\n% stress\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF").toString("base64");
-    const r = await httpsCode(fns.sendCertificateEmail.run(callReq("scpestadm", { jobId: `${pc}-j1`, to: "callup932+cert@gmail.com", fileName: "Certificate.pdf", pdfBase64: pdf })));
-    return { pass: r.ok && resendSince(n).length === 1 && !other.ok, detail: `pest-control admin: ${r.ok ? "ok held=" + r.v.held : r.code + " " + r.msg}; stub sends=${resendSince(n).length}; earthworks company: ${other.ok ? "ALLOWED" : other.code + " (" + other.msg + ")"}` };
+    // Two quick taps (F1): one email.
+    const certReq = () => httpsCode(fns.sendCertificateEmail.run(callReq("scpestadm", { jobId: `${pc}-j1`, to: "callup932+cert@gmail.com", fileName: "Certificate.pdf", pdfBase64: pdf })));
+    const [r, r2] = await Promise.all([certReq(), certReq()]);
+    m.certDoubleSend = resendSince(n).length;
+    return { pass: r.ok && r2.ok && resendSince(n).length === 1 && !other.ok, detail: `pest-control admin, two quick taps: ${[r, r2].map(x => x.ok ? "ok held=" + x.v.held + (x.v.duplicate ? " duplicate" : "") : x.code + " " + x.msg).join(" / ")}; stub sends=${resendSince(n).length}; earthworks company: ${other.ok ? "ALLOWED" : other.code + " (" + other.msg + ")"}` };
   });
 
   // ---- recurrence ----
