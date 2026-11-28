@@ -1376,7 +1376,7 @@ service cloud.firestore {
     }
     function swmsIdOk() {
       return docData().swmsId is string
-        && docData().swmsId.matches('^(working-near-roads|mobile-plant|working-with-silica|hazardous-substances|electrical)$');
+        && docData().swmsId.matches('^(working-near-roads|mobile-plant|working-with-silica|hazardous-substances|electrical|excavation-earthworks|site-cleaning)$');
     }
     function swmsSigOk() {
       return textLen(docData().sig, 32, 90000)

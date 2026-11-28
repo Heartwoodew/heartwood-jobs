@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
 import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc, serverTimestamp, Timestamp, runTransaction, query, where, orderBy } from "firebase/firestore";
-import { swmsSignatureData } from "../../app/features/swms-sign.js";
+import { SWMS, swmsSignatureData } from "../../app/features/swms-sign.js";
 import { inviteLockDocId, inviteLockId } from "../../app/features/staff-invites.js";
 import { itemsFor, prestartPayload, templateSeedDocs } from "../../app/features/prestart.js";
 import { ref, uploadBytes, getBytes, list, listAll, getMetadata, deleteObject } from "firebase/storage";
@@ -523,6 +523,14 @@ test("SWMS signatures are self-only for staff and readable by admins", async () 
   await assertFails(addDoc(collection(db("op1"), "swmsSignatures"), { ...swmsPayload("op1"), signedAt: Timestamp.fromDate(new Date()) }));
   await assertFails(addDoc(collection(db("op1"), "swmsSignatures"), { ...swmsPayload("op1"), expiresAtMs: Date.now() + 30 * 86400000 }));
   await assertFails(addDoc(collection(db("op1"), "swmsSignatures"), { ...swmsPayload("op1"), swmsId: "made-up-method" }));
+  for (const [id] of SWMS) {
+    await assertSucceeds(addDoc(collection(db("op1"), "swmsSignatures"), swmsPayload("op1", { swmsId: id })));
+  }
+  for (const id of ["screw-pier", "rock-breaking", "made-up-method"]) {
+    await assertFails(addDoc(collection(db("op1"), "swmsSignatures"), swmsPayload("op1", { swmsId: id })));
+  }
+  await assertFails(addDoc(collection(db("stranger"), "swmsSignatures"), swmsPayload("stranger", { swmsId: "excavation-earthworks" })));
+  await assertFails(addDoc(collection(db("stranger"), "swmsSignatures"), swmsPayload("stranger", { swmsId: "site-cleaning" })));
   await assertFails(addDoc(collection(db("op1"), "swmsSignatures"), { ...swmsPayload("op1"), sig: "data:image/jpeg;base64,AAAA" }));
   await assertFails(updateDoc(mine, { name: "Someone else" }));
   await assertFails(deleteDoc(mine));

@@ -1,37 +1,59 @@
-// Heartwood keeps its five SWMS. Every other company starts with none, and no reminder.
+// Heartwood keeps its seven November 2026 SWMS. Every other company starts with none, and no reminder.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DEFAULT_ORG } from "../app/org-settings.js";
 import {
-  SWMS, SWMS_EMPTY, SWMS_VERSION, companySwms, swmsReminderModel, swmsSignoffOrg,
+  SWMS, SWMS_EMPTY, SWMS_VERSION, companySwms, statusOf, swmsReminderModel, swmsShort, swmsSignoffOrg,
 } from "../app/features/swms-sign.js";
 
 const NOW = Date.parse("2026-11-15T10:00:00+10:00");
 const HEARTWOOD_IDS = [
-  "working-near-roads", "mobile-plant", "working-with-silica", "hazardous-substances", "electrical",
+  "mobile-plant", "excavation-earthworks", "working-near-roads", "electrical",
+  "working-with-silica", "hazardous-substances", "site-cleaning",
 ];
 
 function unsigned(companyId) {
   return swmsReminderModel(companyId, [], "worker-1", NOW);
 }
 
-test("Heartwood gets the five SWMS and a reminder when they are unsigned", () => {
-  assert.equal(SWMS.length, 5);
+test("Heartwood gets the seven November 2026 SWMS and a reminder when they are unsigned", () => {
+  assert.equal(SWMS_VERSION, "2026-11");
+  assert.equal(SWMS.length, 7);
   assert.deepEqual(companySwms("heartwood").map(row => row[0]), HEARTWOOD_IDS);
   assert.deepEqual(companySwms("").map(row => row[0]), HEARTWOOD_IDS);
   assert.deepEqual(companySwms(undefined).map(row => row[0]), HEARTWOOD_IDS);
+  assert.equal(swmsShort("mobile-plant"), "Plant");
+  assert.equal(swmsShort("excavation-earthworks"), "Excavation");
+  assert.equal(swmsShort("working-near-roads"), "Roads");
+  assert.equal(swmsShort("electrical"), "Services");
+  assert.equal(swmsShort("working-with-silica"), "Silica");
+  assert.equal(swmsShort("hazardous-substances"), "Haz subs");
+  assert.equal(swmsShort("site-cleaning"), "Site clean");
+  const catalogue = SWMS.map(row => row.join(" ")).join("\n");
+  assert.doesNotMatch(catalogue, /rock break/i);
+  assert.doesNotMatch(catalogue, /screw pier/i);
   const remind = unsigned("heartwood");
   assert.ok(remind);
-  assert.equal(remind.exp, 5);
+  assert.equal(remind.exp, 7);
   assert.equal(remind.due, 0);
   assert.deepEqual(remind.titles, [
-    "Working near roads", "Mobile plant", "Working with silica", "Hazardous substances", "Electrical & underground services",
+    "Powered mobile plant",
+    "Excavation, earthworks and trenching",
+    "Working near roads and traffic",
+    "Work near underground and overhead services",
+    "Working with silica",
+    "Hazardous substances",
+    "Site cleaning",
   ]);
   const signed = SWMS.map(([id]) => ({
     uid: "worker-1", swmsId: id, version: SWMS_VERSION, signedAtMs: Date.parse("2026-06-01T10:00:00+10:00"),
   }));
   assert.equal(swmsReminderModel("heartwood", signed, "worker-1", NOW), null);
+  const july = signed.map(row => ({ ...row, version: "2026-07" }));
+  const old = swmsReminderModel("heartwood", july, "worker-1", NOW);
+  assert.equal(old.exp, 7);
+  assert.equal(statusOf(july[0], NOW).k, "old");
 });
 
 test("another company gets no SWMS and no reminder", () => {
@@ -86,7 +108,7 @@ test("the app hides reminders, View SWMS and the placeholder for a company with 
   assert.match(app, /swmsSignoffOrg\(orgSettings\(\), myCompanyId\(\)\)/);
   assert.match(app, /Report incident/);
   const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v172-req-readonly/);
+  assert.match(sw, /callup-shell-v173-swms-coral/);
 });
 
 test("helper knowledge says SWMS are Heartwood-only and other companies start with none", () => {

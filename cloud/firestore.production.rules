@@ -1357,8 +1357,9 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // SWMS PDFs (base64 chunks, uploaded by tools/upload_swms.py). Any logged-in worker reads; only Alex / the box write.
+    // SWMS PDFs (base64 chunks). tools/upload_swms_chunks.py plans the November 2026 upload and does not write.
     // Heartwood's own SWMS PDFs: Heartwood staff only. Other companies see the labelled placeholder.
+    // Comment only. Do not publish this rules file from the SWMS catalogue change.
     match /swmsChunks/{cid} { allow read: if isWorker() && notOtherCompany(); allow write: if isOwner() || isSync(); }
     // Clients + contacts (supervisor / accounts names, mobiles, emails from builders' emails). Workers read (job Supervisor
     // card, tap-to-call); admins (Alex, Patrick, box) add/edit.
@@ -1422,7 +1423,7 @@ service cloud.firestore {
              "signedAt", "signedAtMs", "expiresAtMs", "device", "companyId"])
         && docData().keys().hasAll(["uid", "name", "swmsId", "version", "sig", "signedAt"])
         && docData().signedAt == request.time
-        && docData().swmsId in ["working-near-roads", "mobile-plant", "working-with-silica", "hazardous-substances", "electrical"]
+        && docData().swmsId in ["working-near-roads", "mobile-plant", "working-with-silica", "hazardous-substances", "electrical", "excavation-earthworks", "site-cleaning"]
         &&textLen(docData().name, 2, 80)
         && docData().sig is string && docData().sig.size() < 100000
         && docData().sig.matches("data:image/png;base64,[A-Za-z0-9+/=]+");
@@ -1640,7 +1641,7 @@ service cloud.firestore {
       }
       function swmsIdOk() {
         return docData().swmsId is string
-          && docData().swmsId.matches('^(working-near-roads|mobile-plant|working-with-silica|hazardous-substances|electrical)$');
+          && docData().swmsId.matches('^(working-near-roads|mobile-plant|working-with-silica|hazardous-substances|electrical|excavation-earthworks|site-cleaning)$');
       }
       function swmsSigOk() {
         return textLen(docData().sig, 32, 90000)

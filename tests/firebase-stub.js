@@ -60,7 +60,7 @@ function swmsPreviewRows() {
   const row = (uid, name, swmsId, swmsTitle, when, extra = {}) => ({
     id: uid + "-" + swmsId,
     uid, name, swmsId, swmsTitle,
-    version: extra.version || "2026-07",
+    version: extra.version || "2026-11",
     signedAtMs: at(when),
     sig,
     jobId: extra.jobId || "",
@@ -173,8 +173,11 @@ export function query(ref, ...extras) {
 }
 export function where(field, op, value) { return { _where: { field, op, value } }; }
 export function orderBy() { return {}; }
-export function limitToLast() { return {}; }
 export function limit() { return {}; }
+export function limitToLast() { return {}; }
+export function writeBatch() {
+  return { set() {}, update() {}, delete() {}, commit() { return Promise.resolve(); } };
+}
 export function serverTimestamp() { return { _server: true }; }
 export function deleteField() { return { _delete: true }; }
 function chatStamp(value) {
