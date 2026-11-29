@@ -1,3 +1,25 @@
+## Add a supervisor from the job ticket (not deployed)
+
+Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production. No Stripe change. No functions change. No index change. No Storage change.
+
+Office (admin, manager, supervisor) can set the site supervisor on a job: name, mobile and email. Crew (operator and labourer) cannot, and they still never see prices. A Heartwood supervisor or manager may change only those contact fields. They cannot write money fields or another company's job. Saving the person onto the client's contacts stays with whoever can already write clients (Heartwood rules-admins, and another company's office).
+
+Service worker `callup-shell-v182-job-supervisor`. Dispatch drag-and-drop stays as it landed on main (`callup-shell-v181-dispatch-drag`, PR 135). Live before this change is that v181 shell.
+
+After review, and only when the owner says merge:
+
+1. Firestore rules. Copy `cloud/firestore.production.rules` into a fresh isolated `firestore-deploy/` folder. The rules file must be that production file, not `cloud/emulator/firestore.rules`. Dry run first:
+
+```
+firebase deploy --only firestore:rules --dry-run --project heartwood-9f37f --config firebase.json
+```
+
+When the dry run is clean, run the same command without `--dry-run`.
+
+2. Hosting. From a fresh clone, `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v182-job-supervisor`.
+
+3. Functions. Do not deploy functions. No function in this change.
+
 ## Subcontract a job to another CallUp company (not deployed)
 
 Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production. No Stripe change. `INVITE_EMAIL_ENABLED` is not changed. No email is sent unless that switch is already `"true"`. Test mail goes only to `callup932+` addresses.

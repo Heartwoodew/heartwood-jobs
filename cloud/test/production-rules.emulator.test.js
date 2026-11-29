@@ -544,3 +544,58 @@ test("Veolia receipts cannot be marked paid personally, and old ones can still b
   await assertFails(setDoc(doc(alex, "reimbursements/vaccount"), { supplier: "Tip fees", paid: false }));
   await assertSucceeds(setDoc(doc(alex, "reimbursements/rbnew"), { supplier: "Caltex", paid: false, uid: OP }));
 });
+
+// Site supervisor on a job. Heartwood supervisors and managers may set only the
+// contact fields. Crew cannot. Money fields stay off the job document.
+const SITE_SUP = "siteSup";
+const SITE_MGR = "siteMgr";
+function supervisorPatch(uid, extra = {}) {
+  return {
+    supervisorName: "Dave Brown", contactName: "Dave Brown",
+    supervisorEmail: "dave.brown@example.test", contactPhone: "0412 345 678",
+    updatedAt: serverTimestamp(), updatedBy: uid, ...extra,
+  };
+}
+
+test("Heartwood office can set a site supervisor without opening money or crew writes", async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const d = ctx.firestore();
+    await setDoc(doc(d, "users/siteSup"), { role: "supervisor", name: "Sue", companyId: "heartwood", tenantId: "heartwood" });
+    await setDoc(doc(d, "users/siteMgr"), { role: "manager", name: "Morgan", companyId: "heartwood", tenantId: "heartwood" });
+    await setDoc(doc(d, "users/siteLab"), { role: "labourer", name: "Lee" });
+    await setDoc(doc(d, "users/bravoSup"), { role: "supervisor", name: "Bea Sup", companyId: "bravo", tenantId: "bravo" });
+    await setDoc(doc(d, "users/bravoOp"), { role: "operator", name: "Bo", companyId: "bravo", tenantId: "bravo" });
+    await setDoc(doc(d, "jobs/supjob"), { companyId: "heartwood", client: "Orbit Homes", address: "1 Supervisor St", assigned: [SITE_SUP, OP, "siteLab"], status: "Scheduled" });
+    await setDoc(doc(d, "jobs/bravoSupJob"), { companyId: "bravo", tenantId: "bravo", client: "Acme", address: "1 B St", assigned: ["bravoOp"], status: "Scheduled" });
+    await setDoc(doc(d, "clients/orbit-homes"), { name: "Orbit Homes", contacts: [], companyId: "heartwood" });
+  });
+  const sup = db(SITE_SUP), mgr = db(SITE_MGR), op = db(OP), lab = db("siteLab");
+  const alex = db(ALEX), bravoSup = db("bravoSup"), bravoOp = db("bravoOp");
+
+  await assertSucceeds(getDoc(doc(sup, "jobs/supjob")));
+  await assertSucceeds(getDoc(doc(sup, "jobs/hw2")));
+  await assertFails(getDoc(doc(sup, "jobs/bravo1")));
+  await assertSucceeds(updateDoc(doc(sup, "jobs/supjob"), supervisorPatch(SITE_SUP)));
+  await assertSucceeds(updateDoc(doc(mgr, "jobs/hw2"), supervisorPatch(SITE_MGR, { supervisorEmail: "" })));
+  await assertFails(updateDoc(doc(sup, "jobs/bravoSupJob"), supervisorPatch(SITE_SUP)));
+  await assertFails(updateDoc(doc(sup, "jobs/supjob"), supervisorPatch(SITE_SUP, { supervisorEmail: "not an email" })));
+  await assertFails(updateDoc(doc(sup, "jobs/supjob"), supervisorPatch(SITE_SUP, { contactName: "Someone else" })));
+  await assertFails(updateDoc(doc(sup, "jobs/supjob"), supervisorPatch(SITE_SUP, { supervisorName: "", contactName: "" })));
+  await assertFails(updateDoc(doc(sup, "jobs/supjob"), supervisorPatch(SITE_SUP, { invoiceAmount: 99 })));
+  await assertFails(updateDoc(doc(sup, "jobs/supjob"), supervisorPatch(SITE_SUP, { poAmount: 50 })));
+  await assertFails(updateDoc(doc(sup, "jobs/supjob"), supervisorPatch(SITE_SUP, { address: "Stolen St" })));
+  await assertFails(updateDoc(doc(sup, "jobs/supjob"), supervisorPatch(SITE_SUP, { companyId: "bravo" })));
+
+  await assertFails(updateDoc(doc(op, "jobs/supjob"), supervisorPatch(OP, { supervisorName: "Not allowed", contactName: "Not allowed" })));
+  await assertFails(updateDoc(doc(lab, "jobs/supjob"), supervisorPatch("siteLab", { supervisorName: "Not allowed", contactName: "Not allowed" })));
+  await assertSucceeds(updateDoc(doc(op, "jobs/supjob"), { status: "In progress", updatedAt: serverTimestamp(), updatedBy: OP }));
+  await assertSucceeds(updateDoc(doc(alex, "jobs/supjob"), supervisorPatch(ALEX, { supervisorName: "Alex Set", contactName: "Alex Set" })));
+
+  await assertSucceeds(updateDoc(doc(bravoSup, "jobs/bravoSupJob"), supervisorPatch("bravoSup")));
+  await assertFails(updateDoc(doc(bravoSup, "jobs/supjob"), supervisorPatch("bravoSup")));
+  await assertFails(updateDoc(doc(bravoOp, "jobs/bravoSupJob"), supervisorPatch("bravoOp", { supervisorName: "Not allowed", contactName: "Not allowed" })));
+
+  await assertFails(updateDoc(doc(sup, "clients/orbit-homes"), { contacts: [{ kind: "supervisor", name: "Dave Brown" }] }));
+  await assertFails(updateDoc(doc(mgr, "clients/orbit-homes"), { contacts: [{ kind: "supervisor", name: "Dave Brown" }] }));
+  await assertSucceeds(updateDoc(doc(alex, "clients/orbit-homes"), { contacts: [{ kind: "supervisor", name: "Dave Brown", mobile: "0412 345 678", email: "dave.brown@example.test" }] }));
+});
