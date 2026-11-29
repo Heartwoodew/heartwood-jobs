@@ -205,6 +205,15 @@ let receiptObjectName = name => name;
 let receiptStoragePath = () => "";
 let RECEIPT_MAX_BYTES = 8 * 1024 * 1024;
 let canImportInbox = me => !!(me && (me.role === "admin" || me.role === "manager" || me.role === "supervisor" || me.staffRole === "manager" || me.staffRole === "supervisor"));
+let canSeeBuilderInbox = (person, opts = {}) => {
+  if (!canImportInbox(person)) return false;
+  if (!opts.companyId || opts.companyId === "heartwood") return true;
+  return (opts.rowCount || 0) > 0;
+};
+let inboxVisibleRows = rows => (rows || []).filter(row => row && row.id && !row.read);
+let inboxDismissWrite = uid => ({ imported: true, importedJobId: "dismissed", importedBy: String(uid || ""), read: true });
+let parseInboxEmail = () => ({});
+let isImported = email => !!(email && (email.imported === true || email.importedJobId));
 let forwardScreenHtml = () => "";
 let jobFromDraft = () => ({ ok: false, reason: "loading" });
 let inboundToken = () => "";
@@ -281,7 +290,7 @@ function loadFeaturePack() {
     ({ assignmentWarning, cellLeaveText, certificateContentType, certificateObjectName, certificateStoragePath, leaveCreateBody, leaveDecisionBody, leaveScreenHtml, newLeaveId, plannerLeaveHtml, saveCertificate, certificateDownloadName, weekLeaveHtml } = leave);
     ({ ACCOUNTS_TO, XLSX_MIME, buildHoursReport, deliverHoursFile, exportFileName, newExportId, reportSheets, xlsxBytes } = hours);
     ({ claimCreateBody, claimDecisionBody, claimsScreenHtml, newClaimId, receiptContentType, receiptDownloadName, receiptObjectName, receiptStoragePath, RECEIPT_MAX_BYTES } = claims);
-    ({ canImportInbox } = inbox);
+    ({ canImportInbox, canSeeBuilderInbox, inboxVisibleRows, inboxDismissWrite, parseInboxEmail, isImported } = inbox);
     ({ startDesktopInstall, refreshDesktopBanner, desktopBannerWouldShow } = desktop);
     ({ forwardScreenHtml, jobFromDraft, inboundToken, collectSupervisorEmails, normalizeSupervisorEmail, readDraftEdits, INBOUND_DOMAIN } = inbound);
     ({ SHELL_VERSION, prepareTicket, ticketDialogHtml, ticketFailureText, newTicketId, compressTicketShot, screenshotUploadPlan, masterTicketsHtml, ticketPage } = supportTickets);
@@ -480,14 +489,14 @@ function goHelp(view) {
   if (panel) panel.remove();
   if (!me) return;
   const admin = me.role === "admin" && !ui.myJobs;
-  if (view === "inbox") view = "home";
+  if (view === "inbox" && !canSeeInbox()) view = "home";
   if (admin) {
     ui.view = view === "timesheet" ? "timesheet" : view;
     ui.navOpen = false;
     renderAdmin();
     return;
   }
-  const tabs = { jobs: "week", home: "today", timesheet: "hours", quotes: "quotes", staff: "staff", leave: "leave", prestart: "prestart", take5: "take5", settings: "settings", chat: "more", clients: "more" };
+  const tabs = { jobs: "week", home: "today", timesheet: "hours", quotes: "quotes", staff: "staff", leave: "leave", prestart: "prestart", take5: "take5", settings: "settings", chat: "more", clients: "more", inbox: "inbox" };
   ui.opSel = null;
   ui.opTab = tabs[view] || "more";
   renderOperator();
@@ -909,6 +918,7 @@ async function bootSignedIn(user) {
     else if (myCompanyId() === "heartwood") loadClients().catch(() => {});
     loadEmailRecipients();
     watchOwnClock();
+    inboxSub();
     swmsSub();
     leaveStart();
     claimsStart();
@@ -920,6 +930,7 @@ async function bootSignedIn(user) {
     if (window.HW_PREVIEW_VIEW === "staff") ui.view = "staff";
     if (window.HW_PREVIEW_VIEW === "settings" || window.HW_PREVIEW_VIEW === "company") ui.view = "settings";
     if (window.HW_PREVIEW_VIEW === "master" && me.platformOwner) ui.view = "master";
+    if (window.HW_PREVIEW_VIEW === "inbox" && canSeeInbox()) ui.view = "inbox";
     if (ui.landOnMaster && me.platformOwner) ui.view = "master";
     const ticketQ = new URLSearchParams(location.search).get("ticket") || "";
     if (/^[A-Za-z0-9]{16,28}$/.test(ticketQ)) ui.ticketFocus = ticketQ;
@@ -1001,6 +1012,7 @@ async function bootSignedIn(user) {
         : () => {};
       const u6 = watchStaffRoster();
       if (canInvite() && window.HW_PREVIEW_VIEW === "staff") ui.opTab = "staff";
+      if (canSeeInbox() && window.HW_PREVIEW_VIEW === "inbox") ui.opTab = "inbox";
       const stopCap = startCapacityWatch();
       unsub = () => { u1(); u3(); u4(); u6(); stopCap(); moneyStop(); stopShared(); };
     });
@@ -2415,21 +2427,21 @@ function queueOf(j) {
 const jobNo = j => j.sm8JobNo ? j.sm8JobNo : companyJobPrefix(orgSettings()) + "-" + String(j.id || "").slice(-4).toUpperCase();
 const firstLine = s => String(s || "").split(/\n|\. /)[0];
 const shortDate = s => s ? new Date(s + "T00:00:00Z").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "Unscheduled";
-const NAV = [["home", "⌂", "Home"], ["compliance", "🚐", "Compliance"], ["prestart", "☑", "Prestart"], ["take5", "✋", "Take 5s"], ["chat", "💬", "Team chat"], ["dispatch", "▦", "Dispatch Board"], ["capacity", "▦", "Capacity"], ["jobs", "☰", "Jobs"], ["unscheduled", "◷", "Unscheduled"], ["quotes", "✎", "Quotes"], ["completed", "✔", "Completed"], ["crew", "⌖", "Crew map"], ["safety", "⚠", "Safety"], ["swms", "📋", "SWMS"], ["clients", "👤", "Clients"], ["subcontract", "⇄", "Subcontract"], ["staff", "👥", "Staff"], ["forward", "📨", "Job email"],
+const NAV = [["home", "⌂", "Home"], ["compliance", "🚐", "Compliance"], ["prestart", "☑", "Prestart"], ["take5", "✋", "Take 5s"], ["chat", "💬", "Team chat"], ["dispatch", "▦", "Dispatch Board"], ["capacity", "▦", "Capacity"], ["jobs", "☰", "Jobs"], ["unscheduled", "◷", "Unscheduled"], ["quotes", "✎", "Quotes"], ["completed", "✔", "Completed"], ["crew", "⌖", "Crew map"], ["safety", "⚠", "Safety"], ["swms", "📋", "SWMS"], ["clients", "👤", "Clients"], ["subcontract", "⇄", "Subcontract"], ["staff", "👥", "Staff"], ["inbox", "✉", "Inbox"], ["forward", "📨", "Job email"],
   ["invoices", "$", "Invoices"], ["reports", "📈", "Reports", 1], ["myjobs", "👷", "My jobs"], ["timesheet", "⏱", "Timesheet"], ["leave", "🌴", "Leave"], ["claims", "🧾", "Reimbursements"], ["reimb", "💵", "Receipt ledger", 0, 1], ["settings", "⚙", "Company"], ["master", "▣", "Master"]];
 ui.view = "home"; ui.queue = "All"; ui.dview = "week"; ui.wk = 0; ui.q = "";
 const PHONE = matchMedia("(max-width:760px)");
 const TOUCH = matchMedia("(pointer:coarse)");
 PHONE.addEventListener?.("change", () => { if (me && me.role === "admin") renderAdmin(); });
 // Grouped side menu: top items, then collapsible groups (open/closed remembered on this device; the group holding the current screen is always open).
-const NAV_TOP = ["home", "chat", "forward", "subcontract", "clients", "staff", "master"];
+const NAV_TOP = ["home", "chat", "inbox", "forward", "subcontract", "clients", "staff", "master"];
 const NAV_FOOT = ["settings"];
 const NAV_GROUPS = [["jobs", "☰", "Jobs", ["dispatch", "capacity", "jobs", "unscheduled", "quotes", "completed", "myjobs", "crew"]], ["money", "$", "Money", ["invoices", "claims", "reimb", "timesheet", "leave"]], ["safety", "⚠", "Safety", ["safety", "swms", "prestart", "take5", "compliance"]]];
 const NAV_LBL = { safety: "Incidents" };
 ui.navCol = (() => { try { return JSON.parse(localStorage.getItem("hwNavCol") || "{}"); } catch { return {}; } })();
 function shell(inner) {
   const cur = NAV.find(n => n[0] === ui.view);
-  const item = k => { const x = NAV.find(n => n[0] === k); if (!x || x[3] || (x[4] && !isOwner()) || (k === "forward" && !canForward()) || (k === "invoices" && (!me || me.role !== "admin")) || (k === "subcontract" && (!me || me.role !== "admin")) || (k === "staff" && !canInvite()) || (k === "quotes" && !canQuote()) || (k === "capacity" && !canSeeCapacity()) || (k === "compliance" && !COMP.canSee()) || (k === "prestart" && !COMP.canPrestart()) || (k === "take5" && !take5EntryVisible({ enabled: ui.take5On !== false })) || (k === "crew" && !canSeeCrewMap(me))) return "";
+  const item = k => { const x = NAV.find(n => n[0] === k); if (!x || x[3] || (x[4] && !isOwner()) || (k === "inbox" && !canSeeInbox()) || (k === "forward" && !canForward()) || (k === "invoices" && (!me || me.role !== "admin")) || (k === "subcontract" && (!me || me.role !== "admin")) || (k === "staff" && !canInvite()) || (k === "quotes" && !canQuote()) || (k === "capacity" && !canSeeCapacity()) || (k === "compliance" && !COMP.canSee()) || (k === "prestart" && !COMP.canPrestart()) || (k === "take5" && !take5EntryVisible({ enabled: ui.take5On !== false })) || (k === "crew" && !canSeeCrewMap(me))) return "";
     const badge = k === "chat" ? CHAT.badge("staff") : "";
     if (k === "master" && !(me && me.platformOwner)) return "";
     return `<button class="sm-nav ${ui.view === k ? "on" : ""}" data-view="${k}" title="${esc(NAV_LBL[k] || x[2])}"><span class="ic">${x[1]}</span><span class="lbl">${esc(NAV_LBL[k] || x[2])}</span>${badge}</button>`; };
@@ -3198,6 +3210,9 @@ const canEditTitles = () => !!(me && (me.role === "admin" || me.role === "manage
 // Forwarded job email (Job email): admins, managers and supervisors. Crew cannot.
 // Heartwood job writes stay with an admin. Other companies' office can approve.
 const canForward = () => canImportInbox(me);
+// Builder inbox: admins, managers and supervisors. Crew never. Heartwood always.
+// Another company only when that listener already has rows (the rules still decide the read).
+const canSeeInbox = () => canSeeBuilderInbox(me, { companyId: myCompanyId(), rowCount: (ui.inbox || []).length });
 const canMintForward = () => !!(me && (me.role === "admin" || me.role === "manager" || me.staffRole === "manager" || (myCompanyId() === "heartwood" && (isOwner() || me.uid === "R7t41e54Ykcdk9WPdVZnDd697iI2"))));
 const canEditForwardSupervisors = () => canForward() && (myCompanyId() === "heartwood" ? !!(me && me.role === "admin") : true);
 const canApproveForward = () => canForward() && (myCompanyId() !== "heartwood" || !!(me && me.role === "admin"));
@@ -6090,11 +6105,17 @@ function take5Page() {
   return `<div class="sm-head"><h1>Take 5s</h1></div><p class="pad sub">A Take 5 is the five-step check before work starts. Open a job and tap Start Take 5. It is also in this menu.</p>${take5ListHtml(ui.take5s || [], { empty: "No Take 5s yet. Open a job and tap Start Take 5." })}`;
 }
 function closeInboxRoute() {
-  if (typeof location !== "undefined") {
-    const raw = String(location.hash || "").replace(/^#\/?/, "");
-    if (raw.toLowerCase() === "inbox") {
+  const hashed = typeof location !== "undefined" && String(location.hash || "").replace(/^#\/?/, "").toLowerCase() === "inbox";
+  if (canSeeInbox()) {
+    if (hashed) {
+      if (me && me.role === "admin" && !ui.myJobs) ui.view = "inbox";
+      else ui.opTab = "inbox";
       try { history.replaceState(null, "", location.pathname + location.search); } catch {}
     }
+    return;
+  }
+  if (hashed) {
+    try { history.replaceState(null, "", location.pathname + location.search); } catch {}
   }
   if (ui.view === "inbox") ui.view = "home";
   if (ui.opTab === "inbox") ui.opTab = "today";
@@ -6135,12 +6156,13 @@ function renderAdmin() {
   const staffHtml = ui.view === "staff" ? staffPageHtml() : null;
   paintBrand();
   refreshAutofillLists();
-  paintApp(shell(staffHtml != null ? staffHtml : ui.view === "subcontract" ? subcontractView() : ui.view === "master" ? masterView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? safetyView() : ui.view === "swms" ? swmsView() : ui.view === "clients" ? clientsView() : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
-  const A = $("#app"); bindTrialBanner(A); bindMasterReturn(A);
+  paintApp(shell(staffHtml != null ? staffHtml : ui.view === "subcontract" ? subcontractView() : ui.view === "master" ? masterView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? safetyView() : ui.view === "swms" ? swmsView() : ui.view === "clients" ? clientsView() : ui.view === "inbox" ? inboxView(all) : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
+  const A = $("#app"); inboxBadge(); bindTrialBanner(A); bindMasterReturn(A);
   CHAT.watch([...(jobs || []), ...(ui.undated || [])]);
   if (ui.view === "chat") CHAT.mount(A);
   if (ui.view === "invoices") bindInvoices(A);
   if (ui.view === "clients") bindClients(A);
+  if (ui.view === "inbox") bindInbox(A);
   if (ui.view === "forward") bindForward(A);
   if (ui.view === "reimb") bindReimb(A);
   if (ui.view === "timesheet") bindTs(A, renderAdmin);
@@ -6158,7 +6180,7 @@ function renderAdmin() {
   A.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { ui.navOpen = false;
     if (b.dataset.view === "myjobs") { ui.myJobs = true; ui.opSel = null; window.scrollTo(0, 0); return renderAdmin(); }
     if (b.dataset.view !== "compliance") COMP.abandon();
-    ui.view = b.dataset.view; if (ui.view === "inbox" || (ui.view === "invoices" && me.role !== "admin") || (ui.view === "forward" && !canForward())) ui.view = "home"; ui.forceRender = true; renderAdmin(); });
+    ui.view = b.dataset.view; if ((ui.view === "inbox" && !canSeeInbox()) || (ui.view === "invoices" && me.role !== "admin") || (ui.view === "forward" && !canForward())) ui.view = "home"; ui.forceRender = true; renderAdmin(); });
   // The menu is a deliberate tap: force the redraw, or an open Prestart/Compliance form swallows it and the admin is stuck there.
   if ($("#burger")) $("#burger").onclick = () => { ui.navOpen = !ui.navOpen; ui.forceRender = true; renderAdmin(); };
   A.querySelectorAll("[data-grp]").forEach(b => b.onclick = () => { const g = b.dataset.grp; if (NAV_GROUPS.find(x => x[0] === g)[3].includes(ui.view)) return;
@@ -6193,7 +6215,7 @@ function renderAdmin() {
     if (v === "myjobs") { ui.myJobs = true; ui.opSel = null; window.scrollTo(0, 0); return renderAdmin(); }
     if (v === "q-ip") { ui.view = "jobs"; ui.queue = "All"; } else ui.view = v;
     if (ui.view !== "compliance") COMP.abandon();
-    if (ui.view === "inbox" || (ui.view === "invoices" && me.role !== "admin")) ui.view = "home";
+    if ((ui.view === "inbox" && !canSeeInbox()) || (ui.view === "invoices" && me.role !== "admin")) ui.view = "home";
     ui.navOpen = false; window.scrollTo(0, 0); ui.forceRender = true; renderAdmin(); });
   const pool = [...jobs, ...(ui.undated || [])];
   A.querySelectorAll("[data-id]").forEach(el => {
@@ -6805,6 +6827,7 @@ function editJob(j) {
   const suggest = currentSuggestions();
   const n = !j || !j.id;
   j = j || { date: todayStr(), time: "07:00", durationHrs: 4, status: "Scheduled", type: defaultJobCategory(ui.tradeSetup), assigned: [], client: CLIENTS[0] };
+  const importing = !!(n && j._inboxEmailId);
   const d = $("#dlg");
   // One id per New Job form, so a second tap (or a retry after no signal) cannot make a second job.
   const newRef = n ? doc(collection(db, "jobs")) : null, guard = saveGuard();
@@ -6818,6 +6841,7 @@ function editJob(j) {
       <label class="jc-st">Job Status<select name="status">${STATUSES.map(s => `<option value="${s}" ${j.status === s ? "selected" : ""}>${SL[s]}</option>`).join("")}</select></label>
       <button value="cancel" formnovalidate class="jc-x" title="Close">✕</button></div>
     <div class="jc-body"><div class="jc-col">
+      ${importing ? `<p class="sub">From ${esc(j._inboxBuilder || "a builder")} email. Check the address, PO and date, then save. Nothing is created until you save.</p>` : ""}
       <h4>Client &amp; Site</h4>
       ${clientFieldHtml({ value: j.client || "", canAdd: canOfferNewClient(me) })}
       ${n ? "" : `<div class="supcard" data-sup="${esc(j.id)}"></div>`}
@@ -6927,6 +6951,7 @@ function editJob(j) {
       assigned, assignedNames: picked.map(s => s.name), status: f.status.value, notes: f.notes.value.trim(),
       loads: f.loads.value === "" ? null : +f.loads.value, editedInApp: true,
       ...(String(j.poAmount ?? "") !== f.poAmount.value ? { poAmount: f.poAmount.value === "" ? null : Math.round(+f.poAmount.value * 100) / 100, poAmountBasis: f.poAmount.value === "" ? null : "entered in app (ex GST)", poAmountSource: "app" } : {}), updatedAt: serverTimestamp(), updatedBy: me.uid };
+    if (importing) data.inboxId = j._inboxEmailId;
     if (f.contactName) Object.assign(data, {
       contactName: f.contactName.value.trim(),
       contactPhone: f.contactPhone.value.trim(),
@@ -6982,6 +7007,7 @@ function editJob(j) {
         supervisor: (f.isup && f.isup.value) || (f.contactName && f.contactName.value),
         suburb: f.isuburb && f.isuburb.value,
       });
+      if (importing && !r.queued) await markInboxImported(j._inboxEmailId, newRef.id).catch(e => toast("Job saved. Inbox not marked: " + (e.code || e.message)));
       d.close(); toast(r.queued ? "Saved on this phone. It uploads when you have signal." : "Saved"); refreshAfterImport();
       const savedId = (j && j.id) || (newRef && newRef.id);
       if (!r.queued) rememberSeries(savedId, data, repeat).catch(() => {});
@@ -7294,6 +7320,112 @@ async function supervisorFor(j) {
 function refreshAfterImport() {
   if (me && me.role === "admin" && !ui.myJobs) renderAdmin();
   else renderOperator();
+}
+// Builder and hipages pickup writes matching mail to inbox/{id}. This screen only reads that
+// collection. companies/{id}/builderMail stays Admin SDK only. No reply and no send.
+function inboxSub() {
+  if (ui.inboxSub || !canSeeInbox()) return;
+  ui.inboxSub = onSnapshot(collection(db, "inbox"), s => {
+    ui.inbox = s.docs.map(d => ({ id: d.id, ...d.data() }));
+    ui.inboxErr = "";
+    paintInboxIfOpen();
+  }, e => {
+    ui.inbox = [];
+    ui.inboxErr = e.code || e.message;
+    paintInboxIfOpen();
+  });
+}
+function paintInboxIfOpen() {
+  const admin = me && me.role === "admin" && !ui.myJobs;
+  if (admin && ui.view === "inbox") renderAdmin();
+  else if (!admin && ui.opTab === "inbox") renderOperator();
+  else inboxBadge();
+}
+const inboxUnread = () => (ui.inbox || []).filter(m => m && !m.read).length;
+function inboxBadge() {
+  document.querySelectorAll('.sm-nav[data-view="inbox"], [data-go="inbox"]').forEach(b => {
+    let x = b.querySelector(".nbadge");
+    const n = inboxUnread();
+    if (!n) return x && x.remove();
+    if (!x) { x = document.createElement("span"); x.className = "nbadge"; b.appendChild(x); }
+    x.textContent = n > 99 ? "99" : String(n);
+  });
+}
+const inboxWhen = s => {
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("en-AU", { timeZone: TZ, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+};
+async function markInboxImported(emailId, jobId) {
+  if (!canSeeInbox() || !emailId || !jobId) return;
+  const cur = (ui.inbox || []).find(m => m.id === emailId);
+  if (cur && isImported(cur) && cur.importedJobId && cur.importedJobId !== jobId) throw new Error("That email is already imported.");
+  await updateDoc(doc(db, "inbox", emailId), {
+    imported: true, importedJobId: jobId, importedAt: serverTimestamp(), importedBy: me.uid,
+    jobIds: arrayUnion(jobId), read: true, readAt: serverTimestamp(),
+  });
+}
+async function dismissInbox(email) {
+  if (!canSeeInbox() || !email || isImported(email)) return;
+  try {
+    await updateDoc(doc(db, "inbox", email.id), {
+      ...inboxDismissWrite(me.uid),
+      importedAt: serverTimestamp(),
+      readAt: serverTimestamp(),
+    });
+  } catch (e) { toast("Not saved: " + (e.code || e.message)); }
+}
+function openInboxJob(email) {
+  if (!canSeeInbox()) return toast("Supervisors and admins only.");
+  if (!email || isImported(email)) return;
+  const parsed = parseInboxEmail(email, { today: todayStr() });
+  editJob({
+    date: parsed.date || "", time: "07:00", durationHrs: 4, status: "Scheduled",
+    type: parsed.type || defaultJobCategory(ui.tradeSetup), assigned: [],
+    client: parsed.client || email.builder || "",
+    address: parsed.address || "",
+    po: parsed.po || "",
+    description: parsed.description || "",
+    notes: noDollars(parsed.notes || ""),
+    _inboxEmailId: email.id,
+    _inboxBuilder: email.builder || parsed.builder || "",
+  });
+}
+function inboxView(all) {
+  if (!canSeeInbox()) return `<div class="sm-head"><h1>Inbox</h1></div><p class="muted pad">Supervisors and admins only.</p>`;
+  const jobsById = new Map((all || loadedJobs()).map(j => [j.id, j]));
+  const rows = inboxVisibleRows(ui.inbox || []);
+  const card = m => {
+    const linked = (m.jobIds || []).map(id => jobsById.get(id)).filter(Boolean);
+    const jobs = linked.map(j => `<button type="button" class="sm-btn" data-ijob="${esc(j.id)}">Job #${esc(jobNo(j))}</button>`).join("");
+    const missing = !linked.length && (m.jobIds || []).length ? `<button type="button" class="sm-btn" data-ijob="${esc(m.jobIds[0])}">Matched job</button>` : "";
+    const actions = isImported(m)
+      ? `<span class="sub">Imported</span>`
+      : `<button type="button" class="sm-btn primary" data-inew="${esc(m.id)}">Create job</button><button type="button" class="sm-btn" data-idismiss="${esc(m.id)}">Mark imported</button>`;
+    return `<article class="irow ${m.read ? "" : "unread"}">
+      <div class="itop"><b>${esc(m.fromName || m.fromEmail || m.builder || "Email")}</b><span class="idate">${esc(inboxWhen(m.date))}</span></div>
+      <div class="isubj">${esc(noDollars(m.subject || ""))}</div>
+      <p class="isnip sub">${esc(noDollars(m.snippet || ""))}</p>
+      <div class="iside">${jobs}${missing}${actions}</div>
+    </article>`;
+  };
+  return `<div class="sm-head"><h1>Inbox</h1><span class="sub">Unread and the last 30 days. No reply from here.</span></div>
+    ${ui.inboxErr ? `<p class="err pad">Inbox not available: ${esc(ui.inboxErr)}</p>` : ""}
+    <div class="ilist">${rows.map(card).join("") || `<p class="pad muted">${ui.inbox ? "No emails" : "Loading…"}</p>`}</div>`;
+}
+function bindInbox(A) {
+  const pool = loadedJobs();
+  A.querySelectorAll("[data-ijob]").forEach(b => b.onclick = () => {
+    const j = pool.find(x => x.id === b.dataset.ijob);
+    if (j) editJob(j); else toast("Job not loaded");
+  });
+  A.querySelectorAll("[data-inew]").forEach(b => b.onclick = () => {
+    const m = (ui.inbox || []).find(x => x.id === b.dataset.inew);
+    openInboxJob(m);
+  });
+  A.querySelectorAll("[data-idismiss]").forEach(b => b.onclick = () => {
+    const m = (ui.inbox || []).find(x => x.id === b.dataset.idismiss);
+    dismissInbox(m);
+  });
 }
 const loadedJobs = () => [...jobs, ...(ui.undated || []), ...(ui.done || [])];
 function forwardView() {
@@ -8068,7 +8200,7 @@ function bindOp(mine) {
   if ($("#toadmin")) $("#toadmin").onclick = () => { ui.myJobs = false; ui.opSel = null; renderAdmin(); };
   // A tab tap is a deliberate move: force the redraw, or an open Prestart/Compliance form keeps the screen (stuck until reload).
   $("#app").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { ui.opTab = b.dataset.tab; ui.forceRender = true; renderOperator(); window.scrollTo(0, 0); });
-  $("#app").querySelectorAll("[data-go]").forEach(b => b.onclick = () => { if (b.dataset.go === "swms") return swmsOverlay(); ui.opTab = b.dataset.go === "inbox" ? "today" : b.dataset.go; renderOperator(); window.scrollTo(0, 0); });
+  $("#app").querySelectorAll("[data-go]").forEach(b => b.onclick = () => { if (b.dataset.go === "swms") return swmsOverlay(); ui.opTab = b.dataset.go === "inbox" && !canSeeInbox() ? "today" : b.dataset.go; renderOperator(); window.scrollTo(0, 0); });
   $("#app").querySelectorAll("[data-ps-open]").forEach(b => b.onclick = () => {
     ui.prestartKind = b.dataset.psKind || "";
     tsOpenPrestart(b.dataset.psOpen || "");
@@ -8208,6 +8340,12 @@ function renderOperator() {
     bindOp(mine); bindStaff($("#app")); return;
   }
   if (ui.opTab === "staff") ui.opTab = "more";
+  if (ui.opTab === "inbox" && canSeeInbox()) {
+    const pool = [...jobs, ...(ui.undated || [])];
+    paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Inbox</div><div class="mob-sub">Builder emails</div></div>
+      ${inboxView(pool)}${opTabs("more")}</div>`);
+    bindInbox($("#app")); bindOp(mine); inboxBadge(); return;
+  }
   if (ui.opTab === "inbox") ui.opTab = "today";
   if (ui.opTab === "forward" && canForward()) {
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Job email</div><div class="mob-sub">Forwarded mail waiting for approval</div></div>
@@ -8239,6 +8377,7 @@ function renderOperator() {
     const fleetBtn = COMP.canSee() ? `<button type="button" class="mob-more" data-go="fleet"><b>Compliance</b><small>Registration and COI status</small></button>` : "";
     const staffBtn = canInvite() ? `<button type="button" class="mob-more" data-go="staff"><b>Staff</b><small>Everyone with a login or an invite</small></button>` : "";
     const forwardBtn = canForward() ? `<button type="button" class="mob-more" data-go="forward"><b>Job email</b><small>Forwarded mail to approve</small></button>` : "";
+    const inboxBtn = canSeeInbox() ? `<button type="button" class="mob-more" data-go="inbox"><b>Inbox</b><small>Builder emails</small></button>` : "";
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">More</div><div class="mob-sub">${esc(me.name || "")} · ${esc(orgSettings().name)}</div></div>
       <div class="mob-menu">
         ${crewBtn}
@@ -8256,6 +8395,7 @@ function renderOperator() {
         ${quoteBtn}
         ${staffBtn}
         ${canEditTitles() ? `<button type="button" class="mob-more" data-go="settings"><b>Company</b><small>Add or remove trades. Details and billing stay with an admin.</small></button>` : ""}
+        ${inboxBtn}
         ${forwardBtn}
         <button type="button" class="mob-more" data-raise-ticket><b>Raise ticket</b><small>Tell CallUp support what went wrong</small></button>
         ${PUSH.panelHtml()}

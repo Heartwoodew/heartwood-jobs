@@ -49,6 +49,41 @@ export function isImported(email) {
   return !!(email && (email.imported === true || email.importedJobId));
 }
 
+// Inbox screen: office only. Heartwood always. Another company only when it already has rows.
+// Crew (operator / labourer) never. The Firestore rules allow the same office roles to read inbox/.
+export function canSeeBuilderInbox(person, { companyId = "", rowCount = 0 } = {}) {
+  if (!canImportInbox(person)) return false;
+  if (!companyId || companyId === "heartwood") return true;
+  return rowCount > 0;
+}
+
+const INBOX_RECENT_MS = 30 * 86400000;
+
+// Unread rows, plus anything from the last 30 days. Unread first, then newest.
+export function inboxVisibleRows(rows, now = Date.now()) {
+  const cutoff = now - INBOX_RECENT_MS;
+  return (rows || []).filter(row => {
+    if (!row || !row.id) return false;
+    if (!row.read) return true;
+    const ms = Date.parse(row.date || "");
+    return Number.isFinite(ms) && ms >= cutoff;
+  }).sort((a, b) => {
+    if (!!a.read !== !!b.read) return a.read ? 1 : -1;
+    return String(b.date || "").localeCompare(String(a.date || ""));
+  });
+}
+
+// Mark imported / dismiss. importedAt and readAt are server timestamps added by the app.
+// These keys are the ones the inbox rules already allow an office user to change.
+export function inboxDismissWrite(uid) {
+  return {
+    imported: true,
+    importedJobId: "dismissed",
+    importedBy: String(uid || ""),
+    read: true,
+  };
+}
+
 function cleanText(value) {
   return String(value || "")
     .replace(/<style[\s\S]*?<\/style>/gi, " ")

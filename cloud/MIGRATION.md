@@ -787,7 +787,7 @@ Do not deploy from this branch. Do not merge it from the agent. Nothing here wri
 
 Alex's Gmail forwards the builder emails (Orbit, Torsion, Silkwood) and the hipages emails to the Heartwood Job email address (`heartwood-<token>@inbound.callupapp.com.au`). `inboundEmailWebhook` checks the Resend signature (`RESEND_INBOUND_WEBHOOK_SECRET`), then, for Heartwood only:
 
-- Builder mail goes to `inbox/{resend email id}`, matched to jobs by PO or lot and street, with the same job-email filter the box used. It is an unread row. Nothing in the app reads `inbox/` since the Inbox screen was removed, so these rows are a record.
+- Builder mail goes to `inbox/{resend email id}`, matched to jobs by PO or lot and street, with the same job-email filter the box used. It is an unread row. Heartwood office (admin, manager, supervisor) sees those rows on a simple Inbox screen. Crew do not. Mark imported and Create job are the only actions. No reply. The rules already allow the read and the mark. No rules change.
 - hipages: lead emails are remembered in `companies/heartwood/builderMail` (Admin SDK only). An accepted "Job Details" email creates one unscheduled job `hp<JobID>` (or `hpm<id>`), create only, skipped when the customer's phone is already on a job. A "has hired you" email adds one dated note to the single matching hipages job. Prices are stripped from everything a crew member can read.
 - A message is processed once: by the Resend email id and by the RFC Message-ID.
 - Other companies' addresses never take builder mail. Mail from any other sender follows the existing supervisor path.

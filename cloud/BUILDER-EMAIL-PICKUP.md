@@ -26,8 +26,7 @@ The app no longer says anything about a job-system sync. Older jobs keep their s
 
 ## Things to know before you rely on it
 
-- The in-app Inbox screen was removed in v175, so nothing in the app shows `inbox/` rows. They are a record for the planner and any future screen.
-  If Alex wants builder emails to appear as drafts to approve in Job email instead, that is a small follow-up (it needs the builder supervisors saved in Job email).
+- The app shows a simple Inbox again for Heartwood admins, managers and supervisors (crew never see it). It lists unread rows and the last 30 days from `inbox/{id}`: sender, subject, date, a matched job, and the snippet with prices stripped. Mark imported and Create job (the new-job form, filled with address, builder, PO and date) are the only actions. No reply and no send. Another company sees the screen only when it already has inbox rows. The existing rules already allow those reads and the mark-imported update. Nothing was added to the rules.
 - Rows from the new path use the Resend id as the document id. Old rows used the Gmail id. They cannot clash. They carry no Gmail link.
 - The existing `RESEND_API_KEY` must be able to read received emails. If it is a "Sending access" key, Resend refuses and the function answers 503 (Resend retries and the log says `inbound fetch failed`). Fix by using a Full access key for the secret.
 - Gmail filters forward only new mail. Nothing old is back-filled.

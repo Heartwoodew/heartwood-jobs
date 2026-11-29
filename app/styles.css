@@ -1482,5 +1482,12 @@ dialog.clientdlg .jf{padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 .sub-ticks label.ck{display:flex;gap:8px;align-items:flex-start;min-height:44px}
 .sub-actions{display:flex;flex-direction:column;gap:8px}
 .sub-actions .sm-btn{width:100%}
+.ilist{display:flex;flex-direction:column;gap:8px;padding:0 12px 24px}
+.irow{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.irow.unread{border-color:var(--acc)}
+.irow .itop{display:flex;justify-content:space-between;gap:8px}
+.irow .isubj{font-weight:700;margin-top:2px}
+.irow .isnip{margin:4px 0 0}
+.irow .iside{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 .sub-code{font-size:28px;letter-spacing:2px;font-weight:700;margin:0}
 .sub-card ul{margin:0;padding-left:18px}

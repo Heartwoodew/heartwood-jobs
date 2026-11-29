@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  bulkCandidates, canImportInbox, composeAddress, defaultImportMode, duplicateWarning, findExistingJob,
-  isImported, parseAddress, parseInboxEmail, sameSite,
+  bulkCandidates, canImportInbox, canSeeBuilderInbox, composeAddress, defaultImportMode, duplicateWarning, findExistingJob,
+  inboxDismissWrite, inboxVisibleRows, isImported, parseAddress, parseInboxEmail, sameSite,
 } from "../../app/features/inbox-import.js";
 
 const TODAY = "2026-11-08";
@@ -191,21 +191,48 @@ test("the same address or PO matches an existing job, including the middle-dot f
   assert.equal(parts.suburb, "Redbank Plains");
 });
 
-test("the app no longer shows Inbox, and still caches the import parser for Job email", () => {
+test("the simple Inbox is back for office, crew never see it, and Job email still uses the parser", () => {
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
-  assert.match(app, /canImportInbox/);
-  assert.match(app, /NAV_TOP = \["home", "chat", "forward", "subcontract", "clients", "staff", "master"\]/);
-  assert.doesNotMatch(app, /\["inbox",/);
-  assert.doesNotMatch(app, /data-go="inbox"/);
+  assert.equal(canSeeBuilderInbox({ role: "admin" }, { companyId: "heartwood" }), true);
+  assert.equal(canSeeBuilderInbox({ role: "supervisor" }, { companyId: "heartwood" }), true);
+  assert.equal(canSeeBuilderInbox({ role: "manager" }, { companyId: "heartwood" }), true);
+  assert.equal(canSeeBuilderInbox({ role: "operator" }, { companyId: "heartwood" }), false);
+  assert.equal(canSeeBuilderInbox({ role: "operator", staffRole: "operator" }, { companyId: "heartwood" }), false);
+  assert.equal(canSeeBuilderInbox({ role: "admin" }, { companyId: "acme", rowCount: 0 }), false);
+  assert.equal(canSeeBuilderInbox({ role: "supervisor" }, { companyId: "acme", rowCount: 2 }), true);
+  const now = Date.parse("2026-11-29T01:00:00Z");
+  const rows = inboxVisibleRows([
+    { id: "old", read: true, date: "2026-01-01T00:00:00Z", subject: "old" },
+    { id: "recent", read: true, date: "2026-11-20T00:00:00Z", subject: "recent" },
+    { id: "new", read: false, date: "2026-10-01T00:00:00Z", subject: "unread" },
+  ], now);
+  assert.deepEqual(rows.map(r => r.id), ["new", "recent"]);
+  const dismiss = inboxDismissWrite("uid1");
+  assert.deepEqual(Object.keys(dismiss).sort(), ["imported", "importedBy", "importedJobId", "read"]);
+  assert.equal(dismiss.imported, true);
+  assert.equal(dismiss.importedJobId, "dismissed");
+  assert.match(app, /canSeeBuilderInbox\(me/);
+  assert.match(app, /NAV_TOP = \["home", "chat", "inbox", "forward", "subcontract", "clients", "staff", "master"\]/);
+  assert.match(app, /data-go="inbox"/);
+  assert.match(app, /data-inew/);
+  assert.match(app, /data-idismiss/);
+  assert.match(app, /Create job/);
+  assert.match(app, /Mark imported/);
+  assert.match(app, /noDollars\(m\.snippet/);
+  assert.match(app, /function inboxSub\(/);
+  assert.match(app, /collection\(db, "inbox"\)/);
   assert.doesNotMatch(app, /data-iimport/);
   assert.doesNotMatch(app, /Import as job/);
   assert.doesNotMatch(app, /Bulk import/);
-  assert.doesNotMatch(app, /function inboxSub\(/);
-  assert.doesNotMatch(app, /collection\(db, "inbox"\)/);
-  assert.match(app, /closeInboxRoute/);
+  assert.match(app, /No reply from here/);
+  assert.match(app, /_inboxEmailId/);
   assert.match(sw, /features\/inbox-import\.js/);
-  assert.match(sw, /callup-shell-v179-no-sync/);  // Rules and the box sync stay in place. The app just stops reading inbox/.
+  assert.match(sw, /callup-shell-v179-no-sync/);
+  const rules = readFileSync(new URL("../production/firestore.inbox.rules", import.meta.url), "utf8");
+  assert.match(rules, /match \/inbox\/\{id\}/);
+  assert.match(rules, /allow read: if inOffice\(\) \|\| isSync\(\)/);
+  assert.match(rules, /importedJobId/);
+  assert.doesNotMatch(rules, /match \/companies\/\{companyId\}\/inbox/);
   assert.match(readFileSync(new URL("../emulator/firestore.rules", import.meta.url), "utf8"), /match \/inbox\/\{id\}/);
-  assert.match(readFileSync(new URL("../production/firestore.inbox.rules", import.meta.url), "utf8"), /BEGIN INBOX IMPORT RULES/);
 });
