@@ -106,7 +106,7 @@ test("each draft row offers Quote accepted and an accepted row names its job", (
 
 test("quote accept ships in the next service worker cache", () => {
   const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v179-no-sync/);  const app = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
+  assert.match(sw, /callup-shell-v180-service-quote-packs/);  const app = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
   assert.match(app, /canQuote = \(\) => canSeeMoney\(\)/);
   assert.match(app, /openJob: openAcceptedJob/);
   const src = readFileSync(new URL("../app/features/quotes.js", import.meta.url), "utf8");

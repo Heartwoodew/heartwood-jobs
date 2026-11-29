@@ -13,7 +13,7 @@ import { calcTiling } from "./packs/tiling.js";
 import { calcPlumbing } from "./packs/plumbing.js";
 import { calcElectrical } from "./packs/electrical.js";
 import { calcConcreteCutting } from "./packs/concrete-cutting.js";
-import { companyRatesForTrade, defaultMeasures, gstFromEx, packRateInputs, prettyUnit, roundMoney, sanitizeQuotePrices, sanitizeTradeRates, savedTradeRate, splitCalcKey, tradeMapFromLegacy, writeTradeRate } from "./packs/money.js";
+import { calcMeasured, companyRatesForTrade, defaultMeasures, gstFromEx, packRateInputs, prettyUnit, roundMoney, sanitizeQuotePrices, sanitizeTradeRates, savedTradeRate, splitCalcKey, tradeMapFromLegacy, writeTradeRate } from "./packs/money.js";
 import { measureReviewHtml, measureSetupHtml } from "./packs/form.js";
 import { changeLines, compareHtml, commercialSnapshot, diffRevisions, revisionBody, revisionDocId, revisionNeeded, revisionsPanelHtml } from "./quote-revisions.js";
 import { customerAcceptedNote } from "./quote-public.js";
@@ -987,16 +987,19 @@ function combinePackExtras(packCalc, data, rates) {
 
 function measuredCalc(wizard, data, rates) {
   const fn = wizard && PACK_CALCS[wizard.id];
-  if (!fn) {
+  // Older packs keep their wrapper. A ready service pack has data and no wrapper, so it uses the same calculator.
+  if (!fn && !(wizard && wizard.data)) {
     return { ok: false, reason: "Quote pack is not ready.", lines: [], complete: false, totalEx: null, gst: null, totalInc: null, missingRates: [], adjustmentEx: 0, allocatedHours: 0 };
   }
-  const packOnly = fn({
+  const input = {
     packageId: data.packageId,
     measures: data.measures,
     quotePrices: data.quotePrices,
     hoursOnSite: data.hoursOnSite,
     includeLabour: data.includeLabour,
-  }, companyRatesForTrade(rates, wizard.id));
+  };
+  const companyRates = companyRatesForTrade(rates, wizard.id);
+  const packOnly = fn ? fn(input, companyRates) : calcMeasured(wizard.data, input, companyRates);
   return combinePackExtras(packOnly, data, rates);
 }
 

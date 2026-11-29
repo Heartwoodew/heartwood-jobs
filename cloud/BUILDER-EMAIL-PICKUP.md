@@ -74,7 +74,7 @@ The app no longer says anything about a job-system sync. Older jobs keep their s
 2. Make sure B and D above are done (webhook secret exists, Resend webhook points at the function).
 3. Functions: copy `cloud/functions` into a fresh isolated `functions-deploy/` folder with `.env` and `.env.heartwood-9f37f`, run `npm ci`, and this time KEEP `inboundEmailWebhook` in `index.js`. Deploy:
    `firebase deploy --only functions:inboundEmailWebhook --project heartwood-9f37f` from inside `functions-deploy/` (with its own firebase.json). Never deploy from `cloud/` with `cloud/firebase.json`. Do not touch `INVITE_EMAIL_ENABLED`.
-4. Hosting (service worker `callup-shell-v179-no-sync`): `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f`.
+4. Hosting (service worker `callup-shell-v180-service-quote-packs`): `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f`.
 5. No Firestore rules deploy and no index deploy.
 6. Smoke test: Resend dashboard, send a test webhook delivery is not needed; forward one real builder email and confirm one `inbox/` row, then the same email again and confirm no second row.
 

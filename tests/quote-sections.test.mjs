@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { calcLandscaping } from "../app/features/packs/landscaping.js";
 import { calcConcreteCutting } from "../app/features/packs/concrete-cutting.js";
-import { gstFromEx } from "../app/features/packs/money.js";
+import { gstFromEx, linesForPackage } from "../app/features/packs/money.js";
 import {
   blankSection, calcQuote, calcSections, categoryChoices, customerQuoteHtml, jobsFromAcceptedQuote, normalizeQuoteSections,
 } from "../app/features/quotes.js";
+import { QUOTE_PACKS } from "../app/features/trades.js";
 import { commercialSnapshot, diffRevisions, revisionNeeded, sameCommercial } from "../app/features/quote-revisions.js";
 
 const rates = {
@@ -242,4 +243,84 @@ test("category ticks can come from every ready trade on the company", () => {
   assert.deepEqual(choices.map(g => g.tradeId), ["earthworks", "landscaping", "plumbing"]);
   assert.ok(choices[1].categories.some(c => c.type === "ls-retaining" && c.label === "Retaining"));
   assert.ok(choices[0].categories.some(c => c.type === "spoil"));
+});
+
+function sectionWithQuantity(pack) {
+  const section = blankSection(pack.jobTypes[0][0]);
+  const visible = linesForPackage(pack.data, section.packageId).filter(line => !line.fromHours);
+  const line = visible.find(row => (row.measure === "hours" || row.measure === "each") && row.defaultRate != null && !row.optional)
+    || visible.find(row => !row.optional)
+    || visible[0];
+  const measures = { ...section.measures };
+  const raw = { ...(measures[line.group || line.id] || {}), ...(measures[line.id] || {}) };
+  if (line.optional) raw.on = true;
+  if (line.measure === "area") { raw.length = 2; raw.width = 2; }
+  else if (line.measure === "volume") { raw.length = 2; raw.width = 2; raw.depth = 0.2; }
+  else if (line.measure === "linear") raw.length = 4;
+  else raw.qty = 1;
+  if (line.group && line.group !== line.id) measures[line.group] = { ...(measures[line.group] || {}), ...raw };
+  measures[line.id] = { ...(measures[line.id] || {}), ...raw };
+  section.measures = measures;
+  return section;
+}
+
+test("a ready service pack prices on review from pack defaults when company rates are blank", () => {
+  const earth = blankSection("ce-earth");
+  const clean = blankSection("cl-builders");
+  assert.equal(earth.packId, "civil-earthworks");
+  assert.equal(earth.label, "Bulk earthworks");
+  assert.equal(clean.packId, "cleaning");
+  assert.equal(clean.label, "Builders' clean");
+  earth.measures = { ...earth.measures, "ce-plant-line": { qty: 1 } };
+  clean.measures = { ...clean.measures, "cl-builders-line": { qty: 1 } };
+  const calc = calcSections({ sections: [earth, clean] }, {});
+  assert.equal(calc.ok, true);
+  assert.equal(calc.complete, true);
+  assert.doesNotMatch(String(calc.reason || ""), /Quote pack is not ready/);
+  for (const sec of calc.sections) assert.doesNotMatch(String(sec.reason || ""), /Quote pack is not ready/);
+  const plant = calc.lines.find(l => l.id === "ce-plant-line");
+  const builders = calc.lines.find(l => l.id === "cl-builders-line");
+  assert.equal(plant.rate, 150);
+  assert.equal(plant.qty, 1);
+  assert.equal(plant.unit, "h");
+  assert.equal(plant.amount, 150);
+  assert.equal(builders.rate, 450);
+  assert.equal(builders.qty, 1);
+  assert.equal(builders.amount, 450);
+  assert.equal(calc.sections[0].subtotalEx, 150);
+  assert.equal(calc.sections[1].subtotalEx, 450);
+  assert.equal(calc.totalEx, 600);
+  assert.equal(calc.gst, gstFromEx(600).gst);
+  assert.equal(calc.totalInc, gstFromEx(600).totalInc);
+  const overridden = calcSections({
+    sections: [earth, clean],
+  }, { tradeRates: { "civil-earthworks": { "ce-plant-line": 180 }, cleaning: { "cl-builders-line": 500 } } });
+  assert.equal(overridden.ok, true);
+  assert.equal(overridden.complete, true);
+  assert.equal(overridden.lines.find(l => l.id === "ce-plant-line").amount, 180);
+  assert.equal(overridden.lines.find(l => l.id === "cl-builders-line").amount, 500);
+  assert.equal(overridden.totalEx, 680);
+  const jobs = jobsFromAcceptedQuote({ client: "Orbit", address: "1 Test", description: "Earth and a builders clean" }, calc, "one");
+  const blob = JSON.stringify({ description: jobs[0].description, workAmounts: jobs[0].workAmounts, quote: jobs[0].quote });
+  assert.doesNotMatch(blob, /\$\d/);
+  assert.doesNotMatch(blob, /unitPrice|"rate":|"amount":|totalEx|priceOverrides|gst/);
+  assert.equal(blob.includes("150") || blob.includes("450"), false);
+});
+
+test("every ready measured pack can price a section that has a quantity", () => {
+  const ready = Object.values(QUOTE_PACKS).filter(pack => pack.ready && pack.wizard === "measure");
+  const ids = new Set(ready.map(pack => pack.id));
+  for (const id of ["landscaping", "concreting", "fencing", "carpentry", "tiling", "plumbing", "electrical", "concrete-cutting", "cleaning", "property-maintenance", "pest-control", "skip-bins", "pools", "solar-aircon", "traffic-control", "civil-earthworks", "traffic-civil"]) {
+    assert.equal(ids.has(id), true, id);
+  }
+  assert.equal(ids.has("earthworks"), false);
+  assert.equal(QUOTE_PACKS.earthworks.wizard, "plant");
+  for (const pack of ready) {
+    const calc = calcSections({ sections: [sectionWithQuantity(pack)] }, {});
+    assert.equal(calc.ok, true, pack.id + " " + (calc.reason || ""));
+    assert.equal(calc.complete, true, pack.id);
+    assert.doesNotMatch(String(calc.reason || ""), /Quote pack is not ready/, pack.id);
+    assert.ok(calc.lines.some(l => l.qty > 0), pack.id);
+    assert.equal(Number.isFinite(calc.totalEx), true, pack.id);
+  }
 });
