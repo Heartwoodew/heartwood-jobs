@@ -1,3 +1,33 @@
+## Clean up old jobs (not deployed)
+
+Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production. The page never deletes on its own, and `cleanupOldJobs` is not scheduled.
+
+An admin opens **Jobs → Clean up old jobs**, sees the count and the list, downloads a zip, then types the confirmation. The callable checks the caller is an admin of that company, the download is theirs and unused, and every job is finished, old, and has that company id. It copies each job into `jobCleanupArchive` and copies its Storage files under `tenants/{company}/jobCleanupArchive/` before it deletes the live job, its chat and its files. Jobs with no company id are never deleted. On the live project, Heartwood deletes stay off unless `JOB_CLEANUP_ALLOW_HEARTWOOD` is the string `true`. That switch is not set here.
+
+Live before this change is `callup-shell-v183-supervisor-field` (main `8f23d18`). Dispatch drag (`callup-shell-v181-dispatch-drag`) and the job-supervisor rule (`callup-shell-v182-job-supervisor`) stay. Service worker for this change is `callup-shell-v184-cleanup-old-jobs` (hosting). Rules change is only `cloud/firestore.production.rules`. Do not publish `cloud/emulator/firestore.rules`.
+
+After review, and only when the owner says merge:
+
+1. Firestore rules. Copy `cloud/firestore.production.rules` into a fresh isolated `firestore-deploy/` folder. Dry run first:
+
+```
+firebase deploy --only firestore:rules --dry-run --project heartwood-9f37f --config firebase.json
+```
+
+When the dry run is clean, run the same command without `--dry-run`.
+
+2. Functions. Copy `cloud/functions` into a fresh isolated `functions-deploy/` folder, including `cloud/functions/.env` and `cloud/functions/.env.heartwood-9f37f`. Then `npm ci` in `functions-deploy/` and deploy only this name:
+
+```
+firebase deploy --only functions:cleanupOldJobs --project heartwood-9f37f
+```
+
+Do not deploy from `cloud/` with `cloud/firebase.json`. Do not deploy `helperAsk`, Stripe, invite functions, or `inboundEmailWebhook`. Do not set `JOB_CLEANUP_ALLOW_HEARTWOOD`.
+
+3. Hosting. From a fresh clone, `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v184-cleanup-old-jobs`.
+
+No index deploy. No Storage rules deploy. No Stripe change.
+
 ## Heartwood supervisors: same field writes as operators (not deployed)
 
 Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.

@@ -69,6 +69,11 @@
  * copies crew names. Prices live in companies/{id}/partners, not on the job.
  * Nothing is emailed unless INVITE_EMAIL_ENABLED is already "true".
  *
+ * cleanupOldJobs deletes finished jobs an admin has already downloaded. It is a
+ * callable only: there is no schedule. It archives each job first, then deletes
+ * that company's job, chat and storage files. Heartwood on the live project is
+ * refused unless JOB_CLEANUP_ALLOW_HEARTWOOD is the string "true".
+ *
  * inboundEmailWebhook receives Resend email.received events for
  * <company>-<token>@inbound.callupapp.com.au. It verifies the Svix signature,
  * matches the sender to that company's saved supervisors, and stores a draft.
@@ -83,6 +88,7 @@ import { getAuth } from "firebase-admin/auth";
 import { getMessaging } from "firebase-admin/messaging";
 import { getStorage } from "firebase-admin/storage";
 import { handlePhotoIntake } from "./lib/photo-intake.js";
+import { runJobCleanup } from "./lib/job-cleanup-run.js";
 import {
   acceptStaffInvite as acceptInvite,
   previewStaffInvite as previewInvite,
@@ -956,6 +962,28 @@ export const deleteCompanyAccount = onCall(
       throw new HttpsError(code, deletionErrorMessage(result));
     }
     return { ok: true, companyId: result.companyId, counts: result.counts, stripe: result.stripe };
+  },
+);
+
+// Clean up old jobs: the admin's button only. Not scheduled. See lib/job-cleanup-run.js.
+export const cleanupOldJobs = onCall(
+  { region: INVITE_REGION, timeoutSeconds: 300, memory: "512MiB" },
+  async request => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "sign-in");
+    ensureAdmin();
+    const db = getFirestore();
+    let bucket = null;
+    try { bucket = getStorage().bucket(); } catch { bucket = null; }
+    const result = await runJobCleanup({
+      uid: request.auth.uid,
+      data: request.data,
+      db,
+      bucket,
+      projectId: process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || "heartwood-9f37f",
+      allowLiveHeartwood: process.env.JOB_CLEANUP_ALLOW_HEARTWOOD === "true",
+    });
+    if (!result.ok) throw new HttpsError(result.code || "failed-precondition", result.reason || "cleanup-refused", result.blocked ? { blocked: result.blocked } : undefined);
+    return result;
   },
 );
 

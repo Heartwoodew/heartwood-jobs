@@ -342,5 +342,5 @@ test("addresses are checked, overflow files are named without a public storage l
   assert.match(fn, /Other mail app|jemmail/);
   assert.doesNotMatch(fn, /getDownloadURL|httpsCallable|functions\(/);
   assert.ok(app.split('id="emailjob"').length - 1 >= 2);
-  assert.match(sw, /callup-shell-v183-supervisor-field/);  assert.match(sw, /features\/job-email\.js/);
+  assert.match(sw, /callup-shell-v184-cleanup-old-jobs/);  assert.match(sw, /features\/job-email\.js/);
 });
