@@ -42,6 +42,7 @@ import {
   flushUploads, noteWrite, clearWrite, pendingEntries, indicatorModel, pendingListHtml,
   sharedOfflineStore, registerUploadSync,
 } from "./features/offline.js";
+import { buildFriendInviteDoc, friendInviteExpired } from "./features/friend-invites.js";
 import { captureReferralParam, clearStoredReferral, referralGiveUp, storedReferralCode } from "./features/referral.js";
 import { PRODUCT_NAME, POWERED_BY, clearSavedOrg, orgSettings, saveOrgSettings, setActiveCompany } from "./org-settings.js";
 import {
@@ -231,7 +232,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v184-cleanup-old-jobs";
+let SHELL_VERSION = "callup-shell-v185-friend-invite-email";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -1751,6 +1752,15 @@ function renderForgot(prefill) {
   };
   if (!email) form.e.focus();
 }
+async function companyIdTaken(companyId) {
+  try {
+    const snap = await getDoc(doc(db, "companies", companyId));
+    return snap.exists();
+  } catch (e) {
+    if (e && e.code === "permission-denied") return true;
+    throw e;
+  }
+}
 function renderSignup(friendCode = "") {
   paintBrand();
   paintApp(signupFormHtml({ friend: friendCodeOk(friendCode) }));
@@ -1759,6 +1769,9 @@ function renderSignup(friendCode = "") {
     if (err) err.textContent = "That friend invite code is not valid.";
   }
   $("#signupback").onclick = () => renderLogin();
+  // A friend invite email link carries the invited address. Prefill the login email; the friend can change it.
+  const invitedEmail = friendCodeOk(friendCode) ? (new URLSearchParams(location.search).get("email") || "").trim().slice(0, 120) : "";
+  if (invitedEmail && $("#signup").ownerEmail && !$("#signup").ownerEmail.value) $("#signup").ownerEmail.value = invitedEmail;
   bindTradeSearch($("#signup"));
   const tradeOrder = [];
   $("#signup").querySelectorAll("input[name=trades]").forEach(el => {
@@ -1838,11 +1851,15 @@ function renderSignup(friendCode = "") {
       const signedUpAt = serverTimestamp();
       const profile = { ...ownerProfile(checked.value, companyId, f.ownerName.value.trim()), email: f.ownerEmail.value.trim().toLowerCase(), jobTitle: "Admin", jobTitleId: trades[0] + ":admin" };
       const userRef = doc(db, "users", cred.user.uid);
+      // Ask first whether the company id is free (rules let a new login read only a missing company), so a clash
+      // says "name taken" instead of a vague permission error.
+      if (await companyIdTaken(companyId)) throw Object.assign(new Error("name-taken"), { code: "name-taken" });
       if (friendCodeOk(friendCode)) {
         await runTransaction(db, async (tx) => {
           const invRef = doc(db, "friendInvites", friendCode);
           const inv = await tx.get(invRef);
           if (!inv.exists() || inv.data().status !== "pending") throw Object.assign(new Error("invite"), { code: "invite" });
+          if (friendInviteExpired(inv.data())) throw Object.assign(new Error("invite-expired"), { code: "invite-expired" });
           tx.set(doc(db, "companies", companyId), { ...buildFriendCompany(checked.value, {
             companyId, ownerUid: cred.user.uid, signedUpAt, friendInvite: friendCode,
           }), trades, trade: trades[0] });
@@ -2155,10 +2172,15 @@ function bindMaster(A) {
   const testForm = A.querySelector("#testco");
   if (testForm) testForm.onsubmit = ev => { ev.preventDefault(); createTestCompany(testForm); };
   const friendForm = A.querySelector("#friendinv");
-  if (friendForm) friendForm.onsubmit = ev => { ev.preventDefault(); createFriendInvite(A.querySelector("#friendout")); };
+  if (friendForm) friendForm.onsubmit = ev => { ev.preventDefault(); createFriendInvite(friendForm, A.querySelector("#friendout")); };
   A.querySelectorAll("[data-friend-copy]").forEach(b => b.onclick = async () => {
-    try { await navigator.clipboard.writeText(b.dataset.friendCopy); toast("Link copied. Mail was not sent."); }
-    catch { toast("Select the link to copy it. Mail was not sent."); }
+    try { await navigator.clipboard.writeText(b.dataset.friendCopy); toast("Link copied."); }
+    catch { toast("Select the link to copy it."); }
+  });
+  A.querySelectorAll("[data-friend-resend]").forEach(b => b.onclick = () => resendFriendInvite(b.dataset.friendResend));
+  A.querySelectorAll("[data-friend-revoke]").forEach(b => b.onclick = () => {
+    if (!armBtn(b, "Revoke", "Tap again to revoke")) return;
+    revokeFriendInvite(b.dataset.friendRevoke);
   });
   A.querySelectorAll("[data-ticket-toggle]").forEach(btn => btn.onclick = async () => {
     const id = btn.dataset.ticketToggle;
@@ -2269,19 +2291,40 @@ async function writeDemo(companyId) {
   for (const job of bundle.jobs) await setDoc(doc(db, "jobs", job.id), job.data);
   await updateDoc(doc(db, "companies", companyId), { demoData: true, staffCount: 2, jobCount: 2, lastActivityAt: serverTimestamp() });
 }
-async function createFriendInvite(out) {
+async function createFriendInvite(form, out) {
   const code = newFriendCode();
+  const emailInput = form && form.friendEmail;
+  const email = emailInput ? emailInput.value.trim() : "";
+  const built = buildFriendInviteDoc({ createdBy: me.uid, email, now: new Date(), serverTime: serverTimestamp() });
+  if (!built.ok) {
+    ui.friendOut = built.reason === "email" ? "Enter a valid email, or leave it blank." : built.reason;
+    if (out) out.textContent = ui.friendOut;
+    return;
+  }
   try {
-    await setDoc(doc(db, "friendInvites", code), { status: "pending", createdBy: me.uid, createdAt: serverTimestamp(), note: "" });
-    const link = friendInviteLink(code, location.origin);
+    await setDoc(doc(db, "friendInvites", code), { ...built.doc, expiresAt: Timestamp.fromDate(built.doc.expiresAt) });
+    const link = friendInviteLink(code, location.origin, built.doc.email || "");
     ui.friendOut = code + " · " + link;
     if (out) out.textContent = ui.friendOut;
-    toast("Friend invite created. Copy the link below.");
+    if (emailInput) emailInput.value = "";
+    toast(built.doc.email ? "Friend invite created. CallUp is emailing " + built.doc.email + "." : "Friend invite created. Copy the link below.");
   } catch (e) {
     const msg = e.code || e.message;
     ui.friendOut = msg;
     if (out) out.textContent = msg;
   }
+}
+async function resendFriendInvite(code) {
+  try {
+    await updateDoc(doc(db, "friendInvites", code), { mailRequestedAt: serverTimestamp() });
+    toast("Email queued again.");
+  } catch (e) { toast("Couldn't resend: " + (e.code || e.message)); }
+}
+async function revokeFriendInvite(code) {
+  try {
+    await updateDoc(doc(db, "friendInvites", code), { status: "revoked", revokedAt: serverTimestamp() });
+    toast("Invite revoked. The link no longer works.");
+  } catch (e) { toast("Couldn't revoke: " + (e.code || e.message)); }
 }
 function navigationType() {
   try {

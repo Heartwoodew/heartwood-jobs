@@ -108,7 +108,7 @@ test("friend invite links use the CallUp app address and the Master page shows a
   assert.match(html, /https:\/\/app\.callupapp\.com\.au\/app\?friend=bknepa4v/);
   assert.match(html, /data-friend-copy="https:\/\/app\.callupapp\.com\.au\/app\?friend=bknepa4v"/);
   assert.match(html, />Copy link</);
-  assert.match(html, /Copy the link below and send it yourself\. No email is sent\./);
+  assert.match(html, /leave it blank and copy the link to send yourself\./);
   assert.doesNotMatch(html, /friend=usedcode1/);
   assert.doesNotMatch(html, /data-friend-copy="[^"]*usedcode1/);
   assert.doesNotMatch(html, /data-friend-copy="[^"]*revoked1/);

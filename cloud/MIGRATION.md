@@ -1,3 +1,35 @@
+## Friend invite email, Revoke, 14-day expiry, name taken (not deployed)
+
+Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production. Alex says "merge" first.
+
+Master → **Friend trial invite** gets an optional **Friend's email** box. With an email, CallUp emails the friend a **Start your friend trial** button (`https://app.callupapp.com.au/app?friend=CODE&email=…`) from `CallUp <noreply@callupapp.com.au>`, reply-to `admin@callupapp.com.au`, through the same Resend path as staff invites (`friendInviteEmailWorker`, trigger on `friendInvites/{code}`). Blank email behaves as before (Copy link only). The card shows Email queued / Emailed / not sent / failed, with **Resend email** and **Revoke** buttons. Codes expire 14 days after creation (rules and UI; older invites without `expiresAt` run 14 days from `createdAt`). The signup page prefills the login email from the link and says "That company name is already taken" on a clash.
+
+The friend mail is not subject to the Heartwood hold (a friend company is never Heartwood). Heartwood staff invites stay held. `INVITE_EMAIL_ENABLED` (already `true`) and `INVITE_EMAIL_ALLOW_TO` still apply. Do not set `INVITE_EMAIL_HEARTWOOD`. Only the platform owner can create invites or bump `mailRequestedAt`, and the worker only mails invites whose `createdBy` is Alex.
+
+Live before this change is `callup-shell-v184-cleanup-old-jobs` (main `c2937b8`, Firestore ruleset `5e49bab2-7171-4cd0-9a6c-d03c6b775361`). Service worker for this change is `callup-shell-v185-friend-invite-email`. Rules change is only `cloud/firestore.production.rules`. Do not publish `cloud/emulator/firestore.rules`. Never release `c093559b-3562-4919-a4d0-eb2350d48e64` or `a928d062`.
+
+After review, and only when Alex says merge, in this order:
+
+1. Firestore rules. Copy `cloud/firestore.production.rules` at the merge commit into a fresh isolated `firestore-deploy/rules/firestore.rules` with a `firebase.json` that points only at it. Dry run first:
+
+```
+firebase deploy --only firestore:rules --dry-run --project heartwood-9f37f --config firebase.json
+```
+
+When the dry run is clean, run the same command without `--dry-run`. Note the new ruleset id; the rollback is `5e49bab2-7171-4cd0-9a6c-d03c6b775361`.
+
+2. Functions. Copy `cloud/functions` at the merge commit into a fresh isolated `functions-deploy/` folder, including `cloud/functions/.env` and `cloud/functions/.env.heartwood-9f37f`. In the isolated `index.js` only, remove the `inboundEmailWebhook` block and the `RESEND_INBOUND_WEBHOOK_SECRET` defineSecret (that secret is not in Secret Manager), as in the v184 deploy. Then `npm ci --omit=dev` in `functions-deploy/` and deploy only the new worker:
+
+```
+firebase deploy --only functions:friendInviteEmailWorker --project heartwood-9f37f
+```
+
+Do not deploy from `cloud/` with `cloud/firebase.json`. Do not deploy `inviteEmailWorker`, `helperAsk`, Stripe functions or `inboundEmailWebhook`. Do not change `INVITE_EMAIL_ENABLED`, and do not set `INVITE_EMAIL_HEARTWOOD` or `JOB_CLEANUP_ALLOW_HEARTWOOD`.
+
+3. Hosting. From a fresh clone at the merge commit, `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v185-friend-invite-email`.
+
+No index deploy. No Storage rules deploy. No Stripe change. No test invites in production; the first real use is Alex's own invite to his friend.
+
 ## Clean up old jobs (not deployed)
 
 Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production. The page never deletes on its own, and `cleanupOldJobs` is not scheduled.
