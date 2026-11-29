@@ -2851,5 +2851,19 @@ service cloud.firestore {
       allow create: if clientErrorCreate(companyId);
       allow update, delete: if false;
     }
+
+    // Subcontract links, offers and prices. Same allows as firestore.production.rules.
+    // Admins of this company may read. Writes are Cloud Functions only.
+    match /companies/{companyId}/partners/{docId} {
+      allow get, list: if signedIn()
+        && companyId == callerCompany()
+        && textLen(companyId, 2, 40)
+        && (
+          platformOwner()
+          || (companyId == "heartwood" && (isAlex() || isPatrick() || request.auth.uid == "38SU5waAy4f9UI9N6JTqDMaYpQg2"))
+          || (hasProfile() && profile().get("role", "") == "admin")
+        );
+      allow create, update, delete: if false;
+    }
   }
 }

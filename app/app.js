@@ -48,6 +48,9 @@ import {
   builderSignoff, clientDocId, companyClientNames, companyJobPrefix, companyMailbox, companyStdClients, timesheetMailParts,
   supervisorsPath, docCompanyId, isHeartwoodCompany, buildClientCreate,
 } from "./features/company.js";
+import {
+  acceptedScreenHtml, displayOffer, incomingScreenHtml, linkScreenHtml, linkedCompanies, readSendForm, sendScreenHtml,
+} from "./features/subcontract.js";
 import { adminViewBannerHtml, bootCompanyView, clearedCompanySession, companyHistoryState, historyStepOnEnter, historyStepOnMasterReturn, IN_COMPANY_VIEW_KEY, masterHistoryState, RETURN_MASTER_KEY, takeReturnMasterFlag, urlMarksCompanyView, withCompanyViewParam, clientCreateMessage, clientFormHtml, companySettingsHtml, failureText as companyFailure, masterDetailHtml, masterPageHtml, pausedAdminHtml, pausedOwnerHtml, pausedStaffHtml, referralBoxHtml, signupFieldErrors, signupFormHtml, trialBannerHtml } from "./features/company-ui.js";
 import { canOfferNewClient, clientFieldHtml, clientMenuHtml, clientMenuModel, jobDraftAfterCreate, readJobDraft } from "./features/client-picker.js";
 import { pickDashboardBanner } from "./features/dashboard-banners.js";
@@ -212,8 +215,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v177-crew-legend";
-let isCoralClient = () => false;
+let SHELL_VERSION = "callup-shell-v178-subcontract";let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
 let ensureRequirementPlan = async () => ({ ok: false, applied: false });
@@ -760,6 +762,7 @@ async function bootSignedIn(user) {
   CHAT.stop();
   PUSH.stop();
   COMP.stop();
+  partnersStop();
   const inviteToken = new URLSearchParams(location.search).get("invite") || "";
   if (!user) {
     me = null; setActiveCompany(null); $("#who").textContent = ""; showAccountChrome(false);
@@ -909,9 +912,11 @@ async function bootSignedIn(user) {
     swmsSub();
     leaveStart();
     claimsStart();
+    if (me.role === "admin") partnersStart();
     if (me.platformOwner) watchMaster();
   });
   if (me.role === "admin") {
+    if (window.HW_PREVIEW_VIEW === "subcontract") ui.view = "subcontract";
     if (window.HW_PREVIEW_VIEW === "staff") ui.view = "staff";
     if (window.HW_PREVIEW_VIEW === "settings" || window.HW_PREVIEW_VIEW === "company") ui.view = "settings";
     if (window.HW_PREVIEW_VIEW === "master" && me.platformOwner) ui.view = "master";
@@ -932,7 +937,7 @@ async function bootSignedIn(user) {
     const setJobs = () => { jobs = mergeJobLists(windowJobs, staleJobs).map(withMoney); addNameOnlyStaff(jobs); };
     const nearQ = companyJobs([where("date", ">=", todayStr()), where("date", "<=", addDays(todayStr(), 1)), orderBy("date")]);
     let stopNear = onSnapshot(nearQ, s => { windowJobs = s.docs.map(d => ({ id: d.id, ...d.data() })); setJobs(); renderAdmin(); }, e => { console.warn("jobs", e.code, e.message); windowJobs = []; setJobs(); renderAdmin(); });
-    const stopShared = () => { CHAT.stop(); PUSH.stop(); COMP.stop(); stopPrestartNotices(); stopLocationNotice(); tsStop(); leaveStop(); claimsStop(); clockWatchStop(); stopClientErrors(); leaveCrewScreen(); perfStop(); if (ui.swmsUnsub) ui.swmsUnsub(); if (ui.masterUnsub) ui.masterUnsub(); ui.masterUnsub = null; };
+    const stopShared = () => { CHAT.stop(); PUSH.stop(); COMP.stop(); stopPrestartNotices(); stopLocationNotice(); tsStop(); leaveStop(); claimsStop(); partnersStop(); clockWatchStop(); stopClientErrors(); leaveCrewScreen(); perfStop(); if (ui.swmsUnsub) ui.swmsUnsub(); if (ui.masterUnsub) ui.masterUnsub(); ui.masterUnsub = null; };
     unsub = () => { stopNear(); stopShared(); };
     queueStartup(() => {
       stopNear();
@@ -981,7 +986,7 @@ async function bootSignedIn(user) {
       onSnapshot(companyJobs([mine, where("status", "in", [...OPEN_STATUSES])]), s => { crew.o = s.docs.map(d => ({ id: d.id, ...d.data() })); paintCrew(); }, crewFallback),
     ];
     const u1 = () => crewStops.forEach(f => f());
-    const stopShared = () => { CHAT.stop(); PUSH.stop(); COMP.stop(); stopPrestartNotices(); stopLocationNotice(); tsStop(); leaveStop(); claimsStop(); clockWatchStop(); stopClientErrors(); leaveCrewScreen(); perfStop(); if (ui.swmsUnsub) ui.swmsUnsub(); };
+    const stopShared = () => { CHAT.stop(); PUSH.stop(); COMP.stop(); stopPrestartNotices(); stopLocationNotice(); tsStop(); leaveStop(); claimsStop(); partnersStop(); clockWatchStop(); stopClientErrors(); leaveCrewScreen(); perfStop(); if (ui.swmsUnsub) ui.swmsUnsub(); };
     unsub = () => { u1(); stopShared(); };
     queueStartup(() => {
       // Company supervisors are office (they already read quotes); crew never subscribe and the rules refuse them.
@@ -2410,21 +2415,21 @@ function queueOf(j) {
 const jobNo = j => j.sm8JobNo ? j.sm8JobNo : companyJobPrefix(orgSettings()) + "-" + String(j.id || "").slice(-4).toUpperCase();
 const firstLine = s => String(s || "").split(/\n|\. /)[0];
 const shortDate = s => s ? new Date(s + "T00:00:00Z").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "Unscheduled";
-const NAV = [["home", "⌂", "Home"], ["compliance", "🚐", "Compliance"], ["prestart", "☑", "Prestart"], ["take5", "✋", "Take 5s"], ["chat", "💬", "Team chat"], ["dispatch", "▦", "Dispatch Board"], ["capacity", "▦", "Capacity"], ["jobs", "☰", "Jobs"], ["unscheduled", "◷", "Unscheduled"], ["quotes", "✎", "Quotes"], ["completed", "✔", "Completed"], ["crew", "⌖", "Crew map"], ["safety", "⚠", "Safety"], ["swms", "📋", "SWMS"], ["clients", "👤", "Clients"], ["staff", "👥", "Staff"], ["forward", "📨", "Job email"],
+const NAV = [["home", "⌂", "Home"], ["compliance", "🚐", "Compliance"], ["prestart", "☑", "Prestart"], ["take5", "✋", "Take 5s"], ["chat", "💬", "Team chat"], ["dispatch", "▦", "Dispatch Board"], ["capacity", "▦", "Capacity"], ["jobs", "☰", "Jobs"], ["unscheduled", "◷", "Unscheduled"], ["quotes", "✎", "Quotes"], ["completed", "✔", "Completed"], ["crew", "⌖", "Crew map"], ["safety", "⚠", "Safety"], ["swms", "📋", "SWMS"], ["clients", "👤", "Clients"], ["subcontract", "⇄", "Subcontract"], ["staff", "👥", "Staff"], ["forward", "📨", "Job email"],
   ["invoices", "$", "Invoices"], ["reports", "📈", "Reports", 1], ["myjobs", "👷", "My jobs"], ["timesheet", "⏱", "Timesheet"], ["leave", "🌴", "Leave"], ["claims", "🧾", "Reimbursements"], ["reimb", "💵", "Receipt ledger", 0, 1], ["settings", "⚙", "Company"], ["master", "▣", "Master"]];
 ui.view = "home"; ui.queue = "All"; ui.dview = "week"; ui.wk = 0; ui.q = "";
 const PHONE = matchMedia("(max-width:760px)");
 const TOUCH = matchMedia("(pointer:coarse)");
 PHONE.addEventListener?.("change", () => { if (me && me.role === "admin") renderAdmin(); });
 // Grouped side menu: top items, then collapsible groups (open/closed remembered on this device; the group holding the current screen is always open).
-const NAV_TOP = ["home", "chat", "forward", "clients", "staff", "master"];
+const NAV_TOP = ["home", "chat", "forward", "subcontract", "clients", "staff", "master"];
 const NAV_FOOT = ["settings"];
 const NAV_GROUPS = [["jobs", "☰", "Jobs", ["dispatch", "capacity", "jobs", "unscheduled", "quotes", "completed", "myjobs", "crew"]], ["money", "$", "Money", ["invoices", "claims", "reimb", "timesheet", "leave"]], ["safety", "⚠", "Safety", ["safety", "swms", "prestart", "take5", "compliance"]]];
 const NAV_LBL = { safety: "Incidents" };
 ui.navCol = (() => { try { return JSON.parse(localStorage.getItem("hwNavCol") || "{}"); } catch { return {}; } })();
 function shell(inner) {
   const cur = NAV.find(n => n[0] === ui.view);
-  const item = k => { const x = NAV.find(n => n[0] === k); if (!x || x[3] || (x[4] && !isOwner()) || (k === "forward" && !canForward()) || (k === "invoices" && (!me || me.role !== "admin")) || (k === "staff" && !canInvite()) || (k === "quotes" && !canQuote()) || (k === "capacity" && !canSeeCapacity()) || (k === "compliance" && !COMP.canSee()) || (k === "prestart" && !COMP.canPrestart()) || (k === "take5" && !take5EntryVisible({ enabled: ui.take5On !== false })) || (k === "crew" && !canSeeCrewMap(me))) return "";
+  const item = k => { const x = NAV.find(n => n[0] === k); if (!x || x[3] || (x[4] && !isOwner()) || (k === "forward" && !canForward()) || (k === "invoices" && (!me || me.role !== "admin")) || (k === "subcontract" && (!me || me.role !== "admin")) || (k === "staff" && !canInvite()) || (k === "quotes" && !canQuote()) || (k === "capacity" && !canSeeCapacity()) || (k === "compliance" && !COMP.canSee()) || (k === "prestart" && !COMP.canPrestart()) || (k === "take5" && !take5EntryVisible({ enabled: ui.take5On !== false })) || (k === "crew" && !canSeeCrewMap(me))) return "";
     const badge = k === "chat" ? CHAT.badge("staff") : "";
     if (k === "master" && !(me && me.platformOwner)) return "";
     return `<button class="sm-nav ${ui.view === k ? "on" : ""}" data-view="${k}" title="${esc(NAV_LBL[k] || x[2])}"><span class="ic">${x[1]}</span><span class="lbl">${esc(NAV_LBL[k] || x[2])}</span>${badge}</button>`; };
@@ -4240,6 +4245,147 @@ function claimsStop() {
   ui.claimsUnsub?.();
   ui.claimsUnsub = null;
 }
+function partnersStop() {
+  ui.partnersUnsub?.();
+  ui.partnersUnsub = null;
+}
+function partnersStart() {
+  partnersStop();
+  if (!me || me.role !== "admin") { ui.partners = []; return; }
+  const companyId = myCompanyId();
+  ui.partnersUnsub = onSnapshot(collection(db, "companies", companyId, "partners"), snap => {
+    ui.partners = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    ui.partnersErr = "";
+    if (ui.view === "subcontract" && !document.activeElement?.closest?.("#subsend, #sublink")) renderAdmin();
+  }, e => {
+    ui.partners = [];
+    ui.partnersErr = e.code || "error";
+    if (ui.view === "subcontract") renderAdmin();
+  });
+}
+function priceForOffer(offerId) {
+  return (ui.partners || []).find(row => row.kind === "price" && row.offerId === offerId) || null;
+}
+function subcontractOffers(role) {
+  return (ui.partners || [])
+    .filter(row => row.kind === "offer" && (!role || row.role === role))
+    .map(row => displayOffer(row, priceForOffer(row.offerId)));
+}
+function subcontractView() {
+  if (ui.subScreen === "send" && ui.subJob) return sendScreenHtml({ job: ui.subJob, companies: linkedCompanies(ui.partners || []), files: ui.subFiles || [], error: ui.subErr || "" });
+  if (ui.subScreen === "accepted" && ui.subOffer) return acceptedScreenHtml(ui.subOffer);
+  const incoming = incomingScreenHtml({ offers: subcontractOffers("receiver"), error: ui.partnersErr || "" });
+  const links = linkScreenHtml({ links: ui.partners || [], code: ui.subCode || "", invite: ui.subInvite || null, error: ui.subErr || "" });
+  return incoming + links;
+}
+async function openSubcontractSend(job) {
+  const files = [];
+  try {
+    const snap = await getDocs(collection(db, "jobs", job.id, "documents"));
+    snap.forEach(row => files.push({ id: row.id, kind: "document", name: (row.data() && row.data().name) || "Document" }));
+  } catch { /* the send form still works without the document list */ }
+  ui.subFiles = files;
+  ui.subJob = job;
+  ui.subScreen = "send";
+  ui.subErr = "";
+  ui.view = "subcontract";
+  ui.forceRender = true;
+  const dlg = $("#dlg");
+  if (dlg && dlg.open) dlg.close();
+  renderAdmin();
+}
+function bindSubcontract(root) {
+  root.querySelectorAll("[data-sub-back]").forEach(btn => { btn.onclick = () => { ui.subScreen = ""; ui.subOffer = null; ui.subErr = ""; ui.forceRender = true; renderAdmin(); }; });
+  const send = root.querySelector("#subsend");
+  if (send) {
+    const mode = send.querySelector("[name=priceMode]");
+    const agreed = send.querySelector("[data-agreed]");
+    if (mode && agreed) mode.onchange = () => { agreed.hidden = mode.value !== "agreed"; };
+    send.onsubmit = async ev => {
+      ev.preventDefault();
+      const body = readSendForm(send);
+      const err = send.querySelector("#suberr");
+      if (!body.toCompanyId) { if (err) err.textContent = "Link a company first."; return; }
+      try {
+        const result = await callCompanyFunction("sendSubcontractJob", { jobId: ui.subJob && ui.subJob.id, ...body });
+        ui.subScreen = "";
+        ui.subErr = "";
+        toast(result && result.price && result.price.label === "To be quoted" ? "Job sent. Price to be quoted." : "Job sent.");
+        ui.forceRender = true;
+        renderAdmin();
+      } catch (e) { if (err) err.textContent = e.message || "Not sent."; }
+    };
+  }
+  const link = root.querySelector("#sublink");
+  if (link) {
+    const codeBtn = root.querySelector("#subcode");
+    if (codeBtn) codeBtn.onclick = async () => {
+      try {
+        const result = await callCompanyFunction("createConnectCode", {});
+        ui.subCode = result.code || "";
+        ui.subErr = "";
+        ui.forceRender = true;
+        renderAdmin();
+      } catch (e) { ui.subErr = e.message || "No code."; ui.forceRender = true; renderAdmin(); }
+    };
+    link.onsubmit = async ev => {
+      ev.preventDefault();
+      const email = link.email && link.email.value;
+      try {
+        const result = await callCompanyFunction("requestCompanyLink", { email });
+        ui.subInvite = result && result.invite ? result.invite : null;
+        ui.subErr = result && result.ok ? "" : "";
+        if (result && result.reason === "not-on-callup") ui.subInvite = result.invite;
+        toast(result && result.status === "pending" ? "Request sent. They need to accept." : (result && result.status === "active" ? "Already linked." : "Share the trial link."));
+        ui.forceRender = true;
+        renderAdmin();
+      } catch (e) { ui.subErr = e.message || "Not sent."; ui.forceRender = true; renderAdmin(); }
+    };
+  }
+  root.querySelectorAll("[data-link-accept], [data-link-decline]").forEach(btn => {
+    btn.onclick = async () => {
+      const accept = btn.hasAttribute("data-link-accept");
+      const linkId = btn.dataset.linkAccept || btn.dataset.linkDecline;
+      let reason = "";
+      if (!accept) {
+        reason = window.prompt("Why are you declining?") || "";
+        if (!reason.trim()) return;
+      }
+      try {
+        await callCompanyFunction("respondCompanyLink", { linkId, accept, reason });
+        toast(accept ? "Linked." : "Declined.");
+      } catch (e) { toast(e.message || "Not saved."); }
+    };
+  });
+  root.querySelectorAll("[data-accept], [data-decline]").forEach(btn => {
+    btn.onclick = async () => {
+      const accept = btn.hasAttribute("data-accept");
+      const offerId = btn.dataset.accept || btn.dataset.decline;
+      let reason = "";
+      if (!accept) {
+        reason = window.prompt("Why are you declining?") || "";
+        if (!reason.trim()) return;
+      }
+      try {
+        const result = await callCompanyFunction("respondSubcontractJob", { offerId, accept, reason });
+        toast(accept ? "Accepted. Assign your own crew on the job." : "Declined. They can send it to someone else.");
+        if (accept && result && result.receiverJobId) ui.subJobId = result.receiverJobId;
+        ui.forceRender = true;
+        renderAdmin();
+      } catch (e) { toast(e.message || "Not saved."); }
+    };
+  });
+  root.querySelectorAll("[data-open-offer]").forEach(btn => {
+    btn.onclick = () => {
+      const offer = subcontractOffers().find(row => row.offerId === btn.dataset.openOffer);
+      if (!offer) return;
+      ui.subOffer = offer;
+      ui.subScreen = "accepted";
+      ui.forceRender = true;
+      renderAdmin();
+    };
+  });
+}
 function claimsStart() {
   claimsStop();
   if (!me) { ui.claims = []; return; }
@@ -5982,6 +6128,8 @@ function renderAdmin() {
   if (!ui.tsForce && ui.view === "timesheet" && (ui.tsDirty || ui.tsEdit) && ($("#tsman") || $("#tsf"))) return;
   if (ui.view === "leave" && document.activeElement?.closest?.("#leaveform, .lv-decide")) return;
   if (ui.view === "claims" && document.activeElement?.closest?.("#claimform, .rc-decide")) return;
+  if (ui.view === "subcontract" && (!me || me.role !== "admin")) ui.view = "home";
+  if (ui.view === "subcontract" && document.activeElement?.closest?.("#subsend, #sublink")) return;
   if (ui.view === "chat" && document.activeElement?.closest?.(".chat-compose")) return;
   if (ui.view === "staff" && document.activeElement?.closest?.("#invitef")) return;
   document.body.className = "admin";
@@ -5991,7 +6139,7 @@ function renderAdmin() {
   const staffHtml = ui.view === "staff" ? staffPageHtml() : null;
   paintBrand();
   refreshAutofillLists();
-  paintApp(shell(staffHtml != null ? staffHtml : ui.view === "master" ? masterView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? safetyView() : ui.view === "swms" ? swmsView() : ui.view === "clients" ? clientsView() : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
+  paintApp(shell(staffHtml != null ? staffHtml : ui.view === "subcontract" ? subcontractView() : ui.view === "master" ? masterView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? safetyView() : ui.view === "swms" ? swmsView() : ui.view === "clients" ? clientsView() : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
   const A = $("#app"); bindTrialBanner(A); bindMasterReturn(A);
   CHAT.watch([...(jobs || []), ...(ui.undated || [])]);
   if (ui.view === "chat") CHAT.mount(A);
@@ -6002,6 +6150,7 @@ function renderAdmin() {
   if (ui.view === "timesheet") bindTs(A, renderAdmin);
   if (ui.view === "leave") bindLeave(A);
   if (ui.view === "claims") bindClaims(A, renderAdmin);
+  if (ui.view === "subcontract") bindSubcontract(A);
   if (ui.view === "quotes") QG.bindAdmin({ ui, A });
   if (ui.view === "staff") bindStaff(A);
   if (ui.view === "compliance" || ui.view === "prestart") COMP.bind(A);
@@ -6725,14 +6874,14 @@ function editJob(j) {
       ${!n ? `<h4>Photos</h4><button type="button" class="sm-btn" id="emailph">Add photos</button> <span data-photoslot="${esc(j.id)}" data-photorole="cloud" data-photovariant="sm"></span> ${emailedPhotosNote(j)} <button type="button" class="sm-btn incbtn" data-inc="${j.id}">⚠ Report incident</button>${companyHasSwms() ? ` <button type="button" class="sm-btn" data-swms="${j.id}">📋 View SWMS</button>` : ""}${jobReceiptsHtml(j)}${cloudRetentionHtml(j)}` : ""}
     </div></div>
     <p id="ferr" class="err"></p>
-    <div class="btns jc-foot"><div class="jc-foot-secondary">${n ? "" : `<button type="button" class="sm-btn" id="emailjob">Email job</button>`}${!n && take5EntryVisible({ enabled: ui.take5On !== false }) ? take5StartButtonHtml({ enabled: true, done: hasTake5(ui.take5s, me && me.uid, j.id) }) : ""}${canQuote() ? `<button type="button" class="sm-btn" id="quotethis">Quote this job</button>` : ""}</div><button value="cancel" formnovalidate class="sm-btn">Close</button><button value="save" class="sm-btn primary">Save Job</button></div></form>`;
+    <div class="btns jc-foot"><div class="jc-foot-secondary">${n ? "" : `<button type="button" class="sm-btn" id="emailjob">Email job</button>`}${!n && me && me.role === "admin" ? `<button type="button" class="sm-btn" id="sendco">Send to a company</button>` : ""}${!n && take5EntryVisible({ enabled: ui.take5On !== false }) ? take5StartButtonHtml({ enabled: true, done: hasTake5(ui.take5s, me && me.uid, j.id) }) : ""}${canQuote() ? `<button type="button" class="sm-btn" id="quotethis">Quote this job</button>` : ""}</div><button value="cancel" formnovalidate class="sm-btn">Close</button><button value="save" class="sm-btn primary">Save Job</button></div></form>`;
   d.showModal();
   bindDescriptionPicker(d);
   wireClientPrefill(d);
   loadClients().then(() => { if (document.getElementById("jf")) { refreshAutofillLists(); refreshOpenClientMenu(); } }).catch(() => {});
   if (!n) jobTabs(d, j);
   wireJobClientMenu(d);
-  if (!n) { rememberJob(j); $("#emailph").onclick = () => emailPhotos(j); const emailJobBtn = $("#emailjob"); if (emailJobBtn) emailJobBtn.onclick = () => { openJobEmail(j).catch(e => toast(e.message || "Couldn't open the email")); }; watchJobPhotos(j); paintPhotoSlots(); wireJobDocuments(d.querySelector("[data-job-docs]"), j); }
+  if (!n) { rememberJob(j); $("#emailph").onclick = () => emailPhotos(j); const emailJobBtn = $("#emailjob"); if (emailJobBtn) emailJobBtn.onclick = () => { openJobEmail(j).catch(e => toast(e.message || "Couldn't open the email")); }; const sendCo = $("#sendco"); if (sendCo) sendCo.onclick = () => { openSubcontractSend(j).catch(e => toast(e.message || "Couldn't open send")); }; watchJobPhotos(j); paintPhotoSlots(); wireJobDocuments(d.querySelector("[data-job-docs]"), j); }
   if (!n && $("#cloudexport")) $("#cloudexport").onclick = () => downloadGalleryCopy(j).catch(e => toast(e.message || "Download failed"));
   if (!n) { wireFindPo(j); supervisors(); wireJobReceipts(j); fillSupCard(j); }
   if (!n && $("#unschbtn")) $("#unschbtn").onclick = ev => { if (!armBtn(ev.currentTarget, "✕ Remove from dispatch board", "Tap again to remove from the board")) return;

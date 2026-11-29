@@ -1,12 +1,46 @@
-## Crew map: drop the blue/grey/amber sentence (not deployed)
+## Subcontract a job to another CallUp company (not deployed)
 
-Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production. No Stripe change. `INVITE_EMAIL_ENABLED` is not changed. No email is sent unless that switch is already `"true"`. Test mail goes only to `callup932+` addresses.
+
+One CallUp company can link to another and send a job. The other admin accepts or declines. On accept, a Cloud Function creates a normal job in the receiver's company and copies the selected files. Status, date changes and completion photos mirror back. Crew names do not. The agreed price, or "to be quoted", is a separate admin-only record. Customer name and PO are off unless ticked on that job. A TEST or FRIEND company cannot link to a real company. A company that is not on CallUp is shown the trial link `https://app.callupapp.com.au/app/?signup=1`.
+
+Links, offers and prices share one collection, `companies/{companyId}/partners/{id}`. The phone cannot write it.
+
+Service worker `callup-shell-v178-subcontract` (hosting). PR 156's crew-map change is already on main.
+
+After review, and only when the owner says merge:
+
+1. Firestore indexes. From the repo, copy `cloud/firestore.indexes.json` into a fresh isolated `firestore-deploy/` folder (with a `firebase.json` whose `firestore.indexes` points at that file and whose `firestore.rules` points at a copy of `cloud/firestore.production.rules`). Deploy indexes only:
+
+```
+firebase deploy --only firestore:indexes --project heartwood-9f37f --config firebase.json
+```
+
+Run that inside `firestore-deploy/`. Wait until the new `partners` collection-group index (`kind` + `code`) shows Enabled. The connect-code lookup needs it.
+
+2. Firestore rules. Still inside that isolated `firestore-deploy/` folder, the rules file must be `cloud/firestore.production.rules` and not `cloud/emulator/firestore.rules`. Dry run first:
+
+```
+firebase deploy --only firestore:rules --dry-run --project heartwood-9f37f --config firebase.json
+```
+
+When the dry run is clean, run the same command without `--dry-run`. Never publish rulesets c093559b or a928d062.
+
+3. Functions. Copy `cloud/functions` into a fresh isolated `functions-deploy/` folder, including `cloud/functions/.env` and `cloud/functions/.env.heartwood-9f37f`. In that isolated copy only, delete the `export const inboundEmailWebhook` block from `index.js` (from that export through to, but not including, `export const supportTicketCreated`) so this deploy cannot republish the inbound webhook. Then `npm ci` in `functions-deploy/` and deploy only these names:
+
+```
+firebase deploy --only functions:createConnectCode,functions:requestCompanyLink,functions:respondCompanyLink,functions:sendSubcontractJob,functions:respondSubcontractJob,functions:subcontractJobSync --project heartwood-9f37f
+```
+
+Do not deploy from `cloud/` with `cloud/firebase.json`. Do not deploy `helperAsk`, Stripe, invite functions, or `inboundEmailWebhook`. Do not change `INVITE_EMAIL_ENABLED`.
+
+4. Hosting. From a fresh clone, `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v178-subcontract`.
+
+## Crew map: drop the blue/grey/amber sentence (merged as PR 156)
 
 The Home crew card no longer shows the sentence under the map that explained blue, grey and amber dots. The chip row stays: Clocked on, Stale, Clocked off, Today's job. Real status messages stay: map load failures, the crew-list-unavailable line, the notice when nobody is sharing a position, and the note when today's jobs have an address but no pin. When there is nothing to say, that line is hidden and takes no space.
 
-Service worker `callup-shell-v177-crew-legend`. Main was `callup-shell-v176-floating-help`.
-
-After review, and only when the owner says merge: hosting only. Build a fresh folder with `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f`. No rules deploy, no functions deploy, no index deploy, no Storage change, no Stripe change, no backfill.
+That change is on main. The current service worker is `callup-shell-v178-subcontract`.
 
 ## Remove Inbox from the app (not deployed)
 

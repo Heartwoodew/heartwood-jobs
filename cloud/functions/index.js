@@ -63,6 +63,12 @@
  * unless INVITE_EMAIL_ENABLED is "true". A TEST company is not emailed.
  * INVITE_EMAIL_ALLOW_TO still applies, so a test run only reaches callup932+.
  *
+ * Subcontract: createConnectCode, requestCompanyLink, respondCompanyLink,
+ * sendSubcontractJob and respondSubcontractJob are callable. subcontractJobSync
+ * mirrors status, dates and completion photos back to the sender. It never
+ * copies crew names. Prices live in companies/{id}/partners, not on the job.
+ * Nothing is emailed unless INVITE_EMAIL_ENABLED is already "true".
+ *
  * inboundEmailWebhook receives Resend email.received events for
  * <company>-<token>@inbound.callupapp.com.au. It verifies the Svix signature,
  * matches the sender to that company's saved supervisors, and stores a draft.
@@ -134,6 +140,14 @@ export { pauseRetentionSweep } from "./pause-retention.js";
 export { sendCustomerQuote, publicQuotePage } from "./quote-public.js";
 export { recurrenceOnSave, recurrenceSweep } from "./recurrence-fn.js";
 export { sendCertificateEmail } from "./certificate-email.js";
+export {
+  createConnectCode,
+  requestCompanyLink,
+  respondCompanyLink,
+  sendSubcontractJob,
+  respondSubcontractJob,
+  subcontractJobSync,
+} from "./subcontract-fn.js";
 // Weekly hours spreadsheet email (replaces the box routine). hoursExportMailer fires when the office saves an export;
 // hoursExportRetry resends failures every 15 minutes. Same RESEND_API_KEY and INVITE_EMAIL_ENABLED switch as other CallUp mail.
 export { hoursExportMailer, hoursExportRetry } from "./hours-export-mail.js";

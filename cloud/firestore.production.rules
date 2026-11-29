@@ -3470,6 +3470,21 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Subcontract links, offers and admin-only prices. One collection so the
+    // scope tree stays small. Admins of this company may read. Nobody writes
+    // from the phone: Cloud Functions copy the job and the files.
+    match /companies/{companyId}/partners/{docId} {
+      allow get, list: if signedIn()
+        && companyId == callerCompany()
+        && textLen(companyId, 2, 40)
+        && (
+          (companyId == "heartwood" && isAdmin())
+          || (hasProfile() && profile().get("role", "") == "admin")
+          || platformOwner()
+        );
+      allow create, update, delete: if false;
+    }
+
     match /{document=**} { allow read, write: if false; }
   }
 }
