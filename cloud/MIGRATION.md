@@ -1,3 +1,13 @@
+## Crew map: drop the blue/grey/amber sentence (not deployed)
+
+Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+The Home crew card no longer shows the sentence under the map that explained blue, grey and amber dots. The chip row stays: Clocked on, Stale, Clocked off, Today's job. Real status messages stay: map load failures, the crew-list-unavailable line, the notice when nobody is sharing a position, and the note when today's jobs have an address but no pin. When there is nothing to say, that line is hidden and takes no space.
+
+Service worker `callup-shell-v177-crew-legend`. Main was `callup-shell-v176-floating-help`.
+
+After review, and only when the owner says merge: hosting only. Build a fresh folder with `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f`. No rules deploy, no functions deploy, no index deploy, no Storage change, no Stripe change, no backfill.
+
 ## Remove Inbox from the app (not deployed)
 
 Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.

@@ -275,7 +275,7 @@ test("pinned jobs stay on the map when nobody is clocked on, with no prices", ()
 });
 
 
-test("the crew map keeps the map key and drops the sharing-limit paragraph", () => {
+test("the crew map keeps the chip key and drops the colour sentence", () => {
   const app = read("../../app/app.js");
   const src = read("../../app/features/live-location.js");
   const screen = app.slice(app.indexOf("function crewMapScreen"), app.indexOf("function homeCrewCard"));
@@ -286,9 +286,16 @@ test("the crew map keeps the map key and drops the sharing-limit paragraph", () 
   assert.doesNotMatch(app, /LIVE_LIMIT_NOTE/);
   assert.doesNotMatch(src, /LIVE_LIMIT_NOTE/);
   assert.doesNotMatch(src, /A phone browser can't keep sharing/);
-  assert.match(status, /Blue dots are people clocked on/);
-  assert.match(status, /Grey dots are a last position older than/);
-  assert.match(status, /Amber dots are today's jobs that already have a map pin/);
+  assert.doesNotMatch(status, /Blue dots are people clocked on/);
+  assert.doesNotMatch(status, /Grey dots are a last position older than/);
+  assert.doesNotMatch(status, /Amber dots are today's jobs that already have a map pin/);
+  assert.doesNotMatch(app, /Blue dots are people clocked on/);
+  assert.match(status, /failure\.text/);
+  assert.match(status, /The crew list isn't available on this sign-in/);
+  assert.match(status, /if \(notice && !gps\) parts\.push\(notice\)/);
+  assert.match(status, /if \(gap\) parts\.push\(gap\)/);
+  assert.match(status, /status\.hidden = !text/);
+  assert.match(screen, /id="crewmapstatus" class="crew-note" hidden/);
   assert.match(screen, /crew-legend/);
   assert.match(screen, /Clocked on/);
   assert.match(screen, /Stale/);
@@ -296,7 +303,11 @@ test("the crew map keeps the map key and drops the sharing-limit paragraph", () 
   assert.match(screen, /Today's job/);
   assert.match(screen, /id="crewmap"/);
   assert.match(screen, /id="crewlist"/);
-  assert.match(screen, /id="crewmapstatus"/);
+  const paused = app.slice(app.indexOf("function paintCrew("), app.indexOf("function crewIcon"));
+  assert.match(paused, /A paused company cannot see or share locations/);
+  assert.match(paused, /status\.hidden = false/);
+  const css = read("../../app/styles.css");
+  assert.match(css, /#crewmapstatus\[hidden\]\{display:none!important\}/);
 });
 
 test("the map library is not part of the offline shell", () => {
@@ -304,7 +315,7 @@ test("the map library is not part of the offline shell", () => {
   const app = read("../../app/app.js");
   const css = read("../../app/styles.css");
 
-  assert.match(sw, /callup-shell-v176-floating-help/);
+  assert.match(sw, /callup-shell-v177-crew-legend/);
   assert.match(app, /releaseLiveDoc/);
   assert.match(app, /clockOffLocationUpdate/);
   assert.match(app, /SHOW_AFTER_CLOCK_OFF/);
