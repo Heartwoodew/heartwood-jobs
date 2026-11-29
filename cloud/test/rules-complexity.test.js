@@ -47,8 +47,9 @@ test("production rules are a smaller scope tree than the file that 503s", () => 
   assert.deepEqual(after.dead, []);
   // locationNotices is the GPS reminder the person reads. supportTickets is the raise-ticket collection.
   // Requirement templates, items and meta are three matches. clientErrors is the phone error log.
+  // partners is the one subcontract collection (links, offers and prices).
   // clockOnReminders has no client match. Firestore denies it, and a deny match would widen the scope tree.
-  assert.equal(after.matches, BEFORE.matches + 6);
+  assert.equal(after.matches, BEFORE.matches + 7);
   assert.equal(after.maxMatchNesting, BEFORE.maxMatchNesting);
   // Shared helpers live on the database match so each copy is compiled once.
   // 80 is still far under the 303-function ruleset that 503s the compiler.

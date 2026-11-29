@@ -8,8 +8,7 @@ const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
 const ticket = readFileSync(new URL("../app/features/support-ticket.js", import.meta.url), "utf8");
 const take5 = readFileSync(new URL("../app/features/take5.js", import.meta.url), "utf8");
 
-const SHELL = "callup-shell-v177-crew-legend";
-
+const SHELL = "callup-shell-v178-subcontract";
 const invoiceAt = app.indexOf("// ------------------------------------------------------------------ invoicing (admin only)");
 const modal = app.slice(app.indexOf("d.className = \"jobcard\""), invoiceAt);
 

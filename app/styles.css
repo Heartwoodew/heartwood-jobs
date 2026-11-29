@@ -1473,3 +1473,14 @@ dialog.clientdlg .jf{padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 }
 .healthline{margin:10px 0;padding:10px 12px;border:1px solid #e0b252;border-left:4px solid #d98e04;border-radius:10px;background:#fff8e6;color:#4a3300;font-size:14px}
 .healthline b{display:block;margin-bottom:4px}.healthline p{margin:4px 0}
+.sub-card [hidden]{display:none !important}
+.sub-page{display:flex;flex-direction:column;gap:12px;padding:4px 0 24px}
+.sub-page h1{font-size:22px;margin:0}
+.sub-page h2{font-size:16px;margin:0 0 4px}
+.sub-card{background:#fff;border:1px solid var(--sm-line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.sub-ticks{display:flex;flex-direction:column;gap:8px}
+.sub-ticks label.ck{display:flex;gap:8px;align-items:flex-start;min-height:44px}
+.sub-actions{display:flex;flex-direction:column;gap:8px}
+.sub-actions .sm-btn{width:100%}
+.sub-code{font-size:28px;letter-spacing:2px;font-weight:700;margin:0}
+.sub-card ul{margin:0;padding-left:18px}

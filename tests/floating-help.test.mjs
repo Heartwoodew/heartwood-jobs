@@ -11,8 +11,7 @@ const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
 const ticket = readFileSync(new URL("../app/features/support-ticket.js", import.meta.url), "utf8");
 const help = readFileSync(new URL("../app/features/help.js", import.meta.url), "utf8");
 
-const SHELL = "callup-shell-v177-crew-legend";
-
+const SHELL = "callup-shell-v178-subcontract";
 function between(src, start, end) {
   const a = src.indexOf(start);
   const b = end ? src.indexOf(end, a + start.length) : src.length;
@@ -59,8 +58,7 @@ test("scroll containers keep the last row clear of Help?", () => {
   assert.match(css, /body\.operator \.mob\{padding-bottom:calc\(144px \+ env\(safe-area-inset-bottom, 0px\)\)\}/);
 });
 
-test("the shell is callup-shell-v177-crew-legend", () => {
-  assert.match(sw, new RegExp(`const VERSION = "${SHELL}"`));
+test("the shell is callup-shell-v178-subcontract", () => {  assert.match(sw, new RegExp(`const VERSION = "${SHELL}"`));
   assert.match(app, new RegExp(`let SHELL_VERSION = "${SHELL}"`));
   assert.match(ticket, new RegExp(`export const SHELL_VERSION = "${SHELL}"`));
 });

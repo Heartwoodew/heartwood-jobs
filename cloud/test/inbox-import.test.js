@@ -195,7 +195,7 @@ test("the app no longer shows Inbox, and still caches the import parser for Job 
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   assert.match(app, /canImportInbox/);
-  assert.match(app, /NAV_TOP = \["home", "chat", "forward", "clients", "staff", "master"\]/);
+  assert.match(app, /NAV_TOP = \["home", "chat", "forward", "subcontract", "clients", "staff", "master"\]/);
   assert.doesNotMatch(app, /\["inbox",/);
   assert.doesNotMatch(app, /data-go="inbox"/);
   assert.doesNotMatch(app, /data-iimport/);
@@ -205,8 +205,7 @@ test("the app no longer shows Inbox, and still caches the import parser for Job 
   assert.doesNotMatch(app, /collection\(db, "inbox"\)/);
   assert.match(app, /closeInboxRoute/);
   assert.match(sw, /features\/inbox-import\.js/);
-  assert.match(sw, /callup-shell-v177-crew-legend/);
-  // Rules and the box sync stay in place. The app just stops reading inbox/.
+  assert.match(sw, /callup-shell-v178-subcontract/);  // Rules and the box sync stay in place. The app just stops reading inbox/.
   assert.match(readFileSync(new URL("../emulator/firestore.rules", import.meta.url), "utf8"), /match \/inbox\/\{id\}/);
   assert.match(readFileSync(new URL("../production/firestore.inbox.rules", import.meta.url), "utf8"), /BEGIN INBOX IMPORT RULES/);
 });
