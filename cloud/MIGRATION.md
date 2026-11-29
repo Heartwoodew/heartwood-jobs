@@ -6,7 +6,7 @@ One CallUp company can link to another and send a job. The other admin accepts o
 
 Links, offers and prices share one collection, `companies/{companyId}/partners/{id}`. The phone cannot write it.
 
-Service worker `callup-shell-v180-service-quote-packs` (hosting). PR 156's crew-map change is already on main.
+Service worker `callup-shell-v181-dispatch-drag` (hosting). PR 156's crew-map change is already on main.
 
 After review, and only when the owner says merge:
 
@@ -34,13 +34,13 @@ firebase deploy --only functions:createConnectCode,functions:requestCompanyLink,
 
 Do not deploy from `cloud/` with `cloud/firebase.json`. Do not deploy `helperAsk`, Stripe, invite functions, or `inboundEmailWebhook`. Do not change `INVITE_EMAIL_ENABLED`.
 
-4. Hosting. From a fresh clone, `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v180-service-quote-packs`.
+4. Hosting. From a fresh clone, `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v181-dispatch-drag`.
 
 ## Crew map: drop the blue/grey/amber sentence (merged as PR 156)
 
 The Home crew card no longer shows the sentence under the map that explained blue, grey and amber dots. The chip row stays: Clocked on, Stale, Clocked off, Today's job. Real status messages stay: map load failures, the crew-list-unavailable line, the notice when nobody is sharing a position, and the note when today's jobs have an address but no pin. When there is nothing to say, that line is hidden and takes no space.
 
-That change is on main. The current service worker is `callup-shell-v180-service-quote-packs`.
+That change is on main. The current service worker is `callup-shell-v181-dispatch-drag`.
 
 ## Remove Inbox from the app (not deployed)
 
@@ -745,7 +745,7 @@ The reminder is on by default for labourer, operator, supervisor and manager in 
 
 Each company is checked on its own clock. `companies/{id}.timezone` or `timeZone` is used when it is a real IANA name. Otherwise Australia/Brisbane. The function runs every 15 minutes (`*/15 * * * *`, time zone UTC) and sends when that local time is 06:30 up to, but not including, 07:00, Monday to Friday. `clockOnReminders/{companyId}_{date}_{uid}` is the once-a-day claim. Test companies, archived or suspended companies, owner-paused companies, ended trials, ended friend plans, and paid plans that are not billing active or trialing are skipped. Heartwood is not skipped for those reasons.
 
-Service worker `callup-shell-v155-clock-on-reminder`. Main is `callup-shell-v154-last-seen` after PR 133. This shell is v155 so the two do not clash.
+Service worker `callup-shell-v156-dispatch-drag`. Main is `callup-shell-v154-last-seen` after PR 133. This shell is v156 so the two do not clash.
 
 After review:
 
@@ -792,7 +792,7 @@ Alex's Gmail forwards the builder emails (Orbit, Torsion, Silkwood) and the hipa
 - A message is processed once: by the Resend email id and by the RFC Message-ID.
 - Other companies' addresses never take builder mail. Mail from any other sender follows the existing supervisor path.
 
-The app no longer says anything about a job-system sync (history lines, "syncs in ~10 min", "removed at the next sync"). Stored legacy fields on older jobs are still read. No rules change and no new index. Service worker `callup-shell-v180-service-quote-packs`.
+The app no longer says anything about a job-system sync (history lines, "syncs in ~10 min", "removed at the next sync"). Stored legacy fields on older jobs are still read. No rules change and no new index. Service worker `callup-shell-v181-dispatch-drag`.
 
 Deploy only when the owner says merge, in this order: (1) Resend inbound domain, webhook and `RESEND_INBOUND_WEBHOOK_SECRET` in place (see BUILDER-EMAIL-PICKUP.md); (2) functions, isolated `functions-deploy/` folder, with `inboundEmailWebhook` kept in; (3) hosting. See BUILDER-EMAIL-PICKUP.md for the Gmail steps.
 
@@ -802,6 +802,6 @@ Do not deploy from this branch. Do not merge it from the agent. Nothing here wri
 
 Company and the Quotes banner already say "Quote pack ready" for the service trades (civil and earthworks, cleaning, property maintenance, pest control, skip bins, pools, solar and air conditioning, traffic control, and traffic control and civil). Review was still saying "<Category>: Quote pack is not ready." because those packs have no dedicated calculator. A measured pack with pack data now prices through the same measured calculator as the older packs. Blank company rates use the pack defaults. Earthworks stays on the plant wizard. Crew still see quantities only. Prices stay on the quote, which only admins, managers and supervisors can open.
 
-Service worker `callup-shell-v180-service-quote-packs` (hosting only). Live is `callup-shell-v179-no-sync`.
+Service worker `callup-shell-v181-dispatch-drag` (hosting only). Live is `callup-shell-v179-no-sync`.
 
-After review, and only when the owner says merge: hosting only. Build a fresh deploy folder with `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v180-service-quote-packs`. No rules deploy. No functions deploy. No index deploy. No Storage change. No Stripe change.
+After review, and only when the owner says merge: hosting only. Build a fresh deploy folder with `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v181-dispatch-drag`. No rules deploy. No functions deploy. No index deploy. No Storage change. No Stripe change.

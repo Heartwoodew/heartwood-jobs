@@ -200,7 +200,7 @@ test("autofill rules are the same in the emulator model and the production rules
   assert.doesNotMatch(block, /poAmount|invoiceAmount|amount/);
 });
 
-test("the service worker cache is callup-shell-v180-service-quote-packs and includes autofill.js", () => {
+test("the service worker cache is callup-shell-v181-dispatch-drag and includes autofill.js", () => {
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v180-service-quote-packs/);  assert.match(sw, /features\/autofill\.js/);
+  assert.match(sw, /callup-shell-v181-dispatch-drag/);  assert.match(sw, /features\/autofill\.js/);
 });
