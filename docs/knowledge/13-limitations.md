@@ -19,7 +19,7 @@
 - Editing an incident after submit, or deleting one, in the UI.
 - The placeholder SWMS PDF as a client document. The PDF says it is not a SWMS.
 - Invoice approval or email from this app. Send to Xero, when the rules allow the queue, is described as a draft. The desktop worker that would create it is not in the repo.
-- ServiceM8 updates from the browser. The page sets `editedInApp` and says a later sync will push. `sm8_push` and `sm8_import.py` are not in the repo.
+- Older jobs may carry fields from a retired job system. The page only reads them. Nothing syncs them any more.
 - Find PO, inbox sync, profit sync, Hubdoc email, and receipt-to-ledger automation. Named in comments only.
 - Deploying `cloud/emulator/firestore.rules`. The header says it would replace live job rules, and its job match denies writes.
 

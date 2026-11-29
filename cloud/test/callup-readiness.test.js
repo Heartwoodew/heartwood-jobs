@@ -30,7 +30,7 @@ test("app address: Heartwood stays on jobs.heartwoodew.com, others use the CallU
   assert.equal(billingOrigin(HEARTWOOD_APP_ORIGIN, "heartwood"), HEARTWOOD_APP_ORIGIN);
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
 
-  assert.match(sw, /callup-shell-v178-subcontract/);});
+  assert.match(sw, /callup-shell-v179-no-sync/);});
 
 test("Resend invites: off by default, Heartwood held, test recipients only when allow-listed", async () => {
   const off = planInviteDelivery(bravoInvite(), inviteEmailConfig({}));
@@ -108,11 +108,12 @@ test("quote rates and supervisors: Heartwood keeps meta/, others get their own c
   assert.deepEqual(supervisorsPath("bravo"), ["companyMeta", "bravo_supervisors"]);
 });
 
-test("Find PO stays Heartwood-only, Inbox is gone from the app, and reimbursements stay generic", () => {
+test("Find PO stays Heartwood-only, Inbox is office-only, and reimbursements stay generic", () => {
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
   assert.match(app, /const canFindPo = \(\) => myCompanyId\(\) === "heartwood"/);
   assert.match(app, /const canForward = \(\) => canImportInbox\(me\)/);
-  assert.doesNotMatch(app, /function inboxSub\(/);
-  assert.doesNotMatch(app, /NAV_TOP = \["home", "chat", "inbox"/);
+  assert.match(app, /function inboxSub\(/);
+  assert.match(app, /NAV_TOP = \["home", "chat", "inbox"/);
+  assert.match(app, /const canSeeInbox = \(\) => canSeeBuilderInbox\(me/);
   assert.doesNotMatch(app, /alex@heartwoodew\.com[^\n]*[Rr]eimburse|[Rr]eimburse[^\n]*alex@heartwoodew\.com/);
 });

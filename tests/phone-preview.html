@@ -44,6 +44,13 @@
     };
   }
   if (q.get("trade")) window.HW_PREVIEW_TRADES = q.get("trade").split(",").map(s => s.trim()).filter(Boolean);
+  if (q.get("open") === "inbox") {
+    window.HW_PREVIEW_VIEW = "inbox";
+    window.HW_INBOX = [
+      { id: "mail1", builder: "Orbit", fromName: "Pat", fromEmail: "pat@orbithomes.com.au", subject: "Purchase order J123456", date: "2026-11-05T22:00:00.000Z", snippet: "Spoil at Lot 12 Wattle Street. Cost is $450 ex GST.", jobIds: ["j1"], read: false, matchKey: "123456" },
+      { id: "mailold", builder: "Torsion", fromName: "Old", subject: "Old read mail", date: "2025-01-01T00:00:00.000Z", snippet: "ancient", read: true }
+    ];
+  }
   if (q.get("open") === "staff") {
     window.HW_PREVIEW_VIEW = "staff";
     window.HW_INVITES = [

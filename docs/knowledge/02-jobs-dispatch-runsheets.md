@@ -17,7 +17,7 @@ Time zone for “today” is `Australia/Brisbane` (`TZ`, `app/app.js` line 37). 
 | Quote | `quoteStatus === "Draft"`, or else `sm8Status === "Quote"` |
 | Work Order | `quoteStatus === "Accepted"`, or the leftover case |
 
-An explicit CallUp `quoteStatus` wins over a legacy ServiceM8 quote flag (comment, lines 138–140).
+An explicit CallUp `quoteStatus` wins over a legacy quote flag (comment, lines 138–140).
 
 Job number: `sm8JobNo` if set, otherwise `HW-` plus the last 4 characters of the Firestore id, uppercased (`jobNo`, line 144).
 
@@ -44,17 +44,17 @@ Hint on the card (line 1219): “Spoil removal is always its own job — never a
 
 ## Unscheduled (admin)
 
-`unscheduledView` (lines 225–237). Open jobs with an empty date, newest `sm8Created` or `createdAt` first. **Schedule** opens the card and focuses the date (lines 1092–1094). Caption says jobs created in ServiceM8 more than 3 months ago are not shown. The importer that would enforce that is **GAP** (`tools/sm8_import.py`, comment line 223).
+`unscheduledView` (lines 225–237). Open jobs with an empty date, newest first. **Schedule** opens the card and focuses the date (lines 1092–1094).
 
 ## Dispatch board (admin)
 
 `dispatchView` (lines 289–317). Week (7 days from Monday) or day (hours 6am–6pm). Rows are each login plus Unallocated. Chips are jobs that have a date and are not Unsuccessful, sorted by start time.
 
-Drag onto a cell calls `dispatchMove` (lines 1126–1141). It writes `date`, optional `time` (hour from the day view, minutes kept), and staff when the row changes. It sets `editedInApp: true`. Comment (lines 1124–1125): Firestore only; nothing is written to ServiceM8 by the page. Toast: `Rescheduled to {day}`.
+Drag onto a cell calls `dispatchMove` (lines 1126–1141). It writes `date`, optional `time` (hour from the day view, minutes kept), and staff when the row changes. It sets `editedInApp: true`. It writes Firestore only. Toast: `Rescheduled to {day}`.
 
-**Remove from dispatch board** / phone **Off board** calls `unscheduleJob` (lines 1144–1153). Clears `date` and `time`, stores `unscheduledFrom`, toast with Undo. Comment: the next sync removes that visit’s ServiceM8 staff booking, not the job. The sync program is **GAP**.
+**Remove from dispatch board** / phone **Off board** calls `unscheduleJob` (lines 1144–1153). Clears `date` and `time`, stores `unscheduledFrom`, toast with Undo. The job stays.
 
-Phone dispatch (`mobileDispatch`, lines 2173–2210): one day, a 7-day strip, swipe left/right when the horizontal move is more than 70 px. **Move** opens `moveSheet` (lines 2212–2230). No staff ticked means Unallocated. Toast says it is saved in the app, then sent to ServiceM8 by the next sync. That sender is **GAP**.
+Phone dispatch (`mobileDispatch`, lines 2173–2210): one day, a 7-day strip, swipe left/right when the horizontal move is more than 70 px. **Move** opens `moveSheet` (lines 2212–2230). No staff ticked means Unallocated. It saves straight away.
 
 **Optimise order** (`#optorder`, line 1072) opens the route screen for the phone’s selected day, or today.
 
@@ -68,7 +68,7 @@ Tabs: Details, Chat, Photos, Supervisor, Safety, History.
 
 Saved fields: client, address, category, PO (uppercased, spaces removed), description, date, time, hours, assigned uids and names, status, notes, loads, and PO amount when it changed. New jobs get `source: "app"`. Updates set `editedInApp: true`. Moving to Done sets `completedAt` and `completedBy` (line 1275). Empty date after save reloads the page (line 1279) so the undated query picks it up.
 
-Diary is `job.log` plus synthetic lines for ServiceM8 import, `editedInApp`, and completion (lines 1197–1200). Operators add notes with `arrayUnion` (`opAction`, lines 2011–2031).
+Diary is `job.log` plus synthetic lines for linked builder emails and completion (lines 1197–1200). Operators add notes with `arrayUnion` (`opAction`, lines 2011–2031).
 
 **Find PO** (`wireFindPo`, lines 1364–1384) writes `poLookups` (failure ignored) and sets `poLookupStatus: "pending"` on the job. Status labels (`PO_ST`, line 1357): orbit login needed, queued, searching, found, pick one, not found, needs Orbit portal. **Use this** copies `po` and `poAmount` onto the job. The worker is **GAP**.
 

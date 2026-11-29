@@ -35,8 +35,6 @@ Emulator: `?emu=1`, or hostname `localhost` / `127.0.0.1`, swaps in project `dem
 | `Backslab work must be a separate job from spoil removal.` | line 1267 |
 | `Tick some (not all) lines to move` | split line 1255 |
 | `Not split: {code}` | line 1258 |
-| `the new job has already synced to ServiceM8 - undo there` | `undoSplit` line 1184 |
-| `the new job is already in ServiceM8 - undo there` | line 1185 |
 | `no undo data` | line 1187 |
 | `Not removed: {code}` | unschedule |
 

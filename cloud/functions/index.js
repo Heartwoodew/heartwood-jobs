@@ -131,6 +131,7 @@ import { deleteCompanyAccountData } from "./owner-company.js";
 import { deletionErrorMessage } from "./billing/owner-company.js";
 import { applyVeoliaReceiptWrite, applyVeoliaReimbursementCreate } from "./receipt-reimburse.js";
 import { handleInboundWebhook, saveInboundDecision } from "./inbound-email.js";
+import { createBuilderStore } from "./builder-store.js";
 import { deliverSupportTicket, notifyPatch, SUPPORT_OWNER_UID } from "./support-ticket.js";
 import { logPushException } from "./chat-push.js";
 export { pauseRetentionSweep } from "./pause-retention.js";
@@ -1023,6 +1024,7 @@ export const inboundEmailWebhook = onRequest(
         return snap.exists ? snap.data() : {};
       },
       saveResult: decision => saveInboundDecision(db, getStorage().bucket(), decision),
+      builderStore: createBuilderStore(db),
     });
     res.status(outcome.status).json(outcome.body);
   },
