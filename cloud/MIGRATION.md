@@ -1,3 +1,27 @@
+## Heartwood supervisors: same field writes as operators (not deployed)
+
+Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+Live is `callup-shell-v182-job-supervisor` (PR 50, main `60308b9`). Dispatch drag stays as it landed (`callup-shell-v181-dispatch-drag`, PR 135). The site-supervisor rule on `/jobs` stays: a Heartwood supervisor or manager may change only the contact fields (name, mobile, email). This change does not replace that rule.
+
+On top of it, a Heartwood supervisor can field-update a Heartwood job they are assigned to (status, diary, loads, completion, photos), file their own receipt, report their own incident, and read Heartwood SWMS PDFs. Signing SWMS, reading Heartwood jobs, and other companies' field work were already on main. A manager does not gain these field writes. Crew and Heartwood supervisors still cannot read `jobMoney` or `meta/quoteRates`. Supervisors could already read quotes.
+
+**Open decision, left closed.** `match /clients/{cid}` read is still `isWorker() && notOtherCompany()` with no company check on the document. Heartwood supervisors get no client read. Do not widen it, and do not scope it, until someone decides and legacy Heartwood clients are backfilled.
+
+Service worker `callup-shell-v183-supervisor-field`. No functions deploy. No index deploy. No Storage deploy. Never publish `cloud/emulator/firestore.rules`. Never publish rulesets c093559b or a928d062.
+
+After review, and only when the owner says merge:
+
+1. Firestore rules. From a fresh clone, copy `cloud/firestore.production.rules` into an isolated `firestore-deploy/` folder whose `firebase.json` points `firestore.rules` at that copy. Dry run first, inside that folder:
+
+```
+firebase deploy --only firestore:rules --dry-run --project heartwood-9f37f --config firebase.json
+```
+
+When the dry run is clean, run the same command without `--dry-run`.
+
+2. Hosting, so phones pick up `callup-shell-v183-supervisor-field`. From a fresh clone, `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f`.
+
 ## Add a supervisor from the job ticket (not deployed)
 
 Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production. No Stripe change. No functions change. No index change. No Storage change.
