@@ -231,7 +231,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v183-supervisor-field";
+let SHELL_VERSION = "callup-shell-v184-cleanup-old-jobs";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -249,11 +249,23 @@ let compressTicketShot = async () => { throw Object.assign(new Error("loading"),
 let screenshotUploadPlan = () => ({ path: "", contentType: "image/jpeg", metadata: {} });
 let masterTicketsHtml = () => "";
 let ticketPage = () => "";
+let CLEANUP_STATUSES = ["Done", "Cancelled", "Invoiced"];
+let DEFAULT_CUTOFF_DAYS = 90;
+let MAX_JOBS_PER_RUN = 300;
+let buildCleanupExport = () => { throw new Error("loading"); };
+let confirmOk = () => false;
+let confirmPhrase = (n, companyId) => companyId === "heartwood" ? `DELETE ${n} HEARTWOOD JOBS` : `DELETE ${n} JOBS`;
+let cutoffDate = () => "";
+let cutoffDays = () => 90;
+let exportRecord = () => ({});
+let finishedOn = () => "";
+let cleanupJobLabel = j => String((j && j.id) || "").slice(-6).toUpperCase();
+let selectOldJobs = () => [];
 let featuresOn = false;
 let packPromise = null;
 function loadFeaturePack() {
   if (!packPromise) packPromise = (async () => {
-    const [quotes, help, capacity, cloudStorage, retention, jobEmail, gallery, capture, documents, chatUi, push, compliance, performance, take5, exportsMod, receipts, leave, hours, claims, inbox, desktop, inbound, supportTickets, requirements] = await Promise.all([
+    const [quotes, help, capacity, cloudStorage, retention, jobEmail, gallery, capture, documents, chatUi, push, compliance, performance, take5, exportsMod, receipts, leave, hours, claims, inbox, desktop, inbound, supportTickets, requirements, jobCleanup] = await Promise.all([
       import("./features/quotes.js"),
       import("./features/help.js"),
       import("./features/capacity.js"),
@@ -278,6 +290,7 @@ function loadFeaturePack() {
       import("./features/inbound-forward.js"),
       import("./features/support-ticket.js"),
       import("./features/job-requirements.js"),
+      import("./features/job-cleanup.js"),
     ]);
     ({ installQuotes, adminViewRouter, quoteRatesSettingsBlurb, setDefaultDepot, setQuoteTradeSetup, setQuoteFocus } = quotes);
     ({ askHelp, helpAnswerHtml, helpPanelHtml, helpVisible } = help);
@@ -303,6 +316,10 @@ function loadFeaturePack() {
     ({ forwardScreenHtml, jobFromDraft, inboundToken, collectSupervisorEmails, normalizeSupervisorEmail, readDraftEdits, INBOUND_DOMAIN } = inbound);
     ({ SHELL_VERSION, prepareTicket, ticketDialogHtml, ticketFailureText, newTicketId, compressTicketShot, screenshotUploadPlan, masterTicketsHtml, ticketPage } = supportTickets);
     ({ isCoralClient, canonicalClientName, planRequirementWrite, commitRequirementPlan, ensureRequirementPlan, mountRequirements, requirementText, CLEAN_STAGES } = requirements);
+    ({
+      CLEANUP_STATUSES, DEFAULT_CUTOFF_DAYS, MAX_JOBS_PER_RUN, buildCleanupExport, confirmOk, confirmPhrase,
+      cutoffDate, cutoffDays, exportRecord, finishedOn, jobLabel: cleanupJobLabel, selectOldJobs,
+    } = jobCleanup);
     featuresOn = true;
     mountFeatureApps();
   })();
@@ -2441,7 +2458,7 @@ function queueOf(j) {
 const jobNo = j => j.sm8JobNo ? j.sm8JobNo : companyJobPrefix(orgSettings()) + "-" + String(j.id || "").slice(-4).toUpperCase();
 const firstLine = s => String(s || "").split(/\n|\. /)[0];
 const shortDate = s => s ? new Date(s + "T00:00:00Z").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "Unscheduled";
-const NAV = [["home", "⌂", "Home"], ["compliance", "🚐", "Compliance"], ["prestart", "☑", "Prestart"], ["take5", "✋", "Take 5s"], ["chat", "💬", "Team chat"], ["dispatch", "▦", "Dispatch Board"], ["capacity", "▦", "Capacity"], ["jobs", "☰", "Jobs"], ["unscheduled", "◷", "Unscheduled"], ["quotes", "✎", "Quotes"], ["completed", "✔", "Completed"], ["crew", "⌖", "Crew map"], ["safety", "⚠", "Safety"], ["swms", "📋", "SWMS"], ["clients", "👤", "Clients"], ["subcontract", "⇄", "Subcontract"], ["staff", "👥", "Staff"], ["inbox", "✉", "Inbox"], ["forward", "📨", "Job email"],
+const NAV = [["home", "⌂", "Home"], ["compliance", "🚐", "Compliance"], ["prestart", "☑", "Prestart"], ["take5", "✋", "Take 5s"], ["chat", "💬", "Team chat"], ["dispatch", "▦", "Dispatch Board"], ["capacity", "▦", "Capacity"], ["jobs", "☰", "Jobs"], ["unscheduled", "◷", "Unscheduled"], ["quotes", "✎", "Quotes"], ["completed", "✔", "Completed"], ["cleanup", "🧹", "Clean up old jobs"], ["crew", "⌖", "Crew map"], ["safety", "⚠", "Safety"], ["swms", "📋", "SWMS"], ["clients", "👤", "Clients"], ["subcontract", "⇄", "Subcontract"], ["staff", "👥", "Staff"], ["inbox", "✉", "Inbox"], ["forward", "📨", "Job email"],
   ["invoices", "$", "Invoices"], ["reports", "📈", "Reports", 1], ["myjobs", "👷", "My jobs"], ["timesheet", "⏱", "Timesheet"], ["leave", "🌴", "Leave"], ["claims", "🧾", "Reimbursements"], ["reimb", "💵", "Receipt ledger", 0, 1], ["settings", "⚙", "Company"], ["master", "▣", "Master"]];
 ui.view = "home"; ui.queue = "All"; ui.dview = "week"; ui.wk = 0; ui.q = "";
 const PHONE = matchMedia("(max-width:760px)");
@@ -2450,12 +2467,12 @@ PHONE.addEventListener?.("change", () => { if (me && me.role === "admin") render
 // Grouped side menu: top items, then collapsible groups (open/closed remembered on this device; the group holding the current screen is always open).
 const NAV_TOP = ["home", "chat", "inbox", "forward", "subcontract", "clients", "staff", "master"];
 const NAV_FOOT = ["settings"];
-const NAV_GROUPS = [["jobs", "☰", "Jobs", ["dispatch", "capacity", "jobs", "unscheduled", "quotes", "completed", "myjobs", "crew"]], ["money", "$", "Money", ["invoices", "claims", "reimb", "timesheet", "leave"]], ["safety", "⚠", "Safety", ["safety", "swms", "prestart", "take5", "compliance"]]];
+const NAV_GROUPS = [["jobs", "☰", "Jobs", ["dispatch", "capacity", "jobs", "unscheduled", "quotes", "completed", "cleanup", "myjobs", "crew"]], ["money", "$", "Money", ["invoices", "claims", "reimb", "timesheet", "leave"]], ["safety", "⚠", "Safety", ["safety", "swms", "prestart", "take5", "compliance"]]];
 const NAV_LBL = { safety: "Incidents" };
 ui.navCol = (() => { try { return JSON.parse(localStorage.getItem("hwNavCol") || "{}"); } catch { return {}; } })();
 function shell(inner) {
   const cur = NAV.find(n => n[0] === ui.view);
-  const item = k => { const x = NAV.find(n => n[0] === k); if (!x || x[3] || (x[4] && !isOwner()) || (k === "inbox" && !canSeeInbox()) || (k === "forward" && !canForward()) || (k === "invoices" && (!me || me.role !== "admin")) || (k === "subcontract" && (!me || me.role !== "admin")) || (k === "staff" && !canInvite()) || (k === "quotes" && !canQuote()) || (k === "capacity" && !canSeeCapacity()) || (k === "compliance" && !COMP.canSee()) || (k === "prestart" && !COMP.canPrestart()) || (k === "take5" && !take5EntryVisible({ enabled: ui.take5On !== false })) || (k === "crew" && !canSeeCrewMap(me))) return "";
+  const item = k => { const x = NAV.find(n => n[0] === k); if (!x || x[3] || (x[4] && !isOwner()) || (k === "inbox" && !canSeeInbox()) || (k === "forward" && !canForward()) || ((k === "invoices" || k === "cleanup") && (!me || me.role !== "admin")) || (k === "subcontract" && (!me || me.role !== "admin")) || (k === "staff" && !canInvite()) || (k === "quotes" && !canQuote()) || (k === "capacity" && !canSeeCapacity()) || (k === "compliance" && !COMP.canSee()) || (k === "prestart" && !COMP.canPrestart()) || (k === "take5" && !take5EntryVisible({ enabled: ui.take5On !== false })) || (k === "crew" && !canSeeCrewMap(me))) return "";
     const badge = k === "chat" ? CHAT.badge("staff") : "";
     if (k === "master" && !(me && me.platformOwner)) return "";
     return `<button class="sm-nav ${ui.view === k ? "on" : ""}" data-view="${k}" title="${esc(NAV_LBL[k] || x[2])}"><span class="ic">${x[1]}</span><span class="lbl">${esc(NAV_LBL[k] || x[2])}</span>${badge}</button>`; };
@@ -6134,6 +6151,116 @@ function closeInboxRoute() {
   if (ui.view === "inbox") ui.view = "home";
   if (ui.opTab === "inbox") ui.opTab = "today";
 }
+// ---- Clean up old jobs (admins only, never automatic). Preview, download, type the confirmation, then delete.
+// The cleanupOldJobs function re-checks the company, the download and the phrase. It archives each job before deleting it.
+ui.cl = { days: DEFAULT_CUTOFF_DAYS, jobs: null, err: "", note: "", exported: null, photos: false, ts: false, typed: "", busy: "", result: null };
+function cleanupView() {
+  const c = ui.cl, list = c.jobs || [], companyId = myCompanyId();
+  const shown = list.slice(0, 200);
+  const canDelete = !!(c.exported && c.exported.companyId === companyId && list.length && c.exported.jobIds.length === list.length && confirmOk(c.typed, list.length, companyId) && !c.busy);
+  const heartwoodNote = companyId === "heartwood" ? `<p class="sub">Heartwood jobs are deleted only when each one has company id heartwood, and only after you type the Heartwood confirmation. On the live project this stays off until the server switch is turned on. Jobs with no company id are never deleted.</p>` : "";
+  return `<div class="sm-head"><h1>Clean up old jobs</h1></div>
+  <div class="card cleanup">
+    <p class="sub">Finished jobs (Done, Cancelled or Invoiced) older than the cut-off, for this company only. Download a copy first. Nothing is deleted automatically, and nothing runs on a schedule. The server keeps a backup of each deleted job. Receipts, claims, invoices and Xero records are kept.</p>
+    ${heartwoodNote}
+    <div class="row"><label>Older than <input id="cldays" type="number" min="30" max="3650" step="1" value="${esc(c.days)}" style="width:6em"> days</label>
+      <span class="sub">(before ${esc(cutoffDate(Date.now(), c.days))})</span>
+      <button class="sm-btn" id="clfind" ${c.busy ? "disabled" : ""}>Find old jobs</button></div>
+    ${c.err ? `<p class="err">${esc(c.err)}</p>` : ""}
+    ${c.jobs == null ? "" : `<p><b>${list.length}</b> job${list.length === 1 ? "" : "s"} to clean up${list.length >= MAX_JOBS_PER_RUN ? ` (the oldest ${MAX_JOBS_PER_RUN} are shown; run it again for the rest)` : ""}.</p>`}
+    ${shown.length ? `<div class="tblwrap"><table class="tbl"><thead><tr><th>Job</th><th>Finished</th><th>Status</th><th>Client / Site</th></tr></thead><tbody>
+      ${shown.map(j => `<tr><td>${esc(cleanupJobLabel(j))}</td><td>${esc(finishedOn(j))}</td><td>${esc(j.status || j.sm8Status || "")}</td><td>${esc(j.client || "")}<div class="sub">${esc(j.address || "")}</div></td></tr>`).join("")}
+      </tbody></table></div>${list.length > shown.length ? `<p class="sub">…and ${list.length - shown.length} more (all are in the download).</p>` : ""}` : ""}
+    ${list.length ? `<h3>1. Download a copy</h3>
+      <label class="ck"><input type="checkbox" id="clphotos" ${c.photos ? "checked" : ""}> Include photos (bigger zip)</label>
+      <div class="row"><button class="sm-btn primary" id="clexport" ${c.busy ? "disabled" : ""}>${c.busy === "export" ? "Building download…" : "Download copy (.zip with Excel/CSV files)"}</button>
+      ${c.exported ? `<span class="sub">✔ Downloaded ${esc(c.exported.filename)}</span>` : ""}</div>
+      ${c.note ? `<p class="sub">${esc(c.note)}</p>` : ""}
+      <h3>2. Delete</h3>
+      <label class="ck"><input type="checkbox" id="clts" ${c.ts ? "checked" : ""} ${c.exported ? "" : "disabled"}> Also remove timesheet entries that name these jobs (payroll records). Off by default; sheets already sent are never changed.</label>
+      <label>Type <b>${esc(confirmPhrase(list.length, companyId))}</b> to confirm<input id="cltyped" autocomplete="off" value="${esc(c.typed)}" ${c.exported ? "" : "disabled"}></label>
+      <div class="row"><button class="sm-btn danger" id="cldelete" ${canDelete ? "" : "disabled"}>${c.busy === "delete" ? "Deleting…" : `Delete ${list.length} job${list.length === 1 ? "" : "s"}`}</button>
+      ${c.exported ? "" : `<span class="sub">Download the copy first.</span>`}</div>` : ""}
+    ${c.result ? `<p class="ok">✔ Deleted ${esc(c.result.deleted)} jobs and ${esc(c.result.photosDeleted)} photos${c.result.timesheetEntriesRemoved ? `, removed ${esc(c.result.timesheetEntriesRemoved)} timesheet entries` : ""}. A backup was kept. Logged as ${esc(c.result.logId)}.</p>` : ""}
+  </div>`;
+}
+async function cleanupFind() {
+  const c = ui.cl;
+  c.busy = "find"; c.err = ""; c.exported = null; c.typed = ""; c.result = null; renderAdmin();
+  try {
+    const snap = await getDocs(companyJobs([where("status", "in", CLEANUP_STATUSES)]));
+    const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    c.jobs = selectOldJobs(all, { companyId: myCompanyId(), now: Date.now(), days: c.days }).slice(0, MAX_JOBS_PER_RUN);
+  } catch (e) { c.jobs = null; c.err = "Couldn't load jobs: " + (e.code || e.message); }
+  c.busy = ""; renderAdmin();
+}
+async function cleanupExport() {
+  const c = ui.cl, list = c.jobs || [], companyId = myCompanyId(), notes = [];
+  if (!list.length || list.some(j => j.companyId !== companyId)) return;
+  c.busy = "export"; renderAdmin();
+  try {
+    const dates = list.map(j => j.date || finishedOn(j)).filter(Boolean).sort();
+    let sheets = [];
+    try {
+      const from = addDays(dates[0], -7), to = dates[dates.length - 1];
+      sheets = (await getDocs(query(collection(db, "timesheets"), where("companyId", "==", companyId), where("weekStart", ">=", from), where("weekStart", "<=", to))))
+        .docs.map(d => ({ id: d.id, ...d.data() }));
+    } catch (e) { notes.push("Timesheets not included (" + (e.code || e.message) + ")."); }
+    let receipts = [];
+    try {
+      const ids = list.map(j => j.id);
+      for (let i = 0; i < ids.length; i += 30) {
+        const s = await getDocs(query(collection(db, "receipts"), where("companyId", "==", companyId), where("jobId", "in", ids.slice(i, i + 30))));
+        receipts.push(...s.docs.map(d => ({ id: d.id, ...d.data() })));
+      }
+    } catch (e) { receipts = []; notes.push("Receipt details not included (" + (e.code || e.message) + ")."); }
+    const photos = [];
+    if (c.photos) {
+      for (const j of list) {
+        try {
+          const res = await listAll(storageRef(storage, `tenants/${companyId}/jobs/${j.id}/photos`));
+          for (const item of res.items) photos.push({ jobId: j.id, name: item.name, bytes: new Uint8Array(await (await getBlob(item)).arrayBuffer()) });
+        } catch (e) { notes.push(`Photos for ${cleanupJobLabel(j)} not included (${e.code || e.message}).`); }
+      }
+    }
+    const built = buildCleanupExport({ companyId, jobs: list, sheets, receipts, photos, now: Date.now(), days: c.days, by: me.name });
+    const ref = doc(collection(db, "cleanupExports"));
+    await setDoc(ref, { ...exportRecord({ companyId, uid: me.uid, jobIds: list.map(j => j.id), days: c.days, photos: c.photos, counts: built.counts }), createdAt: serverTimestamp() });
+    const url = URL.createObjectURL(new Blob([built.zip], { type: "application/zip" }));
+    const a = document.createElement("a"); a.href = url; a.download = built.filename; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    c.exported = { id: ref.id, companyId, jobIds: list.map(j => j.id), filename: built.filename };
+    c.note = notes.slice(0, 5).join(" ") + (notes.length > 5 ? ` (+${notes.length - 5} more)` : "");
+  } catch (e) { c.err = "Download not made: " + (e.code || e.message); }
+  c.busy = ""; renderAdmin();
+}
+async function cleanupDelete() {
+  const c = ui.cl, list = c.jobs || [];
+  if (!c.exported || c.exported.companyId !== myCompanyId() || !confirmOk(c.typed, list.length, myCompanyId()) || c.busy) return;
+  c.busy = "delete"; c.err = ""; renderAdmin();
+  try {
+    c.result = await callAuthed("cleanupOldJobs", { exportId: c.exported.id, jobIds: c.exported.jobIds, typed: c.typed, includeTimesheets: !!c.ts });
+    c.jobs = []; c.exported = null; c.typed = "";
+  } catch (e) { c.err = "Not deleted: " + (e.message || e.code); }
+  c.busy = ""; renderAdmin();
+}
+function bindCleanup(A) {
+  const c = ui.cl;
+  const days = A.querySelector("#cldays");
+  if (days) days.onchange = () => { c.days = cutoffDays(days.value); c.jobs = null; c.exported = null; renderAdmin(); };
+  const on = (id, fn) => { const el = A.querySelector(id); if (el) el.onclick = fn; };
+  on("#clfind", () => cleanupFind());
+  on("#clexport", () => cleanupExport());
+  on("#cldelete", () => cleanupDelete());
+  const ph = A.querySelector("#clphotos"); if (ph) ph.onchange = () => { c.photos = ph.checked; c.exported = null; renderAdmin(); };
+  const ts = A.querySelector("#clts"); if (ts) ts.onchange = () => { c.ts = ts.checked; };
+  const typed = A.querySelector("#cltyped");
+  if (typed) typed.oninput = () => {
+    c.typed = typed.value;
+    const btn = A.querySelector("#cldelete");
+    if (btn) btn.disabled = !(c.exported && c.exported.companyId === myCompanyId() && confirmOk(c.typed, (c.jobs || []).length, myCompanyId()) && !c.busy);
+  };
+}
 function renderAdmin() {
   noteFirstScreen();
   closeInboxRoute();
@@ -6143,7 +6270,7 @@ function renderAdmin() {
   }
   donePill(); reimbPill();
   if (!me || me.role !== "admin") return;
-  if (ui.view === "invoices" && me.role !== "admin") ui.view = "home";
+  if ((ui.view === "invoices" || ui.view === "cleanup") && me.role !== "admin") ui.view = "home";
   PUSH.settle();
   if (ui.view === "capacity" && !canSeeCapacity()) ui.view = "home";
   if (ui.myJobs) return renderOperator();
@@ -6170,7 +6297,7 @@ function renderAdmin() {
   const staffHtml = ui.view === "staff" ? staffPageHtml() : null;
   paintBrand();
   refreshAutofillLists();
-  paintApp(shell(staffHtml != null ? staffHtml : ui.view === "subcontract" ? subcontractView() : ui.view === "master" ? masterView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? safetyView() : ui.view === "swms" ? swmsView() : ui.view === "clients" ? clientsView() : ui.view === "inbox" ? inboxView(all) : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
+  paintApp(shell(staffHtml != null ? staffHtml : ui.view === "subcontract" ? subcontractView() : ui.view === "master" ? masterView() : ui.view === "cleanup" ? cleanupView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? safetyView() : ui.view === "swms" ? swmsView() : ui.view === "clients" ? clientsView() : ui.view === "inbox" ? inboxView(all) : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
   const A = $("#app"); inboxBadge(); bindTrialBanner(A); bindMasterReturn(A);
   CHAT.watch([...(jobs || []), ...(ui.undated || [])]);
   if (ui.view === "chat") CHAT.mount(A);
@@ -6190,11 +6317,12 @@ function renderAdmin() {
   PUSH.mount(A);
   refreshDesktopBanner();
   if (ui.view === "master") bindMaster(A);
+  if (ui.view === "cleanup") bindCleanup(A);
   if (!ui.holdSideWork && (ui.view === "crew" || (ui.view === "home" && homeCrewSlot(me) === "crew"))) openCrewScreen();
   A.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { ui.navOpen = false;
     if (b.dataset.view === "myjobs") { ui.myJobs = true; ui.opSel = null; window.scrollTo(0, 0); return renderAdmin(); }
     if (b.dataset.view !== "compliance") COMP.abandon();
-    ui.view = b.dataset.view; if ((ui.view === "inbox" && !canSeeInbox()) || (ui.view === "invoices" && me.role !== "admin") || (ui.view === "forward" && !canForward())) ui.view = "home"; ui.forceRender = true; renderAdmin(); });
+    ui.view = b.dataset.view; if ((ui.view === "inbox" && !canSeeInbox()) || ((ui.view === "invoices" || ui.view === "cleanup") && me.role !== "admin") || (ui.view === "forward" && !canForward())) ui.view = "home"; ui.forceRender = true; renderAdmin(); });
   // The menu is a deliberate tap: force the redraw, or an open Prestart/Compliance form swallows it and the admin is stuck there.
   if ($("#burger")) $("#burger").onclick = () => { ui.navOpen = !ui.navOpen; ui.forceRender = true; renderAdmin(); };
   A.querySelectorAll("[data-grp]").forEach(b => b.onclick = () => { const g = b.dataset.grp; if (NAV_GROUPS.find(x => x[0] === g)[3].includes(ui.view)) return;
@@ -6229,7 +6357,7 @@ function renderAdmin() {
     if (v === "myjobs") { ui.myJobs = true; ui.opSel = null; window.scrollTo(0, 0); return renderAdmin(); }
     if (v === "q-ip") { ui.view = "jobs"; ui.queue = "All"; } else ui.view = v;
     if (ui.view !== "compliance") COMP.abandon();
-    if ((ui.view === "inbox" && !canSeeInbox()) || (ui.view === "invoices" && me.role !== "admin")) ui.view = "home";
+    if ((ui.view === "inbox" && !canSeeInbox()) || ((ui.view === "invoices" || ui.view === "cleanup") && me.role !== "admin")) ui.view = "home";
     ui.navOpen = false; window.scrollTo(0, 0); ui.forceRender = true; renderAdmin(); });
   const pool = [...jobs, ...(ui.undated || [])];
   A.querySelectorAll("[data-id]").forEach(el => {

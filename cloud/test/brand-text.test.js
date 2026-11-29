@@ -56,6 +56,9 @@ const HEARTWOOD_OK = new Set([
   "Reset your Heartwood Jobs password",
   "Optional. Heartwood receipts still use the address on the Receipts page.",
   "Heartwood cannot be deleted.", // platform-owner delete refusal, not shown to a client company
+  " HEARTWOOD JOBS", // typed confirmation, only when the signed-in company is Heartwood
+  "heartwood-live-locked", // server refusal for the live Heartwood project; other companies never get it
+  `<p class="sub">Heartwood jobs are deleted only when each one has company id heartwood, and only after you type the Heartwood confirmation. On the live project this stays off until the server switch is turned on. Jobs with no company id are never deleted.</p>`,
   "companies/heartwood", "tenants/heartwood", // deletion path guards, never shown
   // CallUp for Windows installer on the public GitHub release (the updater feed and installer publisher are already there)
   "https://github.com/Heartwoodew/heartwood-jobs/releases/download/desktop-v0.1.0/CallUp_0.1.0_x64-setup.exe",

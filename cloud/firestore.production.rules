@@ -3546,5 +3546,70 @@ service cloud.firestore {
     }
 
     match /{document=**} { allow read, write: if false; }
+
+// BEGIN JOB CLEANUP RULES
+    // Clean up old jobs. An admin records their own download here. cleanupOldJobs (a callable, never a
+    // schedule) is the only writer of the log and the archive. The sync login cannot use this.
+    match /cleanupExports/{id} {
+      function jcAdmin(c) {
+        return signedIn()
+          && c is string
+          && c == callerCompany()
+          && request.auth.uid != "38SU5waAy4f9UI9N6JTqDMaYpQg2"
+          && companyOpen(c)
+          && (
+            (c == "heartwood" && isAdmin())
+            || (c != "heartwood" && hasProfile() && profile().get("role", "") == "admin" && docCompany(profile()) == c)
+          );
+      }
+      allow create: if jcAdmin(request.resource.data.companyId)
+        && id.matches('^[A-Za-z0-9_-]{8,64}$')
+        && request.resource.data.keys().hasOnly(["companyId", "createdBy", "createdAt", "jobIds", "cutoffDays", "photos", "counts", "used"])
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.used == false
+        && request.resource.data.companyId == callerCompany()
+        && request.resource.data.jobIds is list
+        && request.resource.data.jobIds.size() > 0
+        && request.resource.data.jobIds.size() <= 300
+        && request.resource.data.cutoffDays is int
+        && request.resource.data.cutoffDays >= 30
+        && request.resource.data.cutoffDays <= 3650
+        && request.resource.data.photos is bool
+        && request.resource.data.counts is map;
+      allow get, list: if signedIn() && resource.data.createdBy == request.auth.uid;
+      allow update, delete: if false;
+    }
+    match /jobCleanupLog/{id} {
+      function jcAdmin(c) {
+        return signedIn()
+          && c is string
+          && c == callerCompany()
+          && request.auth.uid != "38SU5waAy4f9UI9N6JTqDMaYpQg2"
+          && companyOpen(c)
+          && (
+            (c == "heartwood" && isAdmin())
+            || (c != "heartwood" && hasProfile() && profile().get("role", "") == "admin" && docCompany(profile()) == c)
+          );
+      }
+      allow get, list: if jcAdmin(resource.data.companyId);
+      allow create, update, delete: if false;
+    }
+    match /jobCleanupArchive/{id} {
+      function jcAdmin(c) {
+        return signedIn()
+          && c is string
+          && c == callerCompany()
+          && request.auth.uid != "38SU5waAy4f9UI9N6JTqDMaYpQg2"
+          && companyOpen(c)
+          && (
+            (c == "heartwood" && isAdmin())
+            || (c != "heartwood" && hasProfile() && profile().get("role", "") == "admin" && docCompany(profile()) == c)
+          );
+      }
+      allow get, list: if jcAdmin(resource.data.companyId);
+      allow create, update, delete: if false;
+    }
+// END JOB CLEANUP RULES
   }
 }
