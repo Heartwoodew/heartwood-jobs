@@ -47,6 +47,16 @@ service cloud.firestore {
       return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ["operator", "labourer"];
     }
+    // Heartwood supervisors do the same field writes as operators, on Heartwood jobs they are
+    // assigned to only. Reads of Heartwood jobs are already heartwoodOfficeRead (capacity).
+    // Other companies' supervisors stay on companyOffice, companyStaff and incStaffOf.
+    // Not a money or admin grant: jobMoney, quote rates, claims and the client read stay as they are.
+    // notOtherCompany() is Heartwood only (no companyId, or companyId heartwood).
+    function isFieldSupervisor() {
+      return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("role", "") == "supervisor"
+        && notOtherCompany();
+    }
 
     function platformOwner() {
       return signedIn()
@@ -866,7 +876,10 @@ service cloud.firestore {
           && jobMoneyFreeUpdate()))
         && (xeroUser() || isSync() || !docData().diff(prevData()).affectedKeys().hasAny(
           ["xeroStatus", "xeroInvoiceId", "xeroInvoiceNo", "xeroError", "xeroQueuedAt"]))) || (
-        signedIn() && isAssigned(prevData()) && isOperator()
+        // Operators and labourers, or a Heartwood supervisor assigned to that Heartwood job.
+        // Same field keys only. A supervisor cannot move the job to another company.
+        signedIn() && isAssigned(prevData())
+        && (isOperator() || (isFieldSupervisor() && docCompany(prevData()) == "heartwood" && docCompany(docData()) == "heartwood"))
         && docData().diff(prevData()).affectedKeys().hasOnly(
              ["status", "log", "loads", "startedAt", "completedAt", "completedBy", "completedByName",
               "photos", "photosEmailedAt", "photosEmailedCount", "updatedAt", "updatedBy"])
@@ -1265,6 +1278,10 @@ service cloud.firestore {
         && docData().uid == request.auth.uid && docData().status == "queued"
         && receiptMeasureOk(docData())
         && !veoliaPaidPersonally(docData());
+      allow create: if isFieldSupervisor() && docCompany(docData()) == "heartwood"
+        && docData().uid == request.auth.uid && docData().status == "queued"
+        && receiptMeasureOk(docData())
+        && !veoliaPaidPersonally(docData());
       allow create: if companyStaff() && docData().uid == request.auth.uid
         && docData().status == "queued" && docData().companyId == callerCompany()
         && receiptMeasureOk(docData())
@@ -1277,6 +1294,8 @@ service cloud.firestore {
     }
     match /receiptChunks/{cid} {
       allow create: if isWorker() && notOtherCompany() && docCompany(docData()) == "heartwood"
+        && docData().uid == request.auth.uid && docData().data.size() < 800000;
+      allow create: if isFieldSupervisor() && docCompany(docData()) == "heartwood"
         && docData().uid == request.auth.uid && docData().data.size() < 800000;
       allow create: if companyStaff() && docData().get("companyId", "") == callerCompany()
         && docData().uid == request.auth.uid && docData().data.size() < 800000;
@@ -1370,13 +1389,14 @@ service cloud.firestore {
         && (docData().status == "Open" || docData().closedBy == request.auth.uid);
     }
     match /incidentCounter/{id} {
-      allow read: if isWorker() && notOtherCompany();
-      allow create: if isWorker() && id == "main" && notOtherCompany() && docData().n == 1 && docData().keys().hasOnly(["n"]);
-      allow update: if isWorker() && id == "main" && notOtherCompany() && docData().n == prevData().n + 1 && docData().keys().hasOnly(["n"]);
+      allow read: if (isWorker() || isFieldSupervisor()) && notOtherCompany();
+      allow create: if (isWorker() || isFieldSupervisor()) && id == "main" && notOtherCompany() && docData().n == 1 && docData().keys().hasOnly(["n"]);
+      allow update: if (isWorker() || isFieldSupervisor()) && id == "main" && notOtherCompany() && docData().n == prevData().n + 1 && docData().keys().hasOnly(["n"]);
     }
     match /incidents/{iid} {
       function seqOk() { return docData().seq == getAfter(/databases/$(database)/documents/incidentCounter/main).data.n; }
-      allow create: if isWorker() && docData().reportedBy == request.auth.uid && docData().status == "Open"
+      // notOtherCompany() keeps another company's staff off Heartwood's counter and report ids.
+      allow create: if (isWorker() || isFieldSupervisor()) && notOtherCompany() && docData().reportedBy == request.auth.uid && docData().status == "Open"
         && docCompany(docData()) == "heartwood"
         && seqOk() && iid == docData().reportNo
         && docData().type in ["Incident", "Near miss", "Hazard", "Injury", "Property damage"]
@@ -1397,9 +1417,12 @@ service cloud.firestore {
     // SWMS PDFs (base64 chunks). tools/upload_swms_chunks.py plans the November 2026 upload and does not write.
     // Heartwood's own SWMS PDFs: Heartwood staff only. Other companies see the labelled placeholder.
     // Comment only. Do not publish this rules file from the SWMS catalogue change.
-    match /swmsChunks/{cid} { allow read: if isWorker() && notOtherCompany(); allow write: if isOwner() || isSync(); }
+    match /swmsChunks/{cid} { allow read: if (isWorker() || isFieldSupervisor()) && notOtherCompany(); allow write: if isOwner() || isSync(); }
     // Clients + contacts (supervisor / accounts names, mobiles, emails from builders' emails). Workers read (job Supervisor
     // card, tap-to-call); admins (Alex, Patrick, box) add/edit.
+    // Open decision, left closed: this read is isWorker() && notOtherCompany() with no company check on the
+    // document. Heartwood supervisors are not isWorker(), so they still cannot read clients. Widening it, or
+    // scoping it by companyId, needs a decision (legacy Heartwood clients may have no companyId).
     match /clients/{cid} {
       allow read: if isWorker() && notOtherCompany();
       allow get: if companyStaff() && docCompany(prevData()) == callerCompany();
