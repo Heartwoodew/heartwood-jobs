@@ -793,12 +793,49 @@ service cloud.firestore {
         return !df.addedKeys().hasAny(jobMoneyKeys()) && !df.changedKeys().hasAny(jobMoneyKeys())
           && (!df.affectedKeys().hasAny(["quote"]) || jobQuoteNoPrices(docData()));
       }
+      // Heartwood supervisors and managers already read jobs (capacity, crew map). They do not
+      // get a general job write. This is only the site-supervisor contact. One profile read,
+      // and none for the fixed admin UIDs. Crew stay on the field list below. Money keys are
+      // not in the patch. Another company's office already updates its own jobs via companyOffice().
+      function heartwoodSiteSupervisor() {
+        let user = /databases/$(database)/documents/users/$(request.auth.uid);
+        return signedIn()
+          && !(request.auth.uid in ["1JKLsoxkQNfkphBBO0vDz2ziEyj2", "38SU5waAy4f9UI9N6JTqDMaYpQg2", "R7t41e54Ykcdk9WPdVZnDd697iI2"])
+          && exists(user)
+          && get(user).data.get("role", "") in ["supervisor", "manager"]
+          && get(user).data.get("companyId", get(user).data.get("tenantId", "heartwood")) == "heartwood";
+      }
+      function jobSupervisorEmailOk(v) {
+        return v is string && v.size() <= 120 && (
+          v == "" || v.matches('^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$')
+        );
+      }
+      function jobSupervisorPatch() {
+        let changed = docData().diff(prevData()).affectedKeys();
+        let name = docData().supervisorName;
+        return changed.hasOnly(["supervisorName", "supervisorEmail", "contactPhone", "contactName", "updatedAt", "updatedBy"])
+          && changed.hasAny(["supervisorName", "supervisorEmail", "contactPhone", "contactName"])
+          && name is string && name.size() > 0 && name.size() <= 80 && name.matches('^[^\\n\\r<>]*$')
+          && docData().contactName == name
+          && jobSupervisorEmailOk(docData().supervisorEmail)
+          && docData().contactPhone is string
+          && docData().contactPhone.size() <= 40
+          && docData().contactPhone.matches('^[^\\n\\r<>]*$')
+          && docData().updatedBy == request.auth.uid
+          && docData().updatedAt == request.time
+          && docData().get("companyId", "") == prevData().get("companyId", "")
+          && docData().get("tenantId", "") == prevData().get("tenantId", "");
+      }
+      allow update: if heartwoodSiteSupervisor()
+        && docCompany(prevData()) == "heartwood"
+        && docCompany(docData()) == "heartwood"
+        && jobSupervisorPatch();
 
       allow read: if isSync() || (signedIn() && isAssigned(prevData()) && isOperator() && (prevData().get("companyId", "heartwood") == "heartwood" || companyNotPaused(prevData().get("companyId", ""))));
       allow get: if isAdmin() && docCompany(prevData()) == "heartwood";
       allow list: if isAdmin() && prevData().companyId == "heartwood";
       // Managers (crew map) and supervisors (capacity) read Heartwood jobs through heartwoodOfficeRead() below.
-      // One rule for both keeps the job get under the 1000-expression limit. Read only, no writes.
+      // One rule for both keeps the job get under the 1000-expression limit. That read is not a general job write.
       allow get: if companyOffice() && docCompany(prevData()) == callerCompany();
       allow get: if companyStaff() && docCompany(prevData()) == callerCompany() && isAssigned(prevData());
       allow list: if companyOffice() && prevData().companyId == callerCompany();
