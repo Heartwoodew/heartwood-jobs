@@ -387,9 +387,16 @@ service firebase.storage {
 // END REIMBURSEMENT RECEIPT RULES
 
 // BEGIN HOURS EXPORT FILE RULES
+    // Alex and Patrick always export Heartwood hours, matching the Firestore hxAdmin rule (by uid,
+    // companyId fixed to heartwood) and the app (they always open Heartwood). Their tenant is fixed here
+    // so a stray users/{uid} profile pointing at another company cannot refuse the upload or widen it.
+    // This also needs no Firestore read for them.
+    function hxTenant() {
+      return (isAlex() || isPatrick()) ? "heartwood" : callerTenant();
+    }
     function hxFileAdmin() {
       return signedIn() && (
-        ((isAlex() || isPatrick()) && callerTenant() == "heartwood")
+        (isAlex() || isPatrick())
         || (hasProfile() && profile().get("role", "") == "admin" && callerTenant() != "")
       );
     }
@@ -401,7 +408,7 @@ service firebase.storage {
         : "heartwood";
     }
     match /hoursExports/{exportId}/{file} {
-      allow read: if (hxFileAdmin() && hxExportCompany(exportId) == callerTenant())
+      allow read: if (hxFileAdmin() && hxExportCompany(exportId) == hxTenant())
         || (signedIn() && request.auth.uid == "38SU5waAy4f9UI9N6JTqDMaYpQg2");
       allow create: if hxFileAdmin()
         && exportId.matches('^hx[a-z0-9]{16}$')
@@ -411,7 +418,7 @@ service firebase.storage {
         && request.resource.metadata.purpose == "hours-export"
         && request.resource.metadata.uploaderUid == request.auth.uid
         && request.resource.metadata.exportId == exportId
-        && request.resource.metadata.companyId == callerTenant();
+        && request.resource.metadata.companyId == hxTenant();
       allow update, delete: if false;
     }
 // END HOURS EXPORT FILE RULES
