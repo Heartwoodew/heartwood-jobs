@@ -144,3 +144,44 @@ export function receiptHubdocLines(row) {
   if (!parts.length) parts.push("Amount not on docket");
   return parts.join(". ");
 }
+
+/** Unpaid reimbursements plus queued paid-personally receipts not yet on the ledger. Veolia is never included. */
+export function owedReceiptRows(ledger = [], queued = []) {
+  const led = (ledger || []).filter(row => !isVeoliaSupplier(row && row.supplier));
+  const ids = new Set(led.map(row => row.receiptId || row.id));
+  const pending = (queued || [])
+    .filter(row => row && row.status === "queued" && !ids.has(row.id) && !isVeoliaSupplier(row.supplier))
+    .map(row => ({ ...row, date: row.createdAtIso || row.date, pending: true }));
+  return [...led.filter(row => !row.paid), ...pending]
+    .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+}
+
+function escHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+/**
+ * Admin Reimbursements section for unpaid paid-personally job receipts.
+ * These are not claims; Mark paid uses the receipt-ledger action.
+ */
+export function jobReceiptsSectionHtml(rows = [], { formatMoney } = {}) {
+  const money = typeof formatMoney === "function"
+    ? formatMoney
+    : (n => {
+      const v = Number(n);
+      return Number.isFinite(v)
+        ? "$" + v.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        : "needs $";
+    });
+  const intro = `<h2>Job receipts to pay back</h2><p class="sub">Receipts staff marked as paid personally on a job. These are separate from claims below.</p>`;
+  if (!rows.length) return `${intro}<p class="sub">None waiting.</p>`;
+  const tr = rows.map(row => {
+    const need = receiptNeedsAmount(row);
+    const amt = need ? ((formatReceiptMeasure(row, money) ? formatReceiptMeasure(row, money) + " · " : "") + "needs $") : money(row.amountInc);
+    const pay = need ? `<span class="sub">Needs $ before payback</span>` : `<button type="button" class="sm-btn primary" data-rb-job-paid="${escHtml(row.id)}">Mark paid</button>`;
+    const day = String(row.date || row.createdAtIso || "").slice(0, 10);
+    return `<tr data-rb-job="${escHtml(row.id)}"><td>${escHtml(day)}</td><td>${escHtml(row.workerName || "?")}</td><td>${escHtml(row.supplier || "receipt")}</td><td>${row.jobNo ? "#" + escHtml(row.jobNo) : ""}</td><td>${escHtml(amt)}</td><td>${pay}</td></tr>`;
+  }).join("");
+  return `${intro}<table class="jt rc-job-receipts"><thead><tr><th>Date</th><th>Person</th><th>Supplier / for</th><th>Job</th><th>Amount</th><th></th></tr></thead><tbody>${tr}</tbody></table>`;
+}
+

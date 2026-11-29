@@ -85,7 +85,7 @@ test("zero quantities do not demand a rate", () => {
 test("quote module and service worker stay in place", () => {
   const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
 
-  assert.match(sw, /callup-shell-v185-friend-invite-email/);  assert.match(sw, /org-settings\.js/);
+  assert.match(sw, /callup-shell-v186-reimb-visibility/);  assert.match(sw, /org-settings\.js/);
   assert.match(sw, /features\/servicing\.js/);
   assert.match(sw, /features\/leave\.js/);
   assert.match(sw, /features\/prestart\.js/);

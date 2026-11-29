@@ -145,5 +145,5 @@ test("New Job and Edit Job share the picker and the Clients write", () => {
   assert.doesNotMatch(crew.text, /Add new client|\$|GST/);
   assert.match(css, /dialog\.clientdlg/);
   assert.match(css, /max-width:760px\)\{\s*dialog\.clientdlg\{width:100vw/);
-  assert.match(sw, /callup-shell-v185-friend-invite-email/);  assert.match(sw, /features\/client-picker\.js/);
+  assert.match(sw, /callup-shell-v186-reimb-visibility/);  assert.match(sw, /features\/client-picker\.js/);
 });

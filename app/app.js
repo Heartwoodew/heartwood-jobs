@@ -232,7 +232,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v185-friend-invite-email";
+let SHELL_VERSION = "callup-shell-v186-reimb-visibility";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -308,7 +308,7 @@ function loadFeaturePack() {
     ({ DEFAULT_WEIGHTS, canEditPerformanceSettings, canSeeStaffPerformance, performancePanelHtml, performanceSettingsHtml, periodBounds, rankPerformance, sanitizeWeights, weightsFromForm } = performance);
     ({ canViewTake5, hasTake5, shouldPromptTake5, take5Enabled, take5EntryVisible, take5FormHtml, take5IdFor, take5JobHtml, take5ListHtml, take5Payload, take5PhotoPath, take5StartButtonHtml } = take5);
     ({ exportAllowed, hoursCsv, invoiceCsv, jobsCsv, reimbursementsCsv } = exportsMod);
-    ({ formatReceiptMeasure, isVeoliaSupplier, nextPaidPersonallyControl, parseReceiptMeasures, receiptDupKey, receiptHasMoney, receiptMeasureFields, receiptNeedsAmount, receiptOwedTotal, receiptPaidPersonally, reimbursementFromReceipt, validateReceiptUpload, VEOLIA_PAID_NOTE } = receipts);
+    ({ formatReceiptMeasure, isVeoliaSupplier, jobReceiptsSectionHtml, nextPaidPersonallyControl, owedReceiptRows, parseReceiptMeasures, receiptDupKey, receiptHasMoney, receiptMeasureFields, receiptNeedsAmount, receiptOwedTotal, receiptPaidPersonally, reimbursementFromReceipt, validateReceiptUpload, VEOLIA_PAID_NOTE } = receipts);
     ({ assignmentWarning, cellLeaveText, certificateContentType, certificateObjectName, certificateStoragePath, leaveCreateBody, leaveDecisionBody, leaveScreenHtml, newLeaveId, plannerLeaveHtml, saveCertificate, certificateDownloadName, weekLeaveHtml } = leave);
     ({ ACCOUNTS_TO, XLSX_MIME, buildHoursReport, deliverHoursFile, exportFileName, newExportId, reportSheets, xlsxBytes } = hours);
     ({ claimCreateBody, claimDecisionBody, claimsScreenHtml, newClaimId, receiptContentType, receiptDownloadName, receiptObjectName, receiptStoragePath, RECEIPT_MAX_BYTES } = claims);
@@ -948,6 +948,7 @@ async function bootSignedIn(user) {
     swmsSub();
     leaveStart();
     claimsStart();
+    reimbSubs();
     if (me.role === "admin") partnersStart();
     if (me.platformOwner) watchMaster();
   });
@@ -3496,13 +3497,22 @@ function bindReimb(A) {
     try { await markReimbursed(r); toast("Marked paid"); }
     catch (e) { toast("Not saved: " + (e.code || e.message)); } });
 }
+function ensureFabwrap() {
+  let fw = $("#fabwrap");
+  if (!fw) { fw = document.createElement("div"); fw.id = "fabwrap"; fw.className = "fabwrap";
+    document.body.appendChild(fw); }
+  return fw;
+}
+function pruneFabwrap() {
+  const fw = $("#fabwrap");
+  if (fw && !fw.children.length) fw.remove();
+}
 function donePill() {
   let el = $("#donepill");
   const show = me && me.role === "admin" && !ui.myJobs && (ui.view === "dispatch" || ui.view === "jobs");
-  let fw = $("#fabwrap");
-  if (!show) { if (fw) fw.remove(); return; }
-  if (!fw) { fw = document.createElement("div"); fw.id = "fabwrap"; fw.className = "fabwrap";
-    document.body.appendChild(fw); }
+  // Never remove #fabwrap here: the reimbursements pill lives in the same container on Home and other screens.
+  if (!show) { if (el) el.remove(); pruneFabwrap(); return; }
+  const fw = ensureFabwrap();
   if (!el) { el = document.createElement("div"); el.id = "donepill"; fw.appendChild(el); }
   const L = doneToday(), open = localStorage.getItem("hwDonePill") === "open";
   const amt = j => j.invoiceAmount ?? j.poAmount ?? null, known = L.filter(j => amt(j) != null);
@@ -4494,11 +4504,14 @@ function claimJobs() {
     .map(j => ({ id: j.id, label: `${jobNo(j)} · ${String(j.client || j.address || "").slice(0, 60)}${j.date ? " · " + j.date : ""}` }));
 }
 function claimsArgs() {
-  return { claims: ui.claims || [], uid: me.uid, isAdmin: claimsIsAdmin(), jobs: claimJobs(), today: todayStr(), error: ui.claimsErr || "", filter: ui.claimsFilter || "open" };
+  const canPay = isOwner();
+  const owedReceipts = canPay ? owedList() : [];
+  return { claims: ui.claims || [], uid: me.uid, isAdmin: claimsIsAdmin(), jobs: claimJobs(), today: todayStr(), error: ui.claimsErr || "", filter: ui.claimsFilter || "open", owedReceipts, canPayReceipts: canPay, jobReceiptsHtml: canPay ? jobReceiptsSectionHtml(owedReceipts, { formatMoney: $$ }) : "" };
 }
 function claimsView() {
+  if (isOwner()) reimbSubs();
   const csv = canCompanyExport() ? `<button type="button" class="sm-btn" id="claimcsv">Download CSV</button>` : "";
-  return `<div class="sm-head"><h1>Reimbursements</h1><span class="sub">Staff claims for things they paid for</span>${csv}</div><div class="lv-wrap">${claimsScreenHtml(claimsArgs())}</div>`;
+  return `<div class="sm-head"><h1>Reimbursements</h1><span class="sub">Staff claims and job receipts they paid for themselves</span>${csv}</div><div class="lv-wrap">${claimsScreenHtml(claimsArgs())}</div>`;
 }
 async function downloadClaimReceipt(id) {
   const row = (ui.claims || []).find(item => item.id === id);
@@ -4591,6 +4604,14 @@ function bindClaims(A, rerender) {
   });
   A.querySelectorAll("[data-rc-receipt]").forEach(btn => { btn.onclick = () => downloadClaimReceipt(btn.dataset.rcReceipt); });
   A.querySelectorAll("[data-rc-filter]").forEach(btn => { btn.onclick = () => { ui.claimsFilter = btn.dataset.rcFilter; rerender(); }; });
+  A.querySelectorAll("[data-rb-job-paid]").forEach(b => b.onclick = ev => {
+    ev.preventDefault();
+    const r = (owedList() || []).find(x => x.id === b.dataset.rbJobPaid);
+    if (!r) return toast("That receipt is no longer waiting.");
+    if (receiptNeedsAmount(r)) return toast("Add the dollar amount before marking this paid back.");
+    if (!armBtn(b, "Mark paid", "Tap again: paid")) return;
+    markReimbursed(r).then(() => toast("Marked paid")).catch(e => toast("Not saved: " + (e.code || e.message)));
+  });
 }
 // A clock punch must not wait on a stalled connection. After this long it uses this phone's copy.
 const TS_PUNCH_READ_MS = 6000;
@@ -5345,15 +5366,17 @@ function bindTs(A, rerender) {
 }
 // ---- Owner-only amber "to reimburse" pill (same look/behaviour as the done-today pill). Ledger + queued personally-paid
 // receipts the box hasn't written to the ledger yet. Never rendered (or subscribed) for anyone but Alex's UID.
+function reimbRefreshViews() {
+  reimbPill();
+  if (ui.view === "reimb" || ui.view === "home" || ui.view === "claims") renderAdmin();
+}
 function reimbSubs() {
   if (!isOwner() || ui.rpSubs) return; ui.rpSubs = true;
-  if (!ui.reimbSub) ui.reimbSub = onSnapshot(collection(db, "reimbursements"), s => { ui.reimb = s.docs.map(x => ({ id: x.id, ...x.data() })); reimbPill(); if (ui.view === "reimb") renderAdmin(); }, () => {});
-  onSnapshot(query(collection(db, "receipts"), where("paidPersonally", "==", true)), s => { ui.rqueued = s.docs.map(x => ({ id: x.id, ...x.data() })).filter(r => docCompanyId(r) === "heartwood"); reimbPill(); }, () => {});
+  if (!ui.reimbSub) ui.reimbSub = onSnapshot(collection(db, "reimbursements"), s => { ui.reimb = s.docs.map(x => ({ id: x.id, ...x.data() })); reimbRefreshViews(); }, () => {});
+  onSnapshot(query(collection(db, "receipts"), where("paidPersonally", "==", true)), s => { ui.rqueued = s.docs.map(x => ({ id: x.id, ...x.data() })).filter(r => docCompanyId(r) === "heartwood"); reimbRefreshViews(); }, () => {});
 }
 function owedList() {
-  const led = (ui.reimb || []).filter(r => !isVeoliaSupplier(r.supplier)), ids = new Set(led.map(r => r.receiptId || r.id));
-  const L = [...led.filter(r => !r.paid), ...(ui.rqueued || []).filter(r => r.status === "queued" && !ids.has(r.id) && !isVeoliaSupplier(r.supplier)).map(r => ({ ...r, date: r.createdAtIso, pending: true }))];
-  return L.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+  return owedReceiptRows(ui.reimb || [], ui.rqueued || []);
 }
 // "Done" on a pill line: paid back to the worker. Ledger entry reimbursements/{receiptId} gets paid/reimbursed + who/when
 // (created from the receipt if the box hasn't written it yet; the box keeps an existing entry and skips its "you owe" text).
@@ -5392,10 +5415,11 @@ async function reimbCsv(L) {
 }
 function reimbPill() {
   if (ui.holdSideWork) return;
-  const fw = $("#fabwrap"); let el = $("#rbpill");
-  if (!fw || !isOwner()) { if (el) el.remove(); return; }
+  let el = $("#rbpill");
+  if (!isOwner()) { if (el) el.remove(); pruneFabwrap(); return; }
   reimbSubs();
-  const L = owedList(); if (!L.length) { if (el) el.remove(); return; }
+  const L = owedList(); if (!L.length) { if (el) el.remove(); pruneFabwrap(); return; }
+  const fw = ensureFabwrap();
   if (!el) { el = document.createElement("div"); el.id = "rbpill"; fw.insertBefore(el, fw.firstChild); }
   el.className = "donepill rbpill rblines";
   el.innerHTML = L.map(r => `<div role="button" tabindex="0" class="dp-head rb-line" data-rp="${esc(r.id)}" title="${esc(String(r.date || "").slice(0, 10))}${r.pending ? " · queued" : ""}${receiptNeedsAmount(r) ? " · needs amount" : ""}">
