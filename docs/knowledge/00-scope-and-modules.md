@@ -72,14 +72,12 @@ These names appear in comments in `app/app.js`. Their source is **GAP**. This pa
 
 | Name in comments | Cited from |
 | --- | --- |
-| `tools/sm8_import.py` | `unscheduledView` comment, line 223 |
 | `tools/xero_queue.py` | `checkXero` comment, lines 238–240; `sendToXero` comment, lines 1555–1558 |
 | `tools/receipts_worker.py` | receipt comment, lines 639–641 |
 | `tools/po_lookup.py` | `wireFindPo` comment, lines 1355–1356 |
 | `tools/sync_inbox.py` | inbox comment, line 1398 |
 | `tools/xero_profit_sync.py` | `profHistLoad` comment, lines 951–952 |
 | `tools/export_completed.py` | invoice number comment, lines 1324–1325 |
-| `sm8_push` | `unscheduleJob` comment, lines 1142–1143; `splitJob` comment, lines 1162–1164 |
 | `data/clients_contacts.json` | clients comment, line 1443 |
 | Live `firestore.rules` on the Firebase project | `cloud/MIGRATION.md` lines 99–100 |
 | A “sync” admin UID | `app/app.js` line 74 comment. The UID value is not in the repo. `cloud/MIGRATION.md` line 101 says it is not guessed. |

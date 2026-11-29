@@ -6,7 +6,7 @@ One CallUp company can link to another and send a job. The other admin accepts o
 
 Links, offers and prices share one collection, `companies/{companyId}/partners/{id}`. The phone cannot write it.
 
-Service worker `callup-shell-v178-subcontract` (hosting). PR 156's crew-map change is already on main.
+Service worker `callup-shell-v179-no-sync` (hosting). PR 156's crew-map change is already on main.
 
 After review, and only when the owner says merge:
 
@@ -34,13 +34,13 @@ firebase deploy --only functions:createConnectCode,functions:requestCompanyLink,
 
 Do not deploy from `cloud/` with `cloud/firebase.json`. Do not deploy `helperAsk`, Stripe, invite functions, or `inboundEmailWebhook`. Do not change `INVITE_EMAIL_ENABLED`.
 
-4. Hosting. From a fresh clone, `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v178-subcontract`.
+4. Hosting. From a fresh clone, `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v179-no-sync`.
 
 ## Crew map: drop the blue/grey/amber sentence (merged as PR 156)
 
 The Home crew card no longer shows the sentence under the map that explained blue, grey and amber dots. The chip row stays: Clocked on, Stale, Clocked off, Today's job. Real status messages stay: map load failures, the crew-list-unavailable line, the notice when nobody is sharing a position, and the note when today's jobs have an address but no pin. When there is nothing to say, that line is hidden and takes no space.
 
-That change is on main. The current service worker is `callup-shell-v178-subcontract`.
+That change is on main. The current service worker is `callup-shell-v179-no-sync`.
 
 ## Remove Inbox from the app (not deployed)
 
@@ -780,3 +780,18 @@ After review:
 2. Deploy Firestore rules from `cloud/firestore.production.rules` only. Do not deploy `cloud/emulator/firestore.rules`. The change is the admin-only check on seriesEnded, seriesEndedOn, recurrence, seriesRole and seriesId for company job updates.
 3. Deploy the repeating-job functions only: `recurrenceOnSave` and `recurrenceSweep` in australia-southeast1. Do not deploy the rest of the functions codebase. `cloud/firebase.json` still refuses `firebase deploy` from `cloud/`.
 4. No index deploy. No Storage change. No Stripe change. No backfill. No production data write.
+
+## Builder email and hipages pickup without the box; no job-system sync (not deployed)
+
+Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production. No email is sent. Portals are never touched.
+
+Alex's Gmail forwards the builder emails (Orbit, Torsion, Silkwood) and the hipages emails to the Heartwood Job email address (`heartwood-<token>@inbound.callupapp.com.au`). `inboundEmailWebhook` checks the Resend signature (`RESEND_INBOUND_WEBHOOK_SECRET`), then, for Heartwood only:
+
+- Builder mail goes to `inbox/{resend email id}`, matched to jobs by PO or lot and street, with the same job-email filter the box used. It is an unread row. Nothing in the app reads `inbox/` since the Inbox screen was removed, so these rows are a record.
+- hipages: lead emails are remembered in `companies/heartwood/builderMail` (Admin SDK only). An accepted "Job Details" email creates one unscheduled job `hp<JobID>` (or `hpm<id>`), create only, skipped when the customer's phone is already on a job. A "has hired you" email adds one dated note to the single matching hipages job. Prices are stripped from everything a crew member can read.
+- A message is processed once: by the Resend email id and by the RFC Message-ID.
+- Other companies' addresses never take builder mail. Mail from any other sender follows the existing supervisor path.
+
+The app no longer says anything about a job-system sync (history lines, "syncs in ~10 min", "removed at the next sync"). Stored legacy fields on older jobs are still read. No rules change and no new index. Service worker `callup-shell-v179-no-sync`.
+
+Deploy only when the owner says merge, in this order: (1) Resend inbound domain, webhook and `RESEND_INBOUND_WEBHOOK_SECRET` in place (see BUILDER-EMAIL-PICKUP.md); (2) functions, isolated `functions-deploy/` folder, with `inboundEmailWebhook` kept in; (3) hosting. See BUILDER-EMAIL-PICKUP.md for the Gmail steps.

@@ -19,8 +19,11 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import {
   decideInbound,
+  headerMap,
+  htmlToText,
   recipientLocalParts,
 } from "./shared/inbound-forward.js";
+import { builderDecision, classifyBuilderMail } from "./shared/builder-mail.js";
 
 const MAX_SKEW_MS = 5 * 60 * 1000;
 const RECEIVING_URL = "https://api.resend.com/emails/receiving/";
@@ -115,6 +118,7 @@ export async function handleInboundWebhook({
   findRoute,
   loadSupervisors,
   saveResult,
+  builderStore = null,
   log = () => {},
   today = "",
 }) {
@@ -160,6 +164,44 @@ export async function handleInboundWebhook({
       return { status: status === 404 ? 200 : 503, body: { error: status === 404 ? "not-found" : "fetch-failed" } };
     }
   }
+  const builderInfo = builderStore
+    ? classifyBuilderMail({
+      companyId: route.companyId,
+      from: data.from || "",
+      replyTo: content.replyTo || data.reply_to || "",
+      headers: content.headers,
+      subject: data.subject || "",
+      body: content.text || htmlToText(content.html),
+      attachments: data.attachments || [],
+      messageId,
+      receivedAt: data.created_at || new Date(now).toISOString(),
+      rfcDate: headerMap(content.headers).date || "",
+    })
+    : null;
+  if (builderInfo) {
+    let decision;
+    try {
+      decision = await builderDecision({
+        info: builderInfo,
+        store: builderStore,
+        companyId: route.companyId,
+        subject: data.subject || "",
+        rfcMessageId: data.message_id || data.messageId || headerMap(content.headers)["message-id"] || "",
+        now: new Date(now),
+      });
+    } catch {
+      log("builder mail failed", { messageId, channel: builderInfo.channel });
+      return { status: 503, body: { error: "builder-mail-failed" } };
+    }
+    decision.seenId = sha256Id(decision.rfcMaterial);
+    try {
+      const saved = await saveResult(decision);
+      return { status: 200, body: { received: true, kind: saved && saved.duplicate ? "duplicate" : decision.kind, companyId: route.companyId } };
+    } catch {
+      log("inbound save failed", { messageId, companyId: route.companyId });
+      return { status: 503, body: { error: "save-failed" } };
+    }
+  }
   const supervisors = await loadSupervisors(route.companyId);
   const decision = decideInbound({
     companyId: route.companyId,
@@ -201,23 +243,41 @@ export async function handleInboundWebhook({
 export async function saveInboundDecision(db, bucket, decision) {
   const companyId = decision.mail.companyId;
   const messageId = decision.mail.messageId;
-  const mailRef = db.collection("companies").doc(companyId).collection("inboundMail").doc(messageId);
+  const company = db.collection("companies").doc(companyId);
+  const mailRef = company.collection(decision.mailCollection || "inboundMail").doc(messageId);
   const seenRef = decision.seenId ? db.collection("inboundSeen").doc(decision.seenId) : null;
-  const draftRef = decision.draftId
-    ? db.collection("companies").doc(companyId).collection("jobDrafts").doc(decision.draftId)
-    : null;
+  const draftRef = decision.draftId ? company.collection("jobDrafts").doc(decision.draftId) : null;
+  // Builder and hipages mail (Heartwood only): the Inbox row, a new hipages job
+  // (create only), or a note on one hipages job. All Admin SDK writes.
+  const inboxRef = decision.inbox ? db.collection("inbox").doc(decision.inbox.id) : null;
+  const jobRef = decision.job ? db.collection("jobs").doc(decision.job.id) : null;
+  const noteRef = decision.jobNote ? db.collection("jobs").doc(decision.jobNote.id) : null;
   const result = await db.runTransaction(async tx => {
     const mail = await tx.get(mailRef);
     if (mail.exists) return { duplicate: true };
-    if (seenRef) {
-      const seen = await tx.get(seenRef);
-      if (seen.exists) {
-        tx.set(mailRef, { ...decision.mail, kind: "duplicate", reason: "duplicate-message" });
-        return { duplicate: true, stored: "seen" };
-      }
-      tx.set(seenRef, { companyId, messageId, createdAt: new Date() });
+    const seen = seenRef ? await tx.get(seenRef) : null;
+    const inbox = inboxRef ? await tx.get(inboxRef) : null;
+    const job = jobRef ? await tx.get(jobRef) : null;
+    const note = noteRef ? await tx.get(noteRef) : null;
+    if (seen && seen.exists) {
+      const base = { ...decision.mail };
+      for (const key of Object.keys(base)) if (key.startsWith("hp")) delete base[key];
+      tx.set(mailRef, { ...base, kind: "duplicate", reason: "duplicate-message" });
+      return { duplicate: true, stored: "seen" };
     }
-    tx.set(mailRef, { ...decision.mail, receivedAt: new Date() });
+    if (seenRef) tx.set(seenRef, { companyId, messageId, createdAt: new Date() });
+    let mailRecord = { ...decision.mail, receivedAt: new Date() };
+    if (inboxRef && !inbox.exists) tx.set(inboxRef, { ...decision.inbox.data, syncedAt: new Date() });
+    if (jobRef) {
+      if (job.exists) mailRecord = { ...mailRecord, kind: "builder-skipped", reason: "hipages-job-exists" };
+      else tx.create(jobRef, decision.job.data);
+    }
+    if (noteRef) {
+      const notes = note.exists ? String(note.data().notes || "") : "";
+      if (!note.exists || notes.includes("Hired on hipages")) mailRecord = { ...mailRecord, kind: "builder-skipped", reason: "hipages-hired-already-noted" };
+      else tx.update(noteRef, { ...decision.jobNote.patch, notes: `${notes}\n${decision.jobNote.patch.notes.split("\n").pop()}`.trim() });
+    }
+    tx.set(mailRef, mailRecord);
     if (draftRef && decision.draft) tx.set(draftRef, { ...decision.draft, createdAt: new Date() });
     return { duplicate: false };
   });

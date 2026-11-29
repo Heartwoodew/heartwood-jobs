@@ -47,4 +47,4 @@ Job categories on a job come from the enabled trades (`jobTypeMap`). The quote w
 
 ## Out of scope
 
-Timesheets stay per person. No stage progress, customer portal, required fields before Done, assignment filtering, mix calculations, Stripe, or Xero. Client companies do not see Heartwood or ServiceM8 in this work.
+Timesheets stay per person. No stage progress, customer portal, required fields before Done, assignment filtering, mix calculations, Stripe, or Xero. Client companies do not see Heartwood wording in this work.

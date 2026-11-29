@@ -81,14 +81,12 @@ These names appear in comments in `app/app.js`. Their source is **GAP**. This pa
 
 | Name in comments | Cited from |
 | --- | --- |
-| `tools/sm8_import.py` | `unscheduledView` comment, line 223 |
 | `tools/xero_queue.py` | `checkXero` comment, lines 238–240; `sendToXero` comment, lines 1555–1558 |
 | `tools/receipts_worker.py` | receipt comment, lines 639–641 |
 | `tools/po_lookup.py` | `wireFindPo` comment, lines 1355–1356 |
 | `tools/sync_inbox.py` | inbox comment, line 1398 |
 | `tools/xero_profit_sync.py` | `profHistLoad` comment, lines 951–952 |
 | `tools/export_completed.py` | invoice number comment, lines 1324–1325 |
-| `sm8_push` | `unscheduleJob` comment, lines 1142–1143; `splitJob` comment, lines 1162–1164 |
 | `data/clients_contacts.json` | clients comment, line 1443 |
 | Live `firestore.rules` on the Firebase project | `cloud/MIGRATION.md` lines 99–100 |
 | A “sync” admin UID | `app/app.js` line 74 comment. The UID value is not in the repo. `cloud/MIGRATION.md` line 101 says it is not guessed. |
@@ -229,7 +227,7 @@ Time zone for “today” is `Australia/Brisbane` (`TZ`, `app/app.js` line 37). 
 | Quote | `quoteStatus === "Draft"`, or else `sm8Status === "Quote"` |
 | Work Order | `quoteStatus === "Accepted"`, or the leftover case |
 
-An explicit CallUp `quoteStatus` wins over a legacy ServiceM8 quote flag (comment, lines 138–140).
+An explicit CallUp `quoteStatus` wins over a legacy quote flag (comment, lines 138–140).
 
 Job number: `sm8JobNo` if set, otherwise `HW-` plus the last 4 characters of the Firestore id, uppercased (`jobNo`, line 144).
 
@@ -256,17 +254,17 @@ Hint on the card (line 1219): “Spoil removal is always its own job — never a
 
 ## Unscheduled (admin)
 
-`unscheduledView` (lines 225–237). Open jobs with an empty date, newest `sm8Created` or `createdAt` first. **Schedule** opens the card and focuses the date (lines 1092–1094). Caption says jobs created in ServiceM8 more than 3 months ago are not shown. The importer that would enforce that is **GAP** (`tools/sm8_import.py`, comment line 223).
+`unscheduledView` (lines 225–237). Open jobs with an empty date, newest first. **Schedule** opens the card and focuses the date (lines 1092–1094).
 
 ## Dispatch board (admin)
 
 `dispatchView` (lines 289–317). Week (7 days from Monday) or day (hours 6am–6pm). Rows are each login plus Unallocated. Chips are jobs that have a date and are not Unsuccessful, sorted by start time.
 
-Drag onto a cell calls `dispatchMove` (lines 1126–1141). It writes `date`, optional `time` (hour from the day view, minutes kept), and staff when the row changes. It sets `editedInApp: true`. Comment (lines 1124–1125): Firestore only; nothing is written to ServiceM8 by the page. Toast: `Rescheduled to {day}`.
+Drag onto a cell calls `dispatchMove` (lines 1126–1141). It writes `date`, optional `time` (hour from the day view, minutes kept), and staff when the row changes. It sets `editedInApp: true`. It writes Firestore only. Toast: `Rescheduled to {day}`.
 
-**Remove from dispatch board** / phone **Off board** calls `unscheduleJob` (lines 1144–1153). Clears `date` and `time`, stores `unscheduledFrom`, toast with Undo. Comment: the next sync removes that visit’s ServiceM8 staff booking, not the job. The sync program is **GAP**.
+**Remove from dispatch board** / phone **Off board** calls `unscheduleJob` (lines 1144–1153). Clears `date` and `time`, stores `unscheduledFrom`, toast with Undo. The job stays.
 
-Phone dispatch (`mobileDispatch`, lines 2173–2210): one day, a 7-day strip, swipe left/right when the horizontal move is more than 70 px. **Move** opens `moveSheet` (lines 2212–2230). No staff ticked means Unallocated. Toast says it is saved in the app, then sent to ServiceM8 by the next sync. That sender is **GAP**.
+Phone dispatch (`mobileDispatch`, lines 2173–2210): one day, a 7-day strip, swipe left/right when the horizontal move is more than 70 px. **Move** opens `moveSheet` (lines 2212–2230). No staff ticked means Unallocated. It saves straight away.
 
 **Optimise order** (`#optorder`, line 1072) opens the route screen for the phone’s selected day, or today.
 
@@ -280,7 +278,7 @@ Tabs: Details, Chat, Photos, Supervisor, Safety, History.
 
 Saved fields: client, address, category, PO (uppercased, spaces removed), description, date, time, hours, assigned uids and names, status, notes, loads, and PO amount when it changed. New jobs get `source: "app"`. Updates set `editedInApp: true`. Moving to Done sets `completedAt` and `completedBy` (line 1275). Empty date after save reloads the page (line 1279) so the undated query picks it up.
 
-Diary is `job.log` plus synthetic lines for ServiceM8 import, `editedInApp`, and completion (lines 1197–1200). Operators add notes with `arrayUnion` (`opAction`, lines 2011–2031).
+Diary is `job.log` plus synthetic lines for linked builder emails and completion (lines 1197–1200). Operators add notes with `arrayUnion` (`opAction`, lines 2011–2031).
 
 **Find PO** (`wireFindPo`, lines 1364–1384) writes `poLookups` (failure ignored) and sets `poLookupStatus: "pending"` on the job. Status labels (`PO_ST`, line 1357): orbit login needed, queued, searching, found, pick one, not found, needs Orbit portal. **Use this** copies `po` and `poAmount` onto the job. The worker is **GAP**.
 
@@ -882,8 +880,6 @@ Emulator: `?emu=1`, or hostname `localhost` / `127.0.0.1`, swaps in project `dem
 | `Backslab work must be a separate job from spoil removal.` | line 1267 |
 | `Tick some (not all) lines to move` | split line 1255 |
 | `Not split: {code}` | line 1258 |
-| `the new job has already synced to ServiceM8 - undo there` | `undoSplit` line 1184 |
-| `the new job is already in ServiceM8 - undo there` | line 1185 |
 | `no undo data` | line 1187 |
 | `Not removed: {code}` | unschedule |
 
@@ -1182,7 +1178,7 @@ Provenance: `gh pr list` and `gh pr view` on 2026-11-08; `git show` of the three
 - Editing an incident after submit, or deleting one, in the UI.
 - The placeholder SWMS PDF as a client document. The PDF says it is not a SWMS.
 - Invoice approval or email from this app. Send to Xero, when the rules allow the queue, is described as a draft. The desktop worker that would create it is not in the repo.
-- ServiceM8 updates from the browser. The page sets `editedInApp` and says a later sync will push. `sm8_push` and `sm8_import.py` are not in the repo.
+- Older jobs may carry fields from a retired job system. The page only reads them. Nothing syncs them any more.
 - Find PO, inbox sync, profit sync, Hubdoc email, and receipt-to-ledger automation. Named in comments only.
 - Deploying `cloud/emulator/firestore.rules`. The header says it would replace live job rules, and its job match denies writes.
 
