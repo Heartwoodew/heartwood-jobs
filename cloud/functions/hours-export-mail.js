@@ -30,7 +30,6 @@ export const HOURS_HEARTWOOD_ACCOUNTS = "accounts@heartwoodew.com";
 export const HOURS_MAX_TRIES = 5;
 export const HOURS_STALE_MS = 30 * 60 * 1000;
 export const HOURS_MAX_BYTES = 5 * 1024 * 1024;
-export const HOURS_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const ID_RE = /^hx[a-z0-9]{16}$/;
 const FILE_RE = /^[A-Za-z0-9_-]{1,80}\.xlsx$/;
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;

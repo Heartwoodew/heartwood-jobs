@@ -184,10 +184,6 @@ export function applyUploadError(row, error) {
   };
 }
 
-export function rowsReady(rows) {
-  return (rows || []).filter(row => row && !row.hold);
-}
-
 // Refused files stay in the store. Retryable files stay too. Nothing is deleted on a network miss.
 export async function flushUploads(rows, { online, upload } = {}) {
   const list = Array.isArray(rows) ? rows : [];

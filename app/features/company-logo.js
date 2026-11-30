@@ -9,7 +9,6 @@ export const LOGO_SOURCE_MAX_BYTES = 20 * 1024 * 1024;
 export const LOGO_MAX_EDGE = 512;
 export const LOGO_JPEG_QUALITY = 0.85;
 export const LOGO_ACCEPT = "image/jpeg,image/png,.jpg,.jpeg,.png";
-export const LOGO_CONTENT_TYPES = Object.freeze(["image/jpeg", "image/png"]);
 
 const COMPANY_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const STORAGE_PATH_RE = /^companies\/([a-z0-9][a-z0-9-]{0,39})\/logo\/logo\.(jpg|png)$/;
