@@ -10,7 +10,7 @@ import {
   HEARTWOOD, LIVE_PROJECT_ID, MAX_JOBS_PER_RUN, checkCleanupRequest, explicitCompanyId, jobLabel, timesheetRemovals,
 } from "../shared/job-cleanup.js";
 
-// The ServiceM8 sync login is an admin in the rules file. It must not delete jobs.
+// The old sync login is an admin in the rules file. It must not delete jobs.
 export const SYNC_UID = "38SU5waAy4f9UI9N6JTqDMaYpQg2";
 
 export function callerScope(uid, profile, heartwoodGrant = false) {
