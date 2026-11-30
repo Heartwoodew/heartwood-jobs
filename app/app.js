@@ -235,7 +235,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v188-cleanup";
+let SHELL_VERSION = "callup-shell-v189-no-po-attention";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -5465,7 +5465,6 @@ function attentionHtml(all) {
   const t0 = todayStr(), seen = new Set(), pool = [...all, ...(ui.done || [])].filter(j => !seen.has(j.id) && seen.add(j.id));
   const live = pool.filter(j => j.status !== "Cancelled" && queueOf(j) !== "Unsuccessful");
   const unal = live.filter(j => j.date && j.date >= t0 && j.status !== "Done" && !namesOf(j).length).sort((a, b) => (a.date + (a.time || "")).localeCompare(b.date + (b.time || "")));
-  const nopo = live.filter(j => !String(j.po || "").trim() && ((j.status === "Done" && !j.invoiceNo && !j.doNotInvoice && j.invoiceExcluded !== true) || (j.date && j.date >= t0 && j.date <= addDays(t0, 7)) || j.status === "In progress"));
   const incs = (ui.incidents || []).filter(r => r.status !== "Closed");
   const owed = isOwner() ? owedList() : [], dk = receiptDupKey;
   const dups = owed.filter(r => owed.filter(x => dk(x) === dk(r)).length > 1);
@@ -5475,7 +5474,6 @@ function attentionHtml(all) {
     : `<button class="at-row at-btn ${cls}" data-go="${go}"><span class="at-n">${n}</span><span class="at-t">${txt}</span><span class="car">›</span></button>`;
   const rows = [
     row(unal.length, `job${unal.length === 1 ? "" : "s"} with no one allocated`, "red", unal.slice(0, 15).map(jl).join("")),
-    row(nopo.length, `job${nopo.length === 1 ? "" : "s"} with no PO number`, "amber", nopo.slice(0, 15).map(jl).join("")),
     row(incs.length, `open safety incident${incs.length === 1 ? "" : "s"}`, "red", incs.map(r => `<div class="at-j" data-incid="${esc(r.id)}"><b>${esc(r.reportNo || "")}</b> ${esc(r.type || "")} · ${esc(r.location || "")}</div>`).join("")),
     row(owed.length, `receipt${owed.length === 1 ? "" : "s"} to check / reimburse${dups.length ? ` · <span class="dupw">${dups.length} possible duplicate${dups.length === 1 ? "" : "s"}</span>` : ""}`, dups.length ? "amber" : "", "", "reimb")].join("");
   return `<div class="hsec attn"><div class="hsec-h">Needs attention</div>${rows || `<p class="muted pad">All clear. Nothing needs you right now.</p>`}</div>`;

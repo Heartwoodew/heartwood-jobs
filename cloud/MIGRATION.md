@@ -1,3 +1,9 @@
+## Jobs without a PO no longer need attention (v189)
+
+Not deployed. No rules change. No functions behaviour change.
+
+Home Needs attention no longer lists or counts jobs that have no PO number. The PO field, PO lookup, and invoicing are unchanged. Service worker for this change is `callup-shell-v189-no-po-attention`.
+
 ## Cleanup: unused code only (v188)
 
 Not deployed. No rules change. No functions behaviour change. No index change. Nothing here writes to production.
