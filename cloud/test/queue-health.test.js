@@ -57,8 +57,9 @@ test("health strip: only stalled items, Heartwood-only items only when allowed",
   const other = healthItems({ exports, jobs, now: NOW });
   assert.deepEqual(other.map(i => i.id), ["hours"]);
   assert.doesNotMatch(JSON.stringify(other), /Xero|PO|Heartwood|ServiceM8|box/i);
-  const hw = healthItems({ exports, jobs, xero: true, po: true, now: NOW });
-  assert.deepEqual(hw.map(i => i.id), ["hours", "xero", "xerocheck", "po"]);
+  const hw = healthItems({ exports, jobs, xero: true, now: NOW });
+  assert.deepEqual(hw.map(i => i.id), ["hours", "xero", "xerocheck"]);
+  assert.doesNotMatch(JSON.stringify(hw), /no automatic answer|Type the PO in by hand|Needs doing by hand/);
   assert.deepEqual(healthItems({ exports: [{ status: "sent" }], now: NOW }), []);
   assert.equal(healthLineHtml([]), "");
   assert.match(healthLineHtml(other, s => String(s).replace(/</g, "&lt;")), /class="healthline"[^>]*>.*Needs doing by hand.*data-health="hours"/);

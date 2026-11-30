@@ -5498,11 +5498,11 @@ function homePlanFor(list) {
   return map;
 }
 // Admin health strip: things that were handed to a background worker and have not come back (hours spreadsheet email,
-// and for Heartwood only Xero and Find PO). Empty when everything is fine. Never shows a queued item that is still fresh.
+// and for Heartwood only Xero). Find PO is not counted here. Empty when everything is fine. Never shows a queued item that is still fresh.
 function healthStripHtml(all) {
   if (!me || me.role !== "admin") return "";
   const seen = new Set(), pool = [...all, ...(ui.done || [])].filter(j => !seen.has(j.id) && seen.add(j.id));
-  return healthLineHtml(healthItems({ exports: ui.hxList || [], jobs: pool, xero: canXero(), po: canFindPo() && !!(me && me.role === "admin") }), esc);
+  return healthLineHtml(healthItems({ exports: ui.hxList || [], jobs: pool, xero: canXero() }), esc);
 }
 function homeBody(all, admin, btns) {
   const { live, today, tomorrow, t0, t1 } = homeLists(all, admin);
