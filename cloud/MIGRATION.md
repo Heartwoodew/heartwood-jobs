@@ -1,3 +1,9 @@
+## Tutorial 12: Make a guided quote (v191)
+
+Not deployed. No rules change.
+
+Tutorial 12, "Make a guided quote" (`https://youtu.be/JxdJoLF8SzY`), is in the Help list for supervisors, managers and admins. Crew never see it. The playlist stays `PLC1dxOmUBvjs`. Links stay plain youtu.be links. Service worker for this change is `callup-shell-v191-guided-quote`. Deploying needs hosting plus a `helperAsk` function redeploy so the function's copy of the list includes video 12. `helperAsk` stays hard-off until it is switched on.
+
 ## Tutorial videos point at the new uploads (v190)
 
 Not deployed. No rules change. No functions behaviour change.
