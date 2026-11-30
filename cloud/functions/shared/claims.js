@@ -151,6 +151,21 @@ export function owedByPerson(claims) {
   return [...by.values()].sort((a, b) => (b.approvedCents + b.submittedCents) - (a.approvedCents + a.submittedCents) || a.name.localeCompare(b.name));
 }
 
+
+/** Add unpaid paid-personally job receipts into the owed-per-person table as Approved (owed now). */
+export function mergeOwedWithJobReceipts(owed, receipts) {
+  const by = new Map((owed || []).map(row => [row.name || "?", { ...row }]));
+  for (const row of receipts || []) {
+    const name = row.workerName || row.name || "Staff";
+    const cur = by.get(name) || { uid: row.uid || "", name, approvedCents: 0, submittedCents: 0, count: 0 };
+    const n = Number(row.amountInc);
+    if (Number.isFinite(n) && n > 0) cur.approvedCents += Math.round(n * 100);
+    cur.count += 1;
+    by.set(name, cur);
+  }
+  return [...by.values()].sort((a, b) => (b.approvedCents + b.submittedCents) - (a.approvedCents + a.submittedCents) || a.name.localeCompare(b.name));
+}
+
 export function receiptDownloadName(row) {
   const name = String(row && row.name || "staff").trim().replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "") || "staff";
   const supplier = String(row && row.supplier || "receipt").trim().replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40) || "receipt";
@@ -163,7 +178,7 @@ function sortClaims(rows) {
   return [...rows].sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(b.id || "").localeCompare(String(a.id || "")));
 }
 
-export function claimsScreenHtml({ claims, uid, isAdmin, jobs, today, error, filter } = {}) {
+export function claimsScreenHtml({ claims, uid, isAdmin, jobs, today, error, filter, owedReceipts, canPayReceipts, jobReceiptsHtml } = {}) {
   const rows = Array.isArray(claims) ? claims : [];
   const cats = CLAIM_CATEGORIES.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join("");
   const paid = PAID_WITH.map(([id, label], i) => `<label class="ck"><input type="radio" name="paidWith" value="${id}" ${i === 0 ? "checked" : ""} required> ${esc(label)}</label>`).join("");
@@ -198,12 +213,17 @@ export function claimsScreenHtml({ claims, uid, isAdmin, jobs, today, error, fil
   const mine = sortClaims(rows.filter(row => row.uid === uid));
   const mineHtml = `<h2>Your claims</h2>${mine.map(row => card(row, false)).join("") || `<p class="sub">You have no claims yet.</p>`}`;
   if (!isAdmin) return `${form}${mineHtml}`;
-  const owed = owedByPerson(rows);
+  const receiptsHtml = canPayReceipts ? (jobReceiptsHtml || "") : "";
+  const jobRows = canPayReceipts ? (owedReceipts || []) : [];
+  const owed = mergeOwedWithJobReceipts(owedByPerson(rows), jobRows);
+  const owedNote = jobRows.length
+    ? "Approved is owed now. Waiting is submitted and not yet approved. Paid and declined claims are not counted. Job receipts marked paid personally are included in Approved."
+    : "Approved is owed now. Waiting is submitted and not yet approved. Paid and declined claims are not counted.";
   const owedHtml = `<h2>Owed per person</h2>${owed.length ? `<table class="rc-owed"><thead><tr><th>Person</th><th>Approved</th><th>Waiting</th></tr></thead><tbody>${owed.map(o =>
-    `<tr><td>${esc(o.name)}</td><td><b>${esc(money(o.approvedCents))}</b></td><td>${esc(money(o.submittedCents))}</td></tr>`).join("")}</tbody></table><p class="sub">Approved is owed now. Waiting is submitted and not yet approved. Paid and declined claims are not counted.</p>` : `<p class="sub">Nothing owed.</p>`}`;
+    `<tr><td>${esc(o.name)}</td><td><b>${esc(money(o.approvedCents))}</b></td><td>${esc(money(o.submittedCents))}</td></tr>`).join("")}</tbody></table><p class="sub">${owedNote}</p>` : `<p class="sub">Nothing owed.</p>`}`;
   const show = ["open", "paid", "declined", "all"].includes(filter) ? filter : "open";
   const pick = row => show === "all" || (show === "open" ? (row.status === "submitted" || row.status === "approved") : row.status === show);
   const tabs = `<div class="rc-filter">${[["open", "Open"], ["paid", "Paid"], ["declined", "Declined"], ["all", "All"]].map(([k, l]) => `<button type="button" class="sm-btn${k === show ? " primary" : ""}" data-rc-filter="${k}">${l}</button>`).join("")}</div>`;
   const all = sortClaims(rows.filter(pick));
-  return `${owedHtml}<h2>All claims</h2>${tabs}${all.map(row => card(row, true)).join("") || `<p class="sub">No claims here.</p>`}${form}${mineHtml}`;
+  return `${receiptsHtml}${owedHtml}<h2>All claims</h2>${tabs}${all.map(row => card(row, true)).join("") || `<p class="sub">No claims here.</p>`}${form}${mineHtml}`;
 }
