@@ -1,3 +1,11 @@
+## Tutorial videos point at the new uploads (v190)
+
+Not deployed. No rules change. No functions behaviour change.
+
+Tutorials 1 to 10 use the re-uploaded YouTube videos. Tutorial 11, "Live crew map", is in the Help list for office viewers. The playlist stays `PLC1dxOmUBvjs`. Links stay plain youtu.be links. `helperAsk` is still hard-off. Service worker for this change is `callup-shell-v190-tutorial-videos`.
+
+Create your CallUp company (`https://youtu.be/DvWc6O-Keq4`, office), Invite your crew (`https://youtu.be/ftywiJMuqlI`, office), Install the app (`https://youtu.be/KEkXIp8eoyM`), Turn on phone alerts (`https://youtu.be/GvZ84q2Qkmg`), Add a client and book a job (`https://youtu.be/aJs2Gsunet0`, office), Today and the planner (`https://youtu.be/jHNTdyxts5U`), Start times and who's free (`https://youtu.be/j7sGIRRXNkA`, office), Job photos and documents (`https://youtu.be/K3C_Mi3q8_8`), Email a job to the client (`https://youtu.be/sQLnh8dBD1s`), Recurring jobs (`https://youtu.be/bgo_WB5diDU`, office), and Live crew map (`https://youtu.be/jJ2RLxS-QrQ`, office).
+
 ## Jobs without a PO no longer need attention (v189)
 
 Not deployed. No rules change. No functions behaviour change.
@@ -841,7 +849,7 @@ This shell is `callup-shell-v149-boot-timeout`, so the Stripe GST work noted abo
 
 Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production. No functions, no rules, no indexes, no Firebase change.
 
-After review, deploy hosting only. Service worker `callup-shell-v150-help-video-5`. Video 5, "Add a client and book a job" (`https://youtu.be/0GWlLkJpRD0`), is in the Help list for office viewers. Questions about adding a client or customer, or booking or creating a job, link to that video. Links stay plain youtu.be links. `helperAsk` is still hard-off.
+After review, deploy hosting only. Service worker `callup-shell-v150-help-video-5`. Video 5, "Add a client and book a job" (`https://youtu.be/aJs2Gsunet0`), is in the Help list for office viewers. Questions about adding a client or customer, or booking or creating a job, link to that video. Links stay plain youtu.be links. `helperAsk` is still hard-off.
 
 No functions deploy, no Storage change, no rules deploy, no index deploy, no Stripe change, no backfill.
 
@@ -902,7 +910,7 @@ After review:
 
 Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production. No functions, no rules, no indexes, no Firebase change.
 
-After review, deploy hosting only. Service worker `callup-shell-v159-help-videos`. Main is `callup-shell-v158-stop-series`. This branch previously claimed `callup-shell-v157-help-video-6`; that name is not reused. Open PR 135 claims `callup-shell-v156-dispatch-drag`. Videos 6 to 10 are plain youtu.be links: Today and the planner (`https://youtu.be/h7CC6hnrohM`), Start times and who's free (`https://youtu.be/7lg0i8D1wdg`, office), Job photos and documents (`https://youtu.be/AecI2Vf_W3w`), Email a job to the client (`https://youtu.be/Mucs-GTqRJc`), and Recurring jobs (`https://youtu.be/wFZgFjWUcuc`, office). Questions about those screens carry the matching video. `helperAsk` is still hard-off.
+After review, deploy hosting only. Service worker `callup-shell-v159-help-videos`. Main is `callup-shell-v158-stop-series`. This branch previously claimed `callup-shell-v157-help-video-6`; that name is not reused. Open PR 135 claims `callup-shell-v156-dispatch-drag`. Videos 6 to 10 are plain youtu.be links: Today and the planner (`https://youtu.be/jHNTdyxts5U`), Start times and who's free (`https://youtu.be/j7sGIRRXNkA`, office), Job photos and documents (`https://youtu.be/K3C_Mi3q8_8`), Email a job to the client (`https://youtu.be/sQLnh8dBD1s`), and Recurring jobs (`https://youtu.be/bgo_WB5diDU`, office). Questions about those screens carry the matching video. `helperAsk` is still hard-off.
 
 No functions deploy, no Storage change, no rules deploy, no index deploy, no Stripe change, no backfill.
 
