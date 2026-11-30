@@ -10,7 +10,6 @@
 - Compliance banner, then the cloud-expiry sentence for admins, then the SWMS reminder when that company has SWMS. SWMS are Heartwood-only for now. Other companies start with none, so they see no reminder.
 - **Needs attention** (`attentionHtml`, lines 1000–1020), admin only:
   - jobs with a date today or later, not done, nobody allocated
-  - jobs with no PO that are done and not invoiced, or dated within 7 days, or in progress
   - unread builder emails (owner, and only after the inbox listener has run)
   - open incidents
   - receipts to reimburse (owner), with a duplicate hint

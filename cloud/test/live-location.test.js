@@ -225,6 +225,11 @@ test("home shows the crew card for managers and admins, and never the profit cha
   assert.equal(home.includes("profitChartHtml"), false);
   assert.doesNotMatch(home, /Profit by month|net profit|\$\$\(/);
   assert.match(home, /homeCrewCard\(\)/);
+  const attn = app.slice(app.indexOf("function attentionHtml"), app.indexOf("function homePlanFor"));
+  assert.match(attn, /Needs attention/);
+  assert.match(attn, /with no one allocated/);
+  assert.match(attn, /open safety incident/);
+  assert.doesNotMatch(attn, /no PO|nopo/);
   assert.equal(homeCrewSlot({ role: "manager" }), "crew");
   assert.equal(homeCrewSlot({ role: "admin" }), "crew");
   assert.equal(homeCrewSlot({ role: "admin", staffRole: "operator" }), "crew");
@@ -315,7 +320,7 @@ test("the map library is not part of the offline shell", () => {
   const app = read("../../app/app.js");
   const css = read("../../app/styles.css");
 
-  assert.match(sw, /callup-shell-v188-cleanup/);  assert.match(app, /releaseLiveDoc/);
+  assert.match(sw, /callup-shell-v189-no-po-attention/);  assert.match(app, /releaseLiveDoc/);
   assert.match(app, /clockOffLocationUpdate/);
   assert.match(app, /SHOW_AFTER_CLOCK_OFF/);
   assert.match(app, /p\.markerLabel/);
