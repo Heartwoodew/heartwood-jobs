@@ -10,7 +10,7 @@ import { orgSettings } from "../org-settings.js";
 import {
   STAFF_THREAD, badgeMarkup, canDeleteMessage, canUseJobChat, canUseTeamChat, chatDeniedHtml, chatPhotoPath,
   chatShellHtml, headPayload, headUnread, jobThreadId, messageMillis, messagePayload, messagesHtml,
-  newChatFileId, orderedMessages, planChatPhoto, readSeenMap, shouldStickToBottom, threadJobId, unreadCount,
+  newChatFileId, orderedMessages, planChatPhoto, readSeenMap, shouldStickToBottom, unreadCount,
   writeSeenMap,
 } from "./chat.js";
 import { teamChatHelpCard } from "./help.js";
@@ -50,11 +50,6 @@ function seenMillis(threadId) {
 
 export function staffUnread() {
   return threadCount(STAFF_THREAD);
-}
-
-export function jobUnread(jobId) {
-  const threadId = jobThreadId(jobId);
-  return threadId ? threadCount(threadId) : 0;
 }
 
 function threadCount(threadId) {
@@ -466,12 +461,4 @@ export function installChatApp({ db, storage, getMe, toast }) {
     },
     refresh,
   };
-}
-
-export function chatThreadForJob(jobId) {
-  return jobThreadId(jobId);
-}
-
-export function jobIdFromThread(threadId) {
-  return threadJobId(threadId);
 }

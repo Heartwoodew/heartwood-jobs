@@ -23,8 +23,6 @@ export const SWMS = [
   ["site-cleaning", "Site cleaning", "Spoil and rubble load-out, site trim", "Site clean"],
 ];
 
-export const SWMS_IDS = SWMS.map(row => row[0]);
-
 export function swmsShort(id) {
   const row = SWMS.find(item => item[0] === id);
   return row ? row[3] : "";

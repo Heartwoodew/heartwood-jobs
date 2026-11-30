@@ -3,8 +3,6 @@
 // desktop worker (tools/xero_queue.py) are unchanged and are not started here.
 // This function never calls a transport.
 
-export const PRODUCT_INCLUDES_XERO = false;
-
 export function handleXeroQueue(items, env = {}, transport = null) {
   void items;
   void env;

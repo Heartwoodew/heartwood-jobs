@@ -61,11 +61,12 @@ test("invite toasts no longer say mail was not sent for CallUp companies", () =>
 });
 
 test("no ServiceM8 wording for anyone, Heartwood included (12 Nov 2026); field names unchanged", () => {
-  assert.match(app, /const usesSm8Sync = \(\) => myCompanyId\(\) === "heartwood";/);
+  // The Heartwood sync switch is gone. Old job numbers still read from sm8JobNo.
   // Full string scan of shipped code: cloud/test/brand-text.test.js. Here: no non-comment line names ServiceM8.
-  const lines = app.split("\n").filter(l => /ServiceM8/.test(l) && !/^\s*\/\//.test(l) && !/\/\/ Firestore only; nothing goes to ServiceM8/.test(l));
+  const lines = app.split("\n").filter(l => /ServiceM8/.test(l) && !/^\s*\/\//.test(l));
   assert.deepEqual(lines.map(l => l.trim().slice(0, 120)), []);
   assert.match(app, /j\.sm8JobNo/);
+  assert.doesNotMatch(app, /usesSm8Sync/);
 });
 
 test("crew job text drops prices; office text is unchanged", () => {

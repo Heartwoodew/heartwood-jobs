@@ -60,8 +60,8 @@ export function packUserPayload(base) {
   return payload;
 }
 
-// 12 Nov 2026 (Alex): no ServiceM8 / SM8 wording for anyone, and no Heartwood wording for CallUp companies.
-// Applied to the knowledge text, the job data and the reply. Internal field names elsewhere are unchanged.
+// 12 Nov 2026 (Alex): strip the old job-system product name for everyone, and Heartwood wording for CallUp companies.
+// Applied to the knowledge text, the job data and the reply. Stored field names elsewhere are unchanged.
 export function neutralText(text, tenantId) {
   let t = String(text ?? "").replace(/servicem8/gi, "the job system").replace(/\bSM8\b/gi, "job");
   if (tenantId && tenantId !== "heartwood") {

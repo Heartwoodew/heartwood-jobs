@@ -6,7 +6,6 @@ import { addDays, portionLabel } from "./leave.js";
 import { entryList, paidShift, shiftHours } from "./timesheet.js";
 
 export const FIELD_ROLES = Object.freeze(["labourer", "operator"]);
-export const LEADER_ROLES = Object.freeze(["supervisor", "manager", "admin"]);
 
 export const DEFAULT_WEIGHTS = Object.freeze({
   hours: 1,
@@ -137,12 +136,6 @@ export function canEditPerformanceSettings(me) {
   if (!canSeeStaffPerformance(me)) return false;
   if ((me.staffRole || "") === "manager" || me.role === "manager") return false;
   return me.role === "admin" || me.staffRole === "admin";
-}
-
-export function isFieldCrew(me) {
-  if (!me) return false;
-  const role = me.staffRole || me.role || "";
-  return role === "labourer" || role === "operator";
 }
 
 function inRange(date, start, end) {

@@ -235,7 +235,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v187-boot-owed-fix";
+let SHELL_VERSION = "callup-shell-v188-cleanup";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -5440,10 +5440,7 @@ function reimbPill() {
 }
 // ---- Home: first screen after login. Today + tomorrow, quick counts, big buttons to the other screens.
 const gmBase = () => { const box = companyMailbox(orgSettings()); return "https://mail.google.com/mail/u/" + (box ? "?authuser=" + encodeURIComponent(box) : ""); };
-const jobPhotosUrl = j => gmBase() + "#search/" + encodeURIComponent(`subject:"[Job Photos]" "${jobNo(j)}"`);
-const hasPhotos = j => !!(j.photosEmailedAt || j.photosEmailedCount);
 const jobPhotosIcon = () => "";
-const jobPhotosLink = () => "";
 const emailedPhotosNote = () => "";
 const greet = () => { const h = +new Intl.DateTimeFormat("en-AU", { hour: "numeric", hourCycle: "h23", timeZone: TZ }).format(new Date()); return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
 function homeRow(j) {
@@ -5462,55 +5459,6 @@ function homeLists(all, admin) {
   const live = all.filter(j => j.status !== "Cancelled" && queueOf(j) !== "Unsuccessful" && (admin || (j.assigned || []).includes(me.uid)));
   const by = d => live.filter(j => j.date === d || (d === t0 && j.date && j.date < t0 && j.status === "In progress")).sort((a, b) => (a.time || "99").localeCompare(b.time || "99"));
   return { live, today: by(t0), tomorrow: by(t1), t0, t1 };
-}
-// ---- Monthly PROFIT chart. Not shown on Home (managers and admins see the live crew card there; supervisors and below see neither).
-// Figures are Xero's Profit and Loss (cash basis, ex GST), copied by a box script
-// (tools/xero_profit_sync.py) into meta/profitHistory, because the app can't call Xero itself. Nothing here is estimated.
-function profHistLoad() { if (ui.profReq || !canXero()) return; ui.profReq = true;
-  getDoc(doc(db, "meta", "profitHistory")).then(s => { ui.profHist = s && s.exists() ? s.data() : null; if (ui.view === "home") renderAdmin(); }).catch(() => { ui.profHist = null; }); }
-function profitChartHtml() {
-  if (!canXero()) return "";
-  profHistLoad(); const sm = v => (v < 0 ? "−" : "") + $$(Math.abs(v));
-  const t0 = todayStr().slice(0, 7), N = ui.revN || 12, mode = ui.profMode || "net", months = [];
-  for (let i = N - 1; i >= 0; i--) { const d = new Date(t0 + "-01T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() - i); months.push(d.toISOString().slice(0, 7)); }
-  const H = (ui.profHist && ui.profHist.months) || {}, rows = months.map(m => ({ m, d: H[m] || null }));
-  setTimeout(() => { document.querySelectorAll("[data-revn]").forEach(b => b.onclick = () => { ui.revN = +b.dataset.revn; renderAdmin(); });
-    document.querySelectorAll("[data-pmode]").forEach(b => b.onclick = () => { ui.profMode = b.dataset.pmode; renderAdmin(); }); });
-  const seg = `<span class="seg rv-seg">${[["net", "Profit"], ["ie", "Income vs costs"]].map(([k, l]) => `<button type="button" data-pmode="${k}" class="${mode === k ? "on" : ""}">${l}</button>`).join("")}</span>
-    <span class="seg rv-seg">${[6, 12].map(n => `<button type="button" data-revn="${n}" class="${N === n ? "on" : ""}">${n} mo</button>`).join("")}</span>`;
-  const head = `<div class="hsec-h rv-h">Profit by month <small>net profit from Xero, ex GST</small><span class="rv-ctl">${seg}</span></div>`;
-  if (!ui.profHist) return `<div class="hsec revsec">${head}<p class="sub rv-note">${ui.profReq && ui.profHist === undefined ? "Loading…" : "No Xero figures saved yet."}</p></div>`;
-  const nice = v => (v < 0 ? "−" : "") + (Math.abs(v) >= 1000 ? "$" + (Math.abs(v) / 1000).toFixed(Math.abs(v) >= 100000 ? 0 : 1) + "k" : "$" + Math.round(Math.abs(v)));
-  const ml = m => new Date(m + "-01T00:00:00Z").toLocaleDateString("en-AU", { month: "short", timeZone: "UTC" }) + (m.endsWith("-01") ? " " + m.slice(2, 4) : "");
-  const W = 640, T = 22, B = 200, pad = 40, bw = (W - pad) / rows.length;
-  const PY = m => { const d = new Date(m + "-01T00:00:00Z"); d.setUTCFullYear(d.getUTCFullYear() - 1); return H[d.toISOString().slice(0, 7)] || null; };
-  const vals = rows.flatMap(r => [r.d, PY(r.m)].filter(Boolean).flatMap(d => mode === "net" ? [d.netProfit] : [d.income, d.expenses]));
-  const hi = Math.max(1, ...vals), lo = Math.min(0, ...vals), y = v => T + (hi - v) / (hi - lo) * (B - 16 - T), y0 = y(0);
-  const ticks = [hi, 0, ...(lo < 0 ? [lo] : [])];
-  const grid = ticks.map(v => `<line x1="${pad}" x2="${W}" y1="${y(v)}" y2="${y(v)}" class="rv-g${v === 0 ? " zero" : ""}"/><text x="${pad - 4}" y="${y(v) + 4}" class="rv-y">${nice(v)}</text>`).join("");
-  const py = m => { const d = new Date(m + "-01T00:00:00Z"); d.setUTCFullYear(d.getUTCFullYear() - 1); return H[d.toISOString().slice(0, 7)] || null; };
-  const ghost = k => { let d = "", on = false; rows.forEach((r, i) => { const g = py(r.m); if (!g) { on = false; return; } d += `${on ? "L" : "M"}${X(i).toFixed(1)},${y(g[k]).toFixed(1)} `; on = true; }); return d; };
-  const gdots = k => rows.map((r, i) => { const g = py(r.m); return g ? `<circle cx="${X(i)}" cy="${y(g[k])}" r="3" class="rv-gdot ${k}"><title>${esc(ml(r.m) + " last year: " + sm(g[k]))}</title></circle>` : ""; }).join("");
-  const X = i => pad + i * bw + bw / 2, pts = rows.map((r, i) => ({ r, i, cx: X(i), cur: r.m === t0 }));
-  const labs = pts.map(p => `<text x="${p.cx}" y="${B + 16}" class="rv-x">${ml(p.r.m)}${p.cur ? "*" : ""}</text>`).join("");
-  const path = k => { let d = "", on = false; pts.forEach(p => { if (!p.r.d) { on = false; return; } d += `${on ? "L" : "M"}${p.cx.toFixed(1)},${y(p.r.d[k]).toFixed(1)} `; on = true; }); return d; };
-  const tipOf = p => `${ml(p.r.m)}${p.cur ? " (part month)" : ""}: income ${sm(p.r.d.income)} · costs ${sm(p.r.d.expenses)} (cost of sales ${sm(p.r.d.costOfSales)}, operating ${sm(p.r.d.operatingExpenses)}) · net profit ${sm(p.r.d.netProfit)}`;
-  const none = pts.filter(p => !p.r.d).map(p => `<g class="rv-b none"><title>${ml(p.r.m)}: no Xero figures</title><text x="${p.cx}" y="${y0 - 4}" class="rv-v muted">–</text></g>`).join("");
-  let bars;
-  const anyPy = rows.some(r => py(r.m));
-  if (mode === "net") bars = `<path d="${ghost("netProfit")}" class="rv-ghost net"/>${gdots("netProfit")}<path d="${path("netProfit")}" class="rv-line net"/>` + pts.filter(p => p.r.d).map(p => { const v = p.r.d.netProfit, yy = y(v);
-      return `<g class="rv-b ${v < 0 ? "neg" : "pos"} ${p.cur ? "cur" : ""}"><title>${esc(tipOf(p))}</title><circle cx="${p.cx}" cy="${yy}" r="${p.cur ? 4 : 5}" class="rv-dot"/>
-        <text x="${p.cx}" y="${v < 0 ? yy + 16 : yy - 9}" class="rv-v${v < 0 ? " negt" : ""}">${nice(v)}</text></g>`; }).join("");
-  else bars = `<path d="${ghost("income")}" class="rv-ghost inc"/><path d="${ghost("expenses")}" class="rv-ghost exp"/>${gdots("income")}${gdots("expenses")}<path d="${path("income")}" class="rv-line inc"/><path d="${path("expenses")}" class="rv-line exp"/>` + pts.filter(p => p.r.d).map(p =>
-      `<g class="rv-b ${p.cur ? "cur" : ""}"><title>${esc(tipOf(p))}</title><circle cx="${p.cx}" cy="${y(p.r.d.income)}" r="4" class="rv-dot inc"/><circle cx="${p.cx}" cy="${y(p.r.d.expenses)}" r="4" class="rv-dot exp"/></g>`).join("");
-  bars = labs + none + bars;
-  const full = rows.filter(r => r.d && r.m !== t0), tot = full.reduce((a, r) => a + r.d.netProfit, 0), loss = full.filter(r => r.d.netProfit < 0).length;
-  const upd = ui.profHist.updatedAt ? new Date(ui.profHist.updatedAt).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
-  return `<div class="hsec revsec">${head}
-    <div class="rv-wrap"><svg viewBox="0 0 ${W} ${B + 22}" class="rv-svg" role="img" aria-label="Profit by month">${grid}${bars}</svg></div>
-    <p class="sub rv-key">${mode === "ie" ? `<i class="k inc"></i>Income <i class="k exp"></i>Costs (cost of sales + operating expenses) ` : ""}<i class="ln"></i>This year <i class="ln gh"></i>Last year${anyPy ? "" : " (no Xero figures for those months yet)"}${anyPy && rows.some(r => !py(r.m)) ? " · gaps = no Xero figures" : ""}</p>
-    <p class="sub rv-note">From Xero Profit and Loss (cash basis, ex GST). Net profit over the ${full.length} full months shown: <b class="${tot < 0 ? "negt" : ""}">${sm(tot)}</b>${loss ? `, ${loss} month${loss === 1 ? "" : "s"} at a loss` : ""}.
-      * ${ml(t0)} is part month so far.${upd ? ` Updated from Xero ${esc(upd)}.` : ""}</p></div>`;
 }
 // "Needs attention": each line is a count you can open to see (and tap) the jobs behind it. Admin only.
 function attentionHtml(all) {
@@ -5550,11 +5498,11 @@ function homePlanFor(list) {
   return map;
 }
 // Admin health strip: things that were handed to a background worker and have not come back (hours spreadsheet email,
-// and for Heartwood only Xero and Find PO). Empty when everything is fine. Never shows a queued item that is still fresh.
+// and for Heartwood only Xero). Find PO is not counted here. Empty when everything is fine. Never shows a queued item that is still fresh.
 function healthStripHtml(all) {
   if (!me || me.role !== "admin") return "";
   const seen = new Set(), pool = [...all, ...(ui.done || [])].filter(j => !seen.has(j.id) && seen.add(j.id));
-  return healthLineHtml(healthItems({ exports: ui.hxList || [], jobs: pool, xero: canXero(), po: canFindPo() && !!(me && me.role === "admin") }), esc);
+  return healthLineHtml(healthItems({ exports: ui.hxList || [], jobs: pool, xero: canXero() }), esc);
 }
 function homeBody(all, admin, btns) {
   const { live, today, tomorrow, t0, t1 } = homeLists(all, admin);
@@ -6544,12 +6492,6 @@ async function unscheduleJob(j) {
 const armBtn = (b, label, armed, ms = 4000) => { if (b.classList.contains("arm")) return true;
   b.classList.add("arm"); const o = b.textContent; b.textContent = armed; clearTimeout(b._t);
   b._t = setTimeout(() => { b.classList.remove("arm"); b.textContent = label || o; }, ms); return false; };
-async function moveJob(j, date) {
-  if (!confirmIfOnLeave(date, namesOf(j))) return;
-  await updateDoc(doc(db, "jobs", j.id), { date, editedInApp: true, updatedAt: serverTimestamp(), updatedBy: me.uid });
-  if (ui.undated) ui.undated = ui.undated.filter(x => x.id !== j.id);
-  toast(`Moved to ${dayLabel(date)}`);
-}
 // Split: new app job (same client/site/booking) gets the ticked lines; the original keeps the rest. The existing PO stays on
 // the job whose type matches the original type. Both get a Find PO request. splitHoldUntil keeps a hold on both for 10 min
 // so the split can be undone.
@@ -6772,39 +6714,6 @@ function wireClientPrefill(root) {
   };
   clientEl.addEventListener("change", apply);
   clientEl.addEventListener("blur", apply);
-}
-function wireReviewPrefill(root) {
-  if (!root || !root.querySelectorAll) return;
-  root.querySelectorAll('[data-field="client"]').forEach(clientEl => {
-    if (clientEl.dataset.afPrefill) return;
-    clientEl.dataset.afPrefill = "1";
-    const id = clientEl.dataset.iid || "";
-    const apply = () => {
-      const client = matchClient(clientEl.value, (CLI || []).filter(row => docCompanyId(row) === myCompanyId()));
-      if (!client) return;
-      const field = name => root.querySelector(`[data-iid="${CSS.escape(id)}"][data-field="${name}"]`);
-      const valueOf = name => { const el = field(name); return el ? el.value : ""; };
-      const patch = prefillPatch({
-        address: valueOf("address"),
-        suburb: valueOf("suburb"),
-        contactName: valueOf("supervisorName"),
-        phone: valueOf("supervisorPhone"),
-        email: valueOf("supervisorEmail"),
-      }, detailsFromClient(client));
-      const set = (name, key) => {
-        if (!patch[key]) return;
-        const el = field(name);
-        if (el && !String(el.value || "").trim()) el.value = patch[key];
-      };
-      set("address", "address");
-      set("suburb", "suburb");
-      set("supervisorName", "contactName");
-      set("supervisorPhone", "phone");
-      set("supervisorEmail", "email");
-    };
-    clientEl.addEventListener("change", apply);
-    clientEl.addEventListener("blur", apply);
-  });
 }
 function staffSkills(job) {
   const names = new Set((job && job.assignedNames || []).map(name => String(name).toLowerCase()));
@@ -8270,7 +8179,7 @@ function invoicesView() {
   const allInv = done.filter(j => j.invoiceNo && !excl(j) && !j.doNotInvoice);
   const months = {}, seenNo = {};
   for (const j of allInv) { const m = monthOf(j) || "?"; (months[m] ||= { n: 0, ex: 0 }); (seenNo[m] ||= new Set()).add(String(j.invoiceNo)); months[m].ex += +j.invoiceAmount || 0; }
-  // read-only box history (meta/invHist_*), already deduped against app invoice numbers when loaded
+  // read-only older invoice history (meta/invHist_*), already deduped against app invoice numbers when loaded
   if (!ui.invHist) loadInvHist();
   const qw = qWords();
   for (const r of ui.invHist || []) { const [no, d, addr, cl, amt, po, task] = r;
@@ -8283,7 +8192,7 @@ function invoicesView() {
   const curM = todayStr().slice(0, 7);
   const stripMs = [...new Set([curM, ...Object.keys(months)])].filter(m => /^\d{4}-\d{2}$/.test(m) && m <= curM).sort().reverse().slice(0, 4);
   const strip = ui.inv === "numbered" || ui.inv === "recent" ? `<div class="minvstrip">${stripMs.map(m => `<div class="mcard${m === curM ? " cur" : ""}"><div class="mn">${esc(mName(m))}${m === curM ? " (this month)" : ""}</div><div>${mStr(m)}</div></div>`).join("")}${ui.q ? `<span class="sub">Totals for jobs matching the search</span>` : ""}
-    <details class="mall"><summary>All months${ui.invHist ? "" : " (loading history…)"}</summary>${Object.keys(months).sort().reverse().map(m => `<div class="mrow"><b>${esc(mName(m))}</b> · ${mStr(m)}</div>`).join("")}<div class="sub">Includes read-only invoice history from the box records.</div></details></div>` : "";
+    <details class="mall"><summary>All months${ui.invHist ? "" : " (loading history…)"}</summary>${Object.keys(months).sort().reverse().map(m => `<div class="mrow"><b>${esc(mName(m))}</b> · ${mStr(m)}</div>`).join("")}<div class="sub">Includes read-only invoice history from older records.</div></details></div>` : "";
   if (ui.inv === "numbered" || ui.inv === "recent") list.sort((a, b) => monthOf(b).localeCompare(monthOf(a)) || +b.invoiceNo - +a.invoiceNo);
   const tab = (k, n, a) => `<button data-inv="${k}" class="${ui.inv === k ? "on" : ""}">${n} <span>${a.length}</span></button>`;
   const head = ui.inv === "removed" ? `<th></th><th>Date</th><th>Client / Site</th><th>PO</th><th>Removed</th><th></th>` : ui.inv === "ready" ? `<th></th><th>Date</th><th>Client / Site</th><th>PO</th><th>Invoice description</th><th>Amount (ex GST)</th><th></th>`

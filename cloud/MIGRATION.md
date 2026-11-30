@@ -1,3 +1,9 @@
+## Cleanup: unused code only (v188)
+
+Not deployed. No rules change. No functions behaviour change. No index change. Nothing here writes to production.
+
+Unused helpers are removed. Stored job fields from the old job system (`sm8JobNo`, `sm8Status`, and the rest) are still read. Service worker for this change is `callup-shell-v188-cleanup`.
+
 ## Boot fix: declare owed receipt helpers (v187)
 
 Hosting only. No rules change. No functions change. No index change.

@@ -453,8 +453,8 @@ if (q.get("run") === "1") {
 }
 if (q.get("open") === "myjobs") document.querySelector('[data-view="myjobs"]')?.click();
 if (q.get("open") === "inbox") {
-  // Inbox was removed. Stay on Home so deep links and old preview URLs do not hang.
-  await waitFor(".home, .mob, .sm-layout", 6000);
+  // Heartwood office still has Inbox. HW_PREVIEW_VIEW opens it; wait until that screen is up.
+  await waitFor(".sm-head, .mob-title", 6000);
 }
 if (q.get("open") === "quotes") {
   document.querySelector('[data-tab="more"]')?.click();
@@ -585,7 +585,7 @@ if (q.get("check") === "1") {
   if (role === "admin") {
     ok(!!document.querySelector('[data-view="quotes"]'), "admin quotes nav");
     ok(!!document.querySelector('[data-view="staff"]'), "admin staff nav");
-    ok(!document.querySelector('[data-view="inbox"]') && !document.querySelector('[data-go="inbox"]'), "admin has no Inbox");
+    ok(!!document.querySelector('[data-view="inbox"]'), "Heartwood admin has Inbox");
     ok(!!document.querySelector('[data-view="forward"]'), "admin still has Job email");
     ok(!document.querySelector(".mob-tabs"), "admin home is not the phone shell");
     document.querySelector('[data-view="quotes"]')?.click();

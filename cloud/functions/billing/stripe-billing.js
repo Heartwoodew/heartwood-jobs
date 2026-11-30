@@ -12,7 +12,6 @@ import { CALLUP_ORIGINS, HEARTWOOD_APP_ORIGIN, appOriginFor } from "../shared/st
 
 export const BASE_PRICE_ID = "price_1UcGvhHEbjZCMeDTkneG3K90";
 export const EXTRA_PRICE_ID = "price_1UZRdDHEbjZCMeDTrPHYbfnK";
-export const BASE_LOOKUP = "callup_base_monthly";
 export const EXTRA_LOOKUP = "callup_extra_staff_monthly";
 // Pinned Stripe API version. Managed Payments (live account) needs 2025-03-31.basil or newer.
 export const STRIPE_API_VERSION = "2025-03-31.basil";

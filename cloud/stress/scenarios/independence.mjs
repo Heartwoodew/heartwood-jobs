@@ -113,9 +113,9 @@ export async function independence(S, t, m, fns, coverage = []) {
     const job = await db().doc(`jobs/${jobIdOf(co.id, 1)}`).get();
     const j = { id: job.id, ...(job.data() || {}), xeroStatus: "queued", xeroQueuedAt: new Date(now - 45 * MIN).toISOString(), xeroCheckPending: true, xeroCheckQueuedAt: new Date(now - 45 * MIN).toISOString(),
       poLookupStatus: "pending", poLookupAt: new Date(now - 20 * MIN).toISOString() };
-    const items = healthItems({ exports: [{ status: "failed", attempts: 5, createdAt: new Date(now - 60 * MIN).toISOString() }], jobs: [j], xero: true, po: true, now });
+    const items = healthItems({ exports: [{ status: "failed", attempts: 5, createdAt: new Date(now - 60 * MIN).toISOString() }], jobs: [j], xero: true, now });
     const ids = items.map(i => i.id);
-    const want = ["hours", "xero", "xerocheck", "po"];
+    const want = ["hours", "xero", "xerocheck"];
     const ok = want.every(w => ids.includes(w));
     const claimRow = { status: "paid", hubdocStatus: "queued", receiptPath: "x", paidAt: new Date(now - 25 * 3600000).toISOString() };
     const hubdocInStrip = items.some(i => /hubdoc/i.test(i.text));

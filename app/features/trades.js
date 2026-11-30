@@ -468,16 +468,6 @@ export function readyJobTypeMap(setup) {
   return out;
 }
 
-export function packForType(typeId, setup) {
-  const key = String(typeId || "");
-  const ids = setup && setup.enabled ? setup.enabled : [DEFAULT_TRADE];
-  for (const id of ids) {
-    const row = quotePack(id);
-    if (row && row.jobTypes.some(([k]) => k === key)) return row;
-  }
-  return null;
-}
-
 /** Category id → its trade pack, searching every trade. Null when the id is unknown. */
 export function typeInfo(typeId) {
   const key = String(typeId || "");
@@ -563,11 +553,6 @@ export function bindTradeSearch(root) {
   };
   input.addEventListener("input", apply);
   input.addEventListener("keydown", ev => { if (ev.key === "Enter") ev.preventDefault(); });
-}
-
-export function tradeSelectHtml(selected = DEFAULT_TRADE) {
-  const cur = normalizeTrade(selected) || DEFAULT_TRADE;
-  return TRADES.map(t => `<option value="${esc(t.id)}"${t.id === cur ? " selected" : ""}>${esc(t.label)}</option>`).join("");
 }
 
 export function titlesEditorHtml(titles, { canEdit = false } = {}) {

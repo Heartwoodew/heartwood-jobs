@@ -174,7 +174,3 @@ export function lightboxHtml({ src, caption, closeHtml, index, count } = {}) {
   const place = n > 1 ? ` · ${i + 1} of ${n}` : "";
   return `<div class="pview" role="dialog" aria-modal="true" aria-label="Photo" data-lightbox="1" tabindex="-1"><button type="button" class="px" aria-label="Close photo">${closeHtml || "×"}</button>${nav}${img}<div class="pcap">${esc(caption || "Job photo")}${esc(place)}</div></div>`;
 }
-
-export function largePhotoHtml(opts = {}) {
-  return lightboxHtml(opts);
-}

@@ -12,10 +12,6 @@ let failed = "";
 export function placesEnabled(cfg = mapsConfig) {
   return !failed && !!(cfg && typeof cfg.placesApiKey === "string" && /^[A-Za-z0-9_-]{20,}$/.test(cfg.placesApiKey.trim()));
 }
-export function placesStatus(cfg = mapsConfig) {
-  if (failed) return failed;
-  return placesEnabled(cfg) ? "on" : "no-key";
-}
 
 /** Clean a picked place for storage: { formattedAddress, lat, lng, placeId, source }. Null if unusable. */
 export function sanitizePlace(p) {
@@ -137,6 +133,3 @@ export function attachAddressSearch(input, { onPick, cfg = mapsConfig, lib: inje
   input.addEventListener("blur", onBlur);
   return () => { clearTimeout(timer); input.removeEventListener("input", onInput); input.removeEventListener("keydown", onKey); input.removeEventListener("blur", onBlur); list.remove(); };
 }
-
-// Test hook only.
-export function _resetPlacesForTests() { loadP = null; failed = ""; }

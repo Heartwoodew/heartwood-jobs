@@ -35,10 +35,6 @@ export function linkedCompanies(rows = []) {
     .map(row => ({ id: row.otherCompanyId, name: row.otherCompanyName || row.otherCompanyId, linkId: row.linkId }));
 }
 
-export function pendingLinks(rows = []) {
-  return rows.filter(row => row && row.kind === "link" && row.status === "pending");
-}
-
 // What an admin is allowed to see on an offer. Crew names and money fields are dropped
 // even if a bad write put them on the document.
 export function displayOffer(row = {}, price = null) {
@@ -224,12 +220,4 @@ export function linkScreenHtml({ links = [], code = "", invite = null, error = "
     ${inviteCardHtml(invite)}
     ${rows || `<p class="sub">No companies linked yet.</p>`}
   </div>`;
-}
-
-export function subcontractHubHtml(parts) {
-  return `${incomingScreenHtml(parts)}${linkScreenHtml(parts)}`;
-}
-
-export function offerShowsCrew(html) {
-  return /assignedNames|completedByName/.test(String(html || ""));
 }

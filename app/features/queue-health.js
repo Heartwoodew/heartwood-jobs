@@ -87,10 +87,10 @@ export function hubdocStale(row, now = Date.now()) {
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * Lines for the admin "Needs attention" health strip. Heartwood-only items are included only when the caller
- * says that office may see them (xero / po), so another company never sees them.
+ * Lines for the admin health strip. Heartwood-only Xero lines are included only when the caller
+ * says that office may see them, so another company never sees them. PO lookups are not counted here.
  */
-export function healthItems({ exports = [], jobs = [], xero = false, po = false, now = Date.now() } = {}) {
+export function healthItems({ exports = [], jobs = [], xero = false, now = Date.now() } = {}) {
   const out = [];
   const hx = exports.filter(x => hoursExportState(x, now).stalled);
   if (hx.length) out.push({ id: "hours", text: `${plural(hx.length, "hours spreadsheet hasn't", "hours spreadsheets haven't")} been emailed to accounts. Open Timesheets, download ${hx.length === 1 ? "it" : "them"} and email ${hx.length === 1 ? "it" : "them"} yourself.` });
@@ -99,10 +99,6 @@ export function healthItems({ exports = [], jobs = [], xero = false, po = false,
     if (send.length) out.push({ id: "xero", text: `${plural(send.length, "job is", "jobs are")} still waiting to go to Xero. Use Download Xero CSV on Invoices instead.` });
     const chk = jobs.filter(j => (xeroCheckState(j, now) || {}).stalled);
     if (chk.length) out.push({ id: "xerocheck", text: `${plural(chk.length, "Xero check hasn't", "Xero checks haven't")} finished. Check ${chk.length === 1 ? "it" : "them"} in Xero yourself.` });
-  }
-  if (po) {
-    const lk = jobs.filter(j => (poLookupState(j, now) || {}).stalled);
-    if (lk.length) out.push({ id: "po", text: `${plural(lk.length, "PO search has", "PO searches have")} no automatic answer. Type the PO in by hand.` });
   }
   return out;
 }
