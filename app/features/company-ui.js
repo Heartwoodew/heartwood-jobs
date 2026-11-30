@@ -7,6 +7,7 @@ import { inputAttrs } from "./autofill.js";
 import { LOGO_ACCEPT, acceptLogoValue, isLogoStoragePath } from "./company-logo.js";
 import { signupTradesHtml, tradeSettingsHtml } from "./trades.js";
 import { referralLink } from "./referral.js";
+import { friendInviteExpiresAt, friendInviteState, friendMailLabel } from "./friend-invites.js";
 
 const jobPrefixHint = org => derivedJobPrefix(org && org.name);
 
@@ -405,7 +406,7 @@ function badge(row) {
   return "";
 }
 
-export function masterPageHtml(companies, filters = {}, invites = [], currentOrigin = "", justCreated = "") {
+export function masterPageHtml(companies, filters = {}, invites = [], currentOrigin = "", justCreated = "", now = Date.now()) {
   const rows = filterMaster(companies, filters);
   const totals = masterTotals(companies);
   const q = filters.q || "";
@@ -422,16 +423,20 @@ export function masterPageHtml(companies, filters = {}, invites = [], currentOri
       <td>${esc(when(row.lastActivityAt))}</td>
       <td>${accountBadgeHtml(row)}${row.status !== "active" ? `<div class="sub">${esc(row.status)}</div>` : ""}</td>
     </tr>`).join("");
-  const rank = status => status === "pending" ? 0 : status === "used" ? 1 : 2;
-  const inviteRows = (invites || []).slice().sort((a, b) => rank(a.status) - rank(b.status) || String(a.id).localeCompare(String(b.id))).map(inv => {
-    const pending = inv.status === "pending";
-    const link = pending ? friendInviteLink(inv.id, currentOrigin) : "";
-    return `<li class="friend-invite" data-friend-status="${esc(inv.status || "")}">
+  const rank = state => state === "pending" ? 0 : state === "used" ? 1 : state === "expired" ? 2 : 3;
+  const inviteRows = (invites || []).map(inv => ({ inv, state: friendInviteState(inv, now) }))
+    .sort((a, b) => rank(a.state) - rank(b.state) || String(a.inv.id).localeCompare(String(b.inv.id))).map(({ inv, state }) => {
+    const pending = state === "pending";
+    const link = pending ? friendInviteLink(inv.id, currentOrigin, inv.email || "") : "";
+    const ends = friendInviteExpiresAt(inv);
+    const mail = pending ? friendMailLabel(inv) : (inv.email ? esc(inv.email) : "");
+    return `<li class="friend-invite" data-friend-status="${esc(state)}">
       <div>
-        <code>${esc(inv.id)}</code> · ${esc(inv.status || "")}${inv.companyId ? " · " + esc(inv.companyId) : ""}
+        <code>${esc(inv.id)}</code> · ${esc(state)}${inv.companyId ? " · " + esc(inv.companyId) : ""}${pending && ends ? ` <span class="sub">until ${esc(when(ends))}</span>` : ""}
+        ${mail ? `<p class="sub friend-mail" data-friend-mail="${esc(inv.id)}">${esc(mail)}</p>` : ""}
         ${link ? `<p class="invite-link">${esc(link)}</p>` : ""}
       </div>
-      ${pending ? `<div class="inviteacts"><button type="button" data-friend-copy="${esc(link)}">Copy link</button></div>` : ""}
+      ${pending ? `<div class="inviteacts"><button type="button" data-friend-copy="${esc(link)}">Copy link</button>${inv.email ? `<button type="button" data-friend-resend="${esc(inv.id)}">Resend email</button>` : ""}<button type="button" class="ghost" data-friend-revoke="${esc(inv.id)}">Revoke</button></div>` : ""}
     </li>`;
   }).join("");
   return `<div class="sm-head"><h1>Master</h1><span class="sub">Platform owner · account details only</span></div>
@@ -453,7 +458,8 @@ export function masterPageHtml(companies, filters = {}, invites = [], currentOri
       </form>
       <form id="friendinv" class="jf">
         <h2>Friend trial invite</h2>
-        <p class="sub">A real company. Their email works. One use, and you can revoke it before it is used. Copy the link below and send it yourself. No email is sent.</p>
+        <p class="sub">A real company that is never billed. One use, works for 14 days, and you can revoke it before it is used. Enter their email and CallUp emails them the link, or leave it blank and copy the link to send yourself.</p>
+        <label>Friend's email<span class="sub">Optional.</span><input name="friendEmail" type="email" maxlength="120" autocomplete="off" placeholder="name@example.com"></label>
         <button class="primary" type="submit">Create friend invite</button>
         <p id="friendout" class="sub">${esc(justCreated || "")}</p>
         <ul class="friend-codes">${inviteRows || `<li class="muted">No invites yet.</li>`}</ul>
@@ -523,6 +529,9 @@ export function failureText(code) {
     "email-in-use": "That login email is already in use.",
     "weak-password": "Use a password of at least 8 characters.",
     "permission-denied": "That company could not be saved.",
+    "name-taken": "That company name is already taken. Add something to make it different, such as your suburb or trade.",
+    invite: "This friend invite has already been used or was revoked. Ask for a new link.",
+    "invite-expired": "This friend invite has expired. Ask for a new link.",
   };
   return map[code] || "That didn't work. Try again.";
 }

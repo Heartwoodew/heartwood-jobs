@@ -345,8 +345,11 @@ export function newFriendCode(fill) {
 }
 
 // Friend trials are new CallUp companies, so the link uses the CallUp address, not jobs.heartwoodew.com.
-export function friendInviteLink(code, currentOrigin = "") {
-  return appOriginFor("callup", currentOrigin) + "/app?friend=" + encodeURIComponent(String(code || ""));
+// With the invited email the link carries it so the signup form can prefill it (the friend can still change it).
+export function friendInviteLink(code, currentOrigin = "", email = "") {
+  const base = appOriginFor("callup", currentOrigin) + "/app?friend=" + encodeURIComponent(String(code || ""));
+  const to = String(email || "").trim().toLowerCase();
+  return to && to.length <= 120 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to) ? base + "&email=" + encodeURIComponent(to) : base;
 }
 
 export function friendCodeOk(code) {

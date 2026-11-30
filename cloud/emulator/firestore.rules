@@ -266,6 +266,7 @@ service cloud.firestore {
         && d.friendInvite == d.friendInvite
         && exists(friendInvitePath(d.friendInvite))
         && get(friendInvitePath(d.friendInvite)).data.status == "pending"
+        && get(friendInvitePath(d.friendInvite)).data.get("expiresAt", get(friendInvitePath(d.friendInvite)).data.createdAt + duration.value(14, 'd')) > request.time
         && existsAfter(friendInvitePath(d.friendInvite))
         && getAfter(friendInvitePath(d.friendInvite)).data.status == "used"
         && getAfter(friendInvitePath(d.friendInvite)).data.usedBy == request.auth.uid
@@ -511,6 +512,9 @@ service cloud.firestore {
       // Only that owner can read it, and only to finish the link. A profile blocks this path.
       allow get: if signedIn() && !hasProfile() && prevData().ownerUid == request.auth.uid;
       allow list: if signedIn() && !hasProfile() && prevData().ownerUid == request.auth.uid;
+      // Signup asks whether the company id is free first, so a name clash says "name taken" instead of a vague failure.
+      // Only a missing document can be read this way; an existing company still denies.
+      allow get: if signedIn() && !hasProfile() && resource == null;
       allow create: if companyOwnerCreate(companyId) || testCompanyCreate(companyId) || friendCompanyCreate(companyId);
       // Separate allows, and each one checks the changed keys before any profile read.
       // One combined condition crosses the 1000-expression cap.
@@ -596,13 +600,21 @@ service cloud.firestore {
         || (signedIn() && prevData().status == "pending")
         || (signedIn() && prevData().usedBy == request.auth.uid);
       allow list: if platformOwner();
+      // expiresAt is 14 days out (a day either way for the phone clock). email is optional; with one,
+      // mailRequestedAt asks friendInviteEmailWorker to send it. Only Alex (platform owner) can create.
       allow create: if platformOwner()
         && friendCodeOk(code)
-        && docData().keys().hasOnly(["status", "createdBy", "createdAt", "note"])
+        && docData().keys().hasOnly(["status", "createdBy", "createdAt", "note", "expiresAt", "email", "mailRequestedAt"])
         && docData().status == "pending"
         && docData().createdBy == request.auth.uid
         && docData().createdAt == request.time
-        && textMax(docData().note, 80);
+        && textMax(docData().note, 80)
+        && docData().expiresAt is timestamp
+        && docData().expiresAt > request.time + duration.value(13, 'd')
+        && docData().expiresAt < request.time + duration.value(15, 'd')
+        && (!("email" in docData()) || (docData().email is string && docData().email.size() <= 120
+          && docData().email.matches('^[^@\\s]+@[^@\\s]+[.][^@\\s]+$') && docData().mailRequestedAt == request.time))
+        && (("email" in docData()) || !("mailRequestedAt" in docData()));
       allow update: if (
           platformOwner()
           && prevData().status == "pending"
@@ -610,8 +622,17 @@ service cloud.firestore {
           && docData().diff(prevData()).affectedKeys().hasOnly(["status", "revokedAt"])
           && docData().revokedAt == request.time
         ) || (
+          // Resend: Alex bumps mailRequestedAt on a pending, unexpired invite that has an email.
+          platformOwner()
+          && prevData().status == "pending"
+          && prevData().get("email", "") != ""
+          && prevData().get("expiresAt", prevData().createdAt + duration.value(14, 'd')) > request.time
+          && docData().diff(prevData()).affectedKeys().hasOnly(["mailRequestedAt"])
+          && docData().mailRequestedAt == request.time
+        ) || (
           signedIn()
           && prevData().status == "pending"
+          && prevData().get("expiresAt", prevData().createdAt + duration.value(14, 'd')) > request.time
           && docData().status == "used"
           && docData().usedBy == request.auth.uid
           && docData().companyId is string

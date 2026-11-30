@@ -84,6 +84,7 @@ import { onCall, onRequest, HttpsError } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 import { initializeApp, getApps } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import { sendFriendInviteEmail, shouldSendFriendInvite } from "./shared/friend-invites.js";
 import { getAuth } from "firebase-admin/auth";
 import { getMessaging } from "firebase-admin/messaging";
 import { getStorage } from "firebase-admin/storage";
@@ -686,6 +687,47 @@ export const inviteEmailWorker = onDocumentWritten(
     };
     console.log("invite email", event.params.inviteId, status.delivery, status.reason, status.error);
     await statusRef.set(status, { merge: true }).catch(e => console.error("inviteStatus write failed", e && e.message));
+  },
+);
+
+// Friend trial invite email. Alex creates friendInvites/{code} on Master with an optional email (rules: platform owner only).
+// Sends from CallUp through Resend when the invite is new or Resend bumps mailRequestedAt. Not subject to the Heartwood hold:
+// a friend company is never Heartwood. INVITE_EMAIL_ENABLED and INVITE_EMAIL_ALLOW_TO still apply. Status goes on the invite as `mail`.
+export const friendInviteEmailWorker = onDocumentWritten(
+  { document: "friendInvites/{code}", region: INVITE_REGION, secrets: [RESEND_API_KEY] },
+  async event => {
+    if (process.env.NODE_TEST_CONTEXT) return;
+    const beforeSnap = event.data && event.data.before;
+    const afterSnap = event.data && event.data.after;
+    const before = beforeSnap && beforeSnap.exists ? beforeSnap.data() : null;
+    const after = afterSnap && afterSnap.exists ? afterSnap.data() : null;
+    if (!shouldSendFriendInvite(before, after)) return;
+    ensureAdmin();
+    const code = event.params.code;
+    const ref = getFirestore().collection("friendInvites").doc(code);
+    let result;
+    try {
+      result = await sendFriendInviteEmail(code, after, {
+        env: process.env,
+        allowLiveMail: process.env.INVITE_EMAIL_ENABLED === "true",
+        sendResend: payload => sendViaResend({
+          apiKey: INVITE_MAIL_ON ? RESEND_API_KEY.value() : "",
+          payload,
+          fetchImpl: globalThis.fetch,
+          idempotencyKey: `friend-${code}-${after.mailRequestedAt && after.mailRequestedAt.toMillis ? after.mailRequestedAt.toMillis() : ""}`,
+        }),
+      });
+    } catch (e) {
+      result = { delivery: "failed", reason: String((e && e.message) || e).slice(0, 200) };
+    }
+    console.log("friend invite email", code, result.delivery, result.reason);
+    // Only the status. No link, no message body.
+    await ref.set({ mail: {
+      delivery: result.delivery || "failed",
+      reason: String(result.reason || ""),
+      requestedAt: after.mailRequestedAt || null,
+      updatedAt: FieldValue.serverTimestamp(),
+    } }, { merge: true }).catch(e => console.error("friend invite status write failed", e && e.message));
   },
 );
 

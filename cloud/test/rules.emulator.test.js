@@ -1453,8 +1453,8 @@ test("test companies, friend invites and billing ids stay with the platform owne
   assert.equal(kept.data().status, "archived");
   assert.equal(kept.data().isTest, true);
 
-  await assertSucceeds(setDoc(doc(owner, "friendInvites/abcd2345"), { status: "pending", createdBy: ALEX, createdAt: serverTimestamp(), note: "" }));
-  await assertFails(setDoc(doc(db("coA"), "friendInvites/zzzz9999"), { status: "pending", createdBy: "coA", createdAt: serverTimestamp(), note: "" }));
+  await assertSucceeds(setDoc(doc(owner, "friendInvites/abcd2345"), { status: "pending", createdBy: ALEX, createdAt: serverTimestamp(), note: "", expiresAt: Timestamp.fromDate(new Date(Date.now() + 14 * 24 * 60 * 60 * 1000)) }));
+  await assertFails(setDoc(doc(db("coA"), "friendInvites/zzzz9999"), { status: "pending", createdBy: "coA", createdAt: serverTimestamp(), note: "", expiresAt: Timestamp.fromDate(new Date(Date.now() + 14 * 24 * 60 * 60 * 1000)) }));
   const friendDb = env.authenticatedContext("friend1", { email: "sam@friend.test", email_verified: true }).firestore();
   const friendCo = {
     name: "Mate Civil", legalName: "Mate Civil Pty Ltd", abn: "11 111 111 111", signoff: "Mate",
@@ -1473,7 +1473,7 @@ test("test companies, friend invites and billing ids stay with the platform owne
     tx.set(doc(friend2, "companies/mateagain"), { ...friendCo, ownerUid: "friend2", createdBy: "friend2" });
     tx.update(doc(friend2, "friendInvites/abcd2345"), { status: "used", usedBy: "friend2", companyId: "mateagain", usedAt: serverTimestamp() });
   }));
-  await assertSucceeds(setDoc(doc(owner, "friendInvites/revoke99"), { status: "pending", createdBy: ALEX, createdAt: serverTimestamp(), note: "" }));
+  await assertSucceeds(setDoc(doc(owner, "friendInvites/revoke99"), { status: "pending", createdBy: ALEX, createdAt: serverTimestamp(), note: "", expiresAt: Timestamp.fromDate(new Date(Date.now() + 14 * 24 * 60 * 60 * 1000)) }));
   await assertSucceeds(updateDoc(doc(owner, "friendInvites/revoke99"), { status: "revoked", revokedAt: serverTimestamp() }));
   await assertFails(runTransaction(friend2, async tx => {
     tx.set(doc(friend2, "companies/revokedco"), { ...friendCo, ownerUid: "friend2", createdBy: "friend2", friendInvite: "revoke99" });
