@@ -228,7 +228,7 @@ test("the simple Inbox is back for office, crew never see it, and Job email stil
   assert.match(app, /No reply from here/);
   assert.match(app, /_inboxEmailId/);
   assert.match(sw, /features\/inbox-import\.js/);
-  assert.match(sw, /callup-shell-v187-boot-owed-fix/);
+  assert.match(sw, /callup-shell-v188-cleanup/);
   const rules = readFileSync(new URL("../production/firestore.inbox.rules", import.meta.url), "utf8");
   assert.match(rules, /match \/inbox\/\{id\}/);
   assert.match(rules, /allow read: if inOffice\(\) \|\| isSync\(\)/);
