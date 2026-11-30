@@ -1,3 +1,13 @@
+## Boot fix: declare owed receipt helpers (v187)
+
+Hosting only. No rules change. No functions change. No index change.
+
+v186 (main `a460cfc`) assigned `owedReceiptRows` and `jobReceiptsSectionHtml` inside `loadFeaturePack()` without top-level declarations. `app.js` is a module, so that assignment throws, the feature pack never finishes loading, and the owner Home stays on Still connecting… Stuck at: company.
+
+Live before this change is `callup-shell-v186-reimb-visibility` (main `a460cfc`). Service worker for this change is `callup-shell-v187-boot-owed-fix`.
+
+Deploy hosting only, from a fresh clone of the merge commit. `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v187-boot-owed-fix`. No rules deploy. No functions deploy. No index deploy.
+
 ## Friend invite email, Revoke, 14-day expiry, name taken (not deployed)
 
 Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production. Alex says "merge" first.
@@ -6,7 +16,7 @@ Master → **Friend trial invite** gets an optional **Friend's email** box. With
 
 The friend mail is not subject to the Heartwood hold (a friend company is never Heartwood). Heartwood staff invites stay held. `INVITE_EMAIL_ENABLED` (already `true`) and `INVITE_EMAIL_ALLOW_TO` still apply. Do not set `INVITE_EMAIL_HEARTWOOD`. Only the platform owner can create invites or bump `mailRequestedAt`, and the worker only mails invites whose `createdBy` is Alex.
 
-Live before this change is `callup-shell-v184-cleanup-old-jobs` (main `c2937b8`, Firestore ruleset `5e49bab2-7171-4cd0-9a6c-d03c6b775361`). Service worker for this change is `callup-shell-v186-reimb-visibility`. Rules change is only `cloud/firestore.production.rules`. Do not publish `cloud/emulator/firestore.rules`. Never release `c093559b-3562-4919-a4d0-eb2350d48e64` or `a928d062`.
+Live before this change is `callup-shell-v184-cleanup-old-jobs` (main `c2937b8`, Firestore ruleset `5e49bab2-7171-4cd0-9a6c-d03c6b775361`). Service worker for this change is `callup-shell-v187-boot-owed-fix`. Rules change is only `cloud/firestore.production.rules`. Do not publish `cloud/emulator/firestore.rules`. Never release `c093559b-3562-4919-a4d0-eb2350d48e64` or `a928d062`.
 
 After review, and only when Alex says merge, in this order:
 
@@ -26,7 +36,7 @@ firebase deploy --only functions:friendInviteEmailWorker --project heartwood-9f3
 
 Do not deploy from `cloud/` with `cloud/firebase.json`. Do not deploy `inviteEmailWorker`, `helperAsk`, Stripe functions or `inboundEmailWebhook`. Do not change `INVITE_EMAIL_ENABLED`, and do not set `INVITE_EMAIL_HEARTWOOD` or `JOB_CLEANUP_ALLOW_HEARTWOOD`.
 
-3. Hosting. From a fresh clone at the merge commit, `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v186-reimb-visibility`.
+3. Hosting. From a fresh clone at the merge commit, `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v187-boot-owed-fix`.
 
 No index deploy. No Storage rules deploy. No Stripe change. No test invites in production; the first real use is Alex's own invite to his friend.
 
@@ -36,11 +46,11 @@ Do not deploy from this branch. Do not merge it from the agent. Nothing here wri
 
 The Reimbursements screen lists unpaid paid-personally job receipts next to claims, with Mark paid. Receipt-ledger listeners start on admin boot. The to-reimburse pill and the Home Needs attention row keep using `#fabwrap` so the done-today pill cannot tear them down. No Firestore or Storage rules change. Shared `claims.js` and `receipts.js` stay in step with the webpage modules; no functions are deployed for this change.
 
-Live before this change is `callup-shell-v184-cleanup-old-jobs` (main `c2937b8`). Service worker for this change is `callup-shell-v186-reimb-visibility` (hosting only).
+Live before this change is `callup-shell-v184-cleanup-old-jobs` (main `c2937b8`). Service worker for this change is `callup-shell-v187-boot-owed-fix` (hosting only).
 
 After review, and only when the owner says merge:
 
-1. Hosting. From a fresh clone, `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v186-reimb-visibility`.
+1. Hosting. From a fresh clone, `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v187-boot-owed-fix`.
 
 No rules deploy. No functions deploy. No index deploy. No Storage rules deploy. No Stripe change.
 
