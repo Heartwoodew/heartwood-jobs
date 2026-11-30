@@ -171,6 +171,9 @@ let jobsCsv = () => "";
 let reimbursementsCsv = () => "";
 let formatReceiptMeasure = () => "";
 let isVeoliaSupplier = () => false;
+// Filled by the feature pack. Undeclared, these threw in strict mode and broke the owner Home (v186).
+let jobReceiptsSectionHtml = () => "";
+let owedReceiptRows = () => [];
 let nextPaidPersonallyControl = () => false;
 let parseReceiptMeasures = () => ({});
 let receiptDupKey = () => "";
@@ -232,7 +235,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v186-reimb-visibility";
+let SHELL_VERSION = "callup-shell-v187-boot-owed-fix";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
