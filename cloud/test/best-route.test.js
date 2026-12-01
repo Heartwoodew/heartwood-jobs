@@ -52,6 +52,16 @@ test("a verified QLD Globe pin wins, a matching geocode is used, and a stale pin
     geo: { lat: -27.4, lng: 152.8, query: "9 Other St", source: "qld-globe" },
   }), null);
   assert.equal(routePoint({ address: "10 Oak St" }), null);
+  const stop = stopFromJob({
+    id: "lot",
+    address: "Lot 63 (54) Peony Lane, Suburb",
+    geo: { lat: -27.68, lng: 152.76, query: "Lot 63 (54) Peony Lane, Suburb", source: "manual", lot: "63", plan: "SP1", lotPlan: "63SP1" },
+  });
+  assert.equal(stop.source, "manual");
+  assert.match(stop.label, /Lot 63 on SP1/);
+  const maps = googleMapsDirUrl([stop, { lat: -27.5, lng: 153 }]);
+  assert.match(maps.url, /origin=-27\.680000%2C152\.760000|origin=-27\.680000,152\.760000/);
+  assert.doesNotMatch(decodeURIComponent(maps.url), /Peony/);
 });
 
 test("timed jobs keep time order and an anytime job slots into the shorter gap", () => {
@@ -146,6 +156,7 @@ test("a tip-off goes between jobs, defaults to the cheapest gap, and the end of 
   assert.match(url, /waypoints=/);
   assert.match(url, /travelmode=driving/);
   assert.match(url, /-26\.950000,153\.000000/);
+  assert.doesNotMatch(url, /Oak|Peony|address/i);
   const gaps = decorateGaps(withTips, tip, cost);
   assert.equal(gaps[0].best, true);
   assert.equal(gaps[gaps.length - 1].end, true);
@@ -348,10 +359,10 @@ test("the home map day keeps builder job pins, short type labels, and hides othe
   assert.equal(today.jobs.length, 2);
 });
 
-test("the shell is callup-shell-v198-ors-proxy and the dispatch board grows the route button", () => {
+test("the shell is callup-shell-v199-qld-layers and the dispatch board grows the route button", () => {
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v198-ors-proxy/);
+  assert.match(sw, /callup-shell-v199-qld-layers/);
   assert.match(sw, /features\/best-route\.js/);
   assert.match(sw, /features\/dump-sites\.js/);
   assert.match(app, /id="bestroute">Best route/);

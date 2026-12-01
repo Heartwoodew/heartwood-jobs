@@ -1,3 +1,21 @@
+## Queensland layers and address fallback (v199)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+Dispatch Best route, the Home crew map, and the job detail map (when the job already has a pin) can show Queensland property boundaries, the latest State aerial imagery, contours, and the flood-check overlay. The layers are off until someone turns them on. The choice is remembered on that phone. Tiles are not requested until a layer is on. A tap with property boundaries on names the lot and plan, the stated area when the service sends it, and the locality, with a link to Queensland Globe on that spot.
+
+A job address that Google or the current geocoder cannot place, or that only matches a street or suburb, is checked against the Queensland address locator and the cadastre. Lot 63 (54) Peony Lane and Lot 63 on SP123456 are understood. The office picks a match or drops a pin on the aerial. Crew can read the pin and open directions. They cannot move it unless they can already edit the job. Saved coordinates are what Get directions, Open in Google Maps, Best route, and My jobs use. The address and lot stay on the card as the label.
+
+Contours are the public Elevation/Contours service (10 m, 5 m and 1 m). It answered. No new Firestore rules. The route proxy from v198 stays.
+
+Service worker for this change is `callup-shell-v199-qld-layers`.
+
+After review, and only when the owner says merge:
+
+1. Hosting only, from a fresh clone of the merge commit. `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v199-qld-layers`.
+
+No rules deploy. No functions deploy. No index deploy. No Storage deploy. The `routeProxy` function from v198 is already on main.
+
 ## Best route uses the OpenRouteService proxy (v198)
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.

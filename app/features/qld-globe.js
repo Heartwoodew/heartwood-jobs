@@ -14,14 +14,19 @@ export const QLD_IMAGERY_ATTRIBUTION = "Includes material © State of Queensland
 
 const GIS = "https://spatial-gis.information.qld.gov.au/arcgis/rest/services";
 const IMG = "https://spatial-img.information.qld.gov.au/arcgis/rest/services";
+// Queensland Globe's own settings (December 2026) search the QSCF cadastre and the
+// composite locator. The older LandParcelPropertyFramework / QldLocator services
+// still answer; these are the ones Globe calls now. No key.
+const CADASTRE = GIS + "/PlanningCadastre/QSCF_LandParcelPropertyFramework/MapServer";
 
-export const QLD_LOCATOR = GIS + "/Location/QldLocator/GeocodeServer/findAddressCandidates";
-export const QLD_ADDRESS_QUERY = GIS + "/PlanningCadastre/LandParcelPropertyFramework/MapServer/0/query";
-export const QLD_PARCEL_QUERY = GIS + "/PlanningCadastre/LandParcelPropertyFramework/MapServer/8/query";
-export const QLD_CADASTRE_EXPORT = GIS + "/PlanningCadastre/LandParcelPropertyFramework/MapServer/export";
+export const QLD_LOCATOR = GIS + "/Location/QldCompositeLocator/GeocodeServer/findAddressCandidates";
+export const QLD_ADDRESS_QUERY = CADASTRE + "/0/query";
+export const QLD_PARCEL_QUERY = CADASTRE + "/115/query";
+export const QLD_CADASTRE_EXPORT = CADASTRE + "/export";
 export const QLD_CONTOURS_EXPORT = GIS + "/Elevation/Contours/MapServer/export";
 export const QLD_FLOOD_EXPORT = GIS + "/FloodCheck/RapidHazardAssessment/MapServer/export";
 export const QLD_IMAGERY_TILES = IMG + "/Basemaps/LatestStateProgram_AllUsers/ImageServer/tile/{z}/{y}/{x}";
+export const QLD_LAYER_STORE = "callup-qld-layers";
 
 /** One aerial tile centred on a pin, for the photo strip. Img tags need no CORS. */
 export function imageryTileAt(lat, lng, zoom = 18) {
@@ -35,8 +40,11 @@ export function imageryTileAt(lat, lng, zoom = 18) {
 }
 export const QLD_GLOBE_HREF = "https://qldglobe.information.qld.gov.au/?topic=property";
 
-const POINT_TYPES = new Set(["PointAddress", "StreetAddress", "Subaddress", "StreetAddressExt"]);
+const POINT_TYPES = new Set(["PointAddress", "StreetAddress", "Subaddress", "StreetAddressExt", "LotPlan", "LOTPLAN"]);
 const LOTPLAN_RE = /\b(\d{1,5})([A-Za-z]{2,3})(\d{3,7})\b/;
+const LOT_ON_PLAN_RE = /\blot\s*(?:no\.?\s*)?(\d{1,5}[a-z]?)\s*(?:on\s+)?([a-z]{2,3}\d{3,7})\b/i;
+const PAREN_NUM_RE = /\((\d{1,5}[a-z]?)\)/i;
+const COARSE_GEO = new Set(["road", "street", "suburb", "locality", "city", "town", "village", "hamlet", "municipality", "county", "state", "neighbourhood", "neighborhood", "quarter", "residential", "poi"]);
 const LOT_WORD_RE = /\blot\s*(?:no\.?\s*)?(\d{1,5}[a-z]?)\b/i;
 const STREET_TYPES = {
   road: "ROAD", rd: "ROAD", street: "STREET", st: "STREET", lane: "LANE", ln: "LANE",
@@ -50,7 +58,7 @@ const STREET_TYPES = {
 export const QLD_LAYERS = Object.freeze([
   Object.freeze({
     id: "cadastre", label: "Property boundaries", kind: "overlay", minZoom: 16, opacity: 0.95,
-    layers: "8,0", exportUrl: QLD_CADASTRE_EXPORT, attribution: QLD_ATTRIBUTION,
+    layers: "115,0", exportUrl: QLD_CADASTRE_EXPORT, attribution: QLD_ATTRIBUTION,
   }),
   Object.freeze({
     id: "imagery", label: "QLD aerial imagery", kind: "basemap", minZoom: 0, maxZoom: 19,
@@ -105,26 +113,47 @@ export function lotPlanText(match) {
   return String(match.lotPlan || "").trim();
 }
 
-/** A pin counts only when this save came from QLD Globe and the address has not changed. */
-export function qldVerifiedPoint(job) {
+/** Any saved pin whose address still matches. QLD lookup, a manual pin, and a house geocode all count. */
+export function savedPoint(job) {
   const g = job && job.geo;
-  if (!g || g.source !== QLD_SOURCE) return null;
+  if (!g) return null;
   const lat = +g.lat, lng = +g.lng;
   if (!validPoint(lat, lng)) return null;
   const addr = normAddress(job.address);
-  if (!addr || normAddress(g.query) !== addr) return null;
+  const query = normAddress(g.query || "");
+  if (!addr || query !== addr) return null;
   const tipLat = +g.tipLat, tipLng = +g.tipLng;
   return {
     lat, lng,
+    source: String(g.source || ""),
     lot: String(g.lot || ""),
     plan: String(g.plan || ""),
     lotPlan: String(g.lotPlan || ""),
     locality: String(g.locality || ""),
     label: String(g.label || ""),
+    areaText: String(g.areaText || ""),
     accessNote: String(g.accessNote || "").replace(/\s+/g, " ").trim(),
     tipLat: validPoint(tipLat, tipLng) ? tipLat : null,
     tipLng: validPoint(tipLat, tipLng) ? tipLng : null,
   };
+}
+
+/** A pin counts only when this save came from QLD Globe and the address has not changed. */
+export function qldVerifiedPoint(job) {
+  const point = savedPoint(job);
+  if (!point || point.source !== QLD_SOURCE) return null;
+  return point;
+}
+
+export function jobLotLabel(job) {
+  return lotPlanText(savedPoint(job));
+}
+
+/** Lot and address, for the job card. The map link itself uses the coordinates. */
+export function jobPlaceLabel(job) {
+  const lot = jobLotLabel(job);
+  const address = String(job && job.address || "").replace(/\s+/g, " ").trim();
+  return [lot, address].filter(Boolean).join(" · ");
 }
 
 export function verifiedStatus(job) {
@@ -149,7 +178,7 @@ export function verifiedNote(job) {
 export function shouldAutoVerify(job, address) {
   const next = { ...(job || {}), address: address == null ? (job && job.address) : address };
   if (!normAddress(next.address)) return false;
-  return !qldVerifiedPoint(next);
+  return !savedPoint(next);
 }
 
 export function verifiedGeoPatch(address, hit) {
@@ -161,10 +190,12 @@ export function verifiedGeoPatch(address, hit) {
     source: QLD_SOURCE,
     at: new Date().toISOString(),
   };
-  for (const key of ["lot", "plan", "lotPlan", "locality", "label"]) {
+  for (const key of ["lot", "plan", "lotPlan", "locality", "label", "areaText"]) {
     const v = String(hit[key] || "").replace(/\s+/g, " ").trim();
     if (v) geo[key] = v.slice(0, 160);
   }
+  const source = String(hit.source || "").trim();
+  if (/^[a-z0-9-]{1,40}$/.test(source)) geo.source = source;
   const note = String(hit.accessNote || "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
   if (note) geo.accessNote = note;
   const tipLat = +hit.tipLat, tipLng = +hit.tipLng;
@@ -183,19 +214,66 @@ export function addressSearchHref(address) {
   return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(String(address || "") + ", QLD");
 }
 
-/** Verified jobs navigate to the pin. Everything else keeps the address search. */
+function pointOnJob(job) {
+  const saved = savedPoint(job);
+  if (saved) return saved;
+  const lat = job && +job.lat, lng = job && +job.lng;
+  if (validPoint(lat, lng)) return { lat, lng };
+  return null;
+}
+
+/** Navigate. Saved coordinates win over the address text. */
 export function jobNavHref(job) {
-  const point = qldVerifiedPoint(job);
+  const point = pointOnJob(job);
   if (point) return drivingDirectionsHref(point.lat, point.lng);
   return addressSearchHref(job && job.address);
 }
 
-export function jobNavTitle(job) {
-  return qldVerifiedPoint(job) ? "Directions to the entry pin" : "";
+/** Open the spot. Saved coordinates win over the address text. */
+export function jobMapsHref(job) {
+  const point = pointOnJob(job);
+  if (point) return `https://www.google.com/maps/search/?api=1&query=${point.lat},${point.lng}`;
+  return addressSearchHref(job && job.address);
 }
 
-export function qldGlobeHref() {
-  return QLD_GLOBE_HREF;
+export function jobNavTitle(job) {
+  if (qldVerifiedPoint(job)) return "Directions to the entry pin";
+  return savedPoint(job) || (job && validPoint(+job.lat, +job.lng)) ? "Directions to the saved pin" : "";
+}
+
+/** Documented Globe share link. lat/lng are decimal degrees so the spot is in the URL. */
+export function qldGlobeHref(lat, lng) {
+  const la = +lat, ln = +lng;
+  if (!validPoint(la, ln)) return QLD_GLOBE_HREF;
+  const q = new URLSearchParams({
+    topic: "property",
+    lat: la.toFixed(6),
+    lng: ln.toFixed(6),
+    zoom: "18",
+  });
+  return "https://qldglobe.information.qld.gov.au/?" + q.toString();
+}
+
+export function defaultLayerFlags() {
+  return { cadastre: false, imagery: false, contours: false, flood: false };
+}
+
+export function readLayerFlags(storage) {
+  const flags = defaultLayerFlags();
+  try {
+    const raw = storage && storage.getItem ? storage.getItem(QLD_LAYER_STORE) : "";
+    const parsed = JSON.parse(raw || "null");
+    if (!parsed || typeof parsed !== "object") return flags;
+    for (const layer of QLD_LAYERS) flags[layer.id] = parsed[layer.id] === true;
+  } catch { /* private mode or bad json */ }
+  return flags;
+}
+
+export function writeLayerFlags(storage, flags) {
+  if (!storage || !storage.setItem) return;
+  const out = defaultLayerFlags();
+  for (const layer of QLD_LAYERS) out[layer.id] = !!(flags && flags[layer.id]);
+  try { storage.setItem(QLD_LAYER_STORE, JSON.stringify(out)); } catch { /* private mode */ }
 }
 
 export function parsePlaceQuery(raw) {
@@ -206,7 +284,11 @@ export function parsePlaceQuery(raw) {
     .replace(/\s+/g, " ")
     .trim();
   const lotplanMatch = cleaned.match(LOTPLAN_RE);
-  const lotplan = lotplanMatch ? (lotplanMatch[1] + lotplanMatch[2] + lotplanMatch[3]).toUpperCase() : "";
+  const spacedPlan = cleaned.match(LOT_ON_PLAN_RE);
+  const lotplan = lotplanMatch
+    ? (lotplanMatch[1] + lotplanMatch[2] + lotplanMatch[3]).toUpperCase()
+    : spacedPlan ? (spacedPlan[1] + spacedPlan[2]).toUpperCase() : "";
+  const parenNumber = (cleaned.match(PAREN_NUM_RE) || [])[1];
   const lotMatch = cleaned.match(LOT_WORD_RE);
   const lotWord = lotMatch ? lotMatch[1].toUpperCase() : "";
   const parts = cleaned.split(",").map(s => s.trim()).filter(Boolean);
@@ -216,13 +298,13 @@ export function parsePlaceQuery(raw) {
     locality = parts[parts.length - 1];
     street = parts.slice(0, -1).join(" ");
   }
-  street = street.replace(LOT_WORD_RE, " ").replace(LOTPLAN_RE, " ").replace(/\s+/g, " ").trim();
+  street = street.replace(LOT_ON_PLAN_RE, " ").replace(LOT_WORD_RE, " ").replace(LOTPLAN_RE, " ").replace(PAREN_NUM_RE, " ").replace(/\s+/g, " ").trim();
   let number = "";
   const num = street.match(/^(\d{1,5}[a-z]?)\s+(.+)$/i);
   if (num) {
     number = num[1].toUpperCase();
     street = num[2];
-  }
+  } else if (parenNumber) number = String(parenNumber).toUpperCase();
   const words = street.split(" ").filter(Boolean);
   if (words.length >= 2 && STREET_TYPES[words[words.length - 1].toLowerCase()]) words.pop();
   return {
@@ -245,8 +327,13 @@ export function addressWhere(parsed) {
   const name = sqlQuote(parsed.streetName);
   if (!loc || !name) return "";
   let where = `UPPER(locality)=${loc} AND UPPER(street_name)=${name}`;
-  const num = sqlQuote(parsed.number || parsed.lotWord);
-  if (num) where += ` AND (lot=${num} OR street_number=${num})`;
+  const lot = sqlQuote(parsed.lotWord);
+  const num = sqlQuote(parsed.number);
+  if (lot && num && lot !== num) where += ` AND lot=${lot} AND street_number=${num}`;
+  else if (lot || num) {
+    const one = lot || num;
+    where += ` AND (lot=${one} OR street_number=${one})`;
+  }
   return where;
 }
 
@@ -256,7 +343,7 @@ export function locatorUrl(text) {
     outSR: "4326",
     maxLocations: "5",
     f: "json",
-    outFields: "Match_addr,Addr_type,Score,ShortLabel,LongLabel,City,StName,AddNum",
+    outFields: "Match_addr,Addr_type,Score,ShortLabel,LongLabel,City,Nbrhd,StName,AddNum",
   });
   return QLD_LOCATOR + "?" + q.toString();
 }
@@ -278,7 +365,7 @@ export function parcelUrl(lotPlan) {
   if (!/^[0-9]{1,5}[A-Z]{2,3}[0-9]{3,7}$/.test(id)) return "";
   const q = new URLSearchParams({
     where: `lotplan='${id}'`,
-    outFields: "lot,plan,lotplan",
+    outFields: "lot,plan,lotplan,locality,statedarea,statedareaunit",
     returnGeometry: "true",
     outSR: "4326",
     resultRecordCount: "1",
@@ -290,18 +377,59 @@ export function parcelUrl(lotPlan) {
 export function identifyUrl(lat, lng) {
   const la = +lat, ln = +lng;
   if (!validPoint(la, ln)) return "";
-  const d = 0.0004;
   const q = new URLSearchParams({
-    geometry: `${ln - d},${la - d},${ln + d},${la + d}`,
-    geometryType: "esriGeometryEnvelope",
+    geometry: `${ln},${la}`,
+    geometryType: "esriGeometryPoint",
     inSR: "4326",
     spatialRel: "esriSpatialRelIntersects",
-    outFields: "lot,plan,lotplan,address,locality",
+    outFields: "lot,plan,lotplan,locality,statedarea,statedareaunit",
     returnGeometry: "false",
     resultRecordCount: "1",
     f: "json",
   });
-  return QLD_ADDRESS_QUERY + "?" + q.toString();
+  return QLD_PARCEL_QUERY + "?" + q.toString();
+}
+
+export function formatArea(value, unit) {
+  const n = +value;
+  if (!Number.isFinite(n) || n <= 0) return "";
+  const u = String(unit || "Square Meter").toLowerCase();
+  const num = n >= 100 ? Math.round(n).toLocaleString("en-AU") : String(Math.round(n * 10) / 10);
+  if (u.includes("hectare")) return `${num} ha`;
+  if (u.includes("kilometre") || u.includes("kilometer")) return `${num} km²`;
+  return `${num} m²`;
+}
+
+export function identifyCard(json, lat, lng) {
+  const f = json && json.features && json.features[0];
+  if (!f) return null;
+  const a = f.attributes || {};
+  const lot = String(a.lot || "").trim();
+  const plan = String(a.plan || "").trim();
+  const lotPlan = String(a.lotplan || "").trim();
+  if (!lot && !plan && !lotPlan) return null;
+  return {
+    lat: +lat, lng: +lng,
+    lot, plan, lotPlan,
+    locality: String(a.locality || "").trim(),
+    address: String(a.address || "").trim(),
+    areaText: formatArea(a.statedarea != null ? a.statedarea : a.lot_area, a.statedareaunit),
+  };
+}
+
+export function ringCentroid(rings) {
+  let lat = 0, lng = 0, n = 0;
+  for (const ring of rings || []) {
+    const pts = ring || [];
+    const end = pts.length > 1 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1] ? pts.length - 1 : pts.length;
+    for (let i = 0; i < end; i++) {
+      lat += pts[i][0];
+      lng += pts[i][1];
+      n += 1;
+    }
+  }
+  if (!n) return null;
+  return { lat: lat / n, lng: lng / n };
 }
 
 function lonToMerc(lon) {
@@ -362,7 +490,7 @@ export function matchesFromLocator(json) {
       score: Number(c.score != null ? c.score : attrs.Score) || 0,
       kind,
       lot: "", plan: "", lotPlan: "",
-      locality: String(attrs.City || "").replace(/,.*$/, "").trim(),
+      locality: String(attrs.Nbrhd || attrs.City || "").replace(/,.*$/, "").trim(),
       source: QLD_SOURCE,
       exactNumber: false,
       exactLotPlan: false,
@@ -394,6 +522,30 @@ export function matchesFromAddress(json, parsed) {
       locality: String(a.locality || "").trim(),
       source: QLD_SOURCE,
       exactNumber, exactLotPlan,
+    });
+  }
+  return out;
+}
+
+export function matchesFromParcel(json) {
+  const out = [];
+  for (const f of (json && json.features) || []) {
+    const a = f.attributes || {};
+    const rings = parcelRingsLatLng({ features: [f] });
+    const c = ringCentroid(rings);
+    if (!c || !validPoint(c.lat, c.lng)) continue;
+    const lot = String(a.lot || "").trim();
+    const plan = String(a.plan || "").trim();
+    const lotPlan = String(a.lotplan || (lot && plan ? lot + plan : "")).trim();
+    out.push({
+      label: lotPlanText({ lot, plan, lotPlan }) || lotPlan,
+      lat: c.lat, lng: c.lng, score: 100, kind: "point",
+      lot, plan, lotPlan,
+      locality: String(a.locality || "").trim(),
+      areaText: formatArea(a.statedarea, a.statedareaunit),
+      source: QLD_SOURCE,
+      exactNumber: false,
+      exactLotPlan: true,
     });
   }
   return out;
@@ -470,6 +622,10 @@ export async function searchQld(query, fetchImpl) {
   await pull(locatorUrl(parsed.text), matchesFromLocator);
   const where = addressWhere(parsed);
   if (where) await pull(addressQueryUrl(where), json => matchesFromAddress(json, parsed));
+  if (parsed.lotplan) {
+    const url = parcelUrl(parsed.lotplan);
+    if (url) await pull(url, matchesFromParcel);
+  }
   if (attempts > 0 && failures === attempts) {
     return { ok: false, status: "unavailable", matches: [], auto: null, more: false };
   }
@@ -486,6 +642,50 @@ export async function searchQld(query, fetchImpl) {
     auto: pickAutoMatch(matches),
     more,
     onlySuburb,
+  };
+}
+
+const PRECISE_KIND = new Set(["house", "building", "address", "yes", "residential", "farm", "isolated_dwelling", "premise", "point", "subpremise"]);
+
+/** A house, building, or QLD point. A street, suburb, or bare coordinate is not. */
+export function geocodeIsPrecise(hit) {
+  if (!hit || !validPoint(+hit.lat, +hit.lng)) return false;
+  if (hit.kind === "point" || hit.exactLotPlan) return true;
+  if (hit.kind === "street" || hit.kind === "locality" || hit.kind === "other") return false;
+  const precision = String(hit.precision || hit.addresstype || hit.type || hit.layer || "").toLowerCase();
+  const cls = String(hit.class || "").toLowerCase();
+  if (COARSE_GEO.has(precision) || cls === "highway" || cls === "boundary") return false;
+  if (cls === "place" && !PRECISE_KIND.has(precision)) return false;
+  const rank = hit.place_rank == null ? null : +hit.place_rank;
+  if (rank != null && rank < 27) return false;
+  if (precision === "point" || PRECISE_KIND.has(precision)) return true;
+  if (rank != null && rank >= 30) return true;
+  return false;
+}
+
+/**
+ * Current geocoder first. QLD open data only when that result is missing or only a street/suburb.
+ * A single confident QLD point is `pin`. Several matches stay in `matches` for the person to pick.
+ */
+export async function resolveSite(address, options = {}) {
+  const fetchImpl = options.fetch || fetch;
+  let hit = null;
+  if (typeof options.geocode === "function") {
+    try { hit = await options.geocode(address); } catch { hit = null; }
+  }
+  if (geocodeIsPrecise(hit)) {
+    return { ok: true, status: "geocoded", pin: { ...hit, source: hit.source || "geocode" }, matches: [], auto: null };
+  }
+  const qld = await searchQld(address, fetchImpl);
+  if (!qld.ok) return { ok: false, status: "unavailable", pin: null, matches: [], auto: null, onlySuburb: false };
+  return {
+    ok: true,
+    status: qld.status,
+    pin: qld.auto || null,
+    matches: qld.matches || [],
+    auto: qld.auto || null,
+    onlySuburb: !!qld.onlySuburb,
+    more: !!qld.more,
   };
 }
 
@@ -532,7 +732,16 @@ export function attributionHtml() {
 
 export function qldLayerBarHtml() {
   const boxes = QLD_LAYERS.map(layer => `<label><input type="checkbox" data-qld-layer="${esc(layer.id)}"> ${esc(layer.label)}</label>`).join("");
-  return `<fieldset class="qld-layers"><legend>Queensland layers</legend>${boxes}<p class="qld-attrib">${attributionHtml()}</p></fieldset>`;
+  return `<details class="qld-layers"><summary>Layers</summary>${boxes}<p class="qld-attrib">${attributionHtml()}</p></details>`;
+}
+
+export function identifyCardHtml(card) {
+  const globe = qldGlobeHref(card && card.lat, card && card.lng);
+  const link = `<a href="${esc(globe)}" target="_blank" rel="noopener">Open in Queensland Globe</a>`;
+  const lot = lotPlanText(card);
+  if (!lot) return `<p class="qld-card-miss">No lot at that point.</p>${link}`;
+  const bits = [card.areaText, card.locality, card.address].map(s => String(s || "").trim()).filter(Boolean);
+  return `<p class="qld-card-lot"><b>${esc(lot)}</b></p>${bits.length ? `<p>${esc(bits.join(" · "))}</p>` : ""}${link}`;
 }
 
 export function matchesHtml(matches) {
@@ -543,10 +752,10 @@ export function matchesHtml(matches) {
 }
 
 function linksHtml(point) {
-  const globe = `<a href="${esc(qldGlobeHref())}" target="_blank" rel="noopener">Open in QLD Globe</a>`;
+  const globe = `<a href="${esc(qldGlobeHref(point && point.lat, point && point.lng))}" target="_blank" rel="noopener">Open in Queensland Globe</a>`;
   const dirs = point ? `<a href="${esc(drivingDirectionsHref(point.lat, point.lng))}" target="_blank" rel="noopener">Get directions</a>` : "";
-  const coord = point ? `<span class="sub">${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}</span>` : "";
-  return [globe, dirs, coord].filter(Boolean).join(" · ");
+  const maps = point ? `<a href="${esc(jobMapsHref({ address: "pin", lat: point.lat, lng: point.lng }))}" target="_blank" rel="noopener">Open in Google Maps</a>` : "";
+  return [globe, dirs, maps].filter(Boolean).join(" · ");
 }
 
 /** Search UI for the office job form. Crew get an empty string. */
@@ -560,7 +769,9 @@ export function qldPanelHtml({ office, job } = {}) {
     <button type="button" class="sm-btn" data-qld-check>Check with QLD Globe</button>
     <div data-qld-matches></div>
     <div class="qld-map" data-qld-map${point ? "" : " hidden"}></div>
-    <p class="sub">Aerial shows the lot. Drag the pin to the gate. Navigate uses that pin.</p>
+    <p class="sub">Aerial shows the lot. Drag the pin to the gate, or drop a new one. Navigate uses that pin.</p>
+    <button type="button" class="sm-btn" data-qld-drop>Drop a pin</button>
+    <p class="qld-card" data-qld-card hidden></p>
     <label class="qld-note">Access note<input data-qld-note maxlength="160" value="${esc(point && point.accessNote || "")}" placeholder="Enter off the back lane"></label>
     <button type="button" class="sm-btn" data-qld-tip>${point && point.tipLat != null ? "Clear tip / stockpile" : "Mark tip / stockpile"}</button>
     <button type="button" class="sm-btn" data-qld-measure>Measure</button>
@@ -576,5 +787,5 @@ export function qldPanelHtml({ office, job } = {}) {
 }
 
 export function qldLinksHtml(point) {
-  return point ? linksHtml(point) : `<a href="${esc(qldGlobeHref())}" target="_blank" rel="noopener">Open in QLD Globe</a>`;
+  return point ? linksHtml(point) : `<a href="${esc(qldGlobeHref())}" target="_blank" rel="noopener">Open in Queensland Globe</a>`;
 }

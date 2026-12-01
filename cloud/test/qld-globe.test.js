@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  QLD_ATTRIBUTION, QLD_IMAGERY_TILES, QLD_SOURCE, addressWhere, drivingDirectionsHref, exportTileUrl,
-  identifyLabel, jobNavHref, jobNavTitle, mergeMatches, parcelRingsLatLng, parcelUrl, pickAutoMatch,
+  QLD_ATTRIBUTION, QLD_IMAGERY_TILES, QLD_LAYERS, QLD_SOURCE, addressWhere, defaultLayerFlags, drivingDirectionsHref, exportTileUrl, formatArea, parsePlaceQuery, qldGlobeHref, savedPoint,
+  geocodeIsPrecise, identifyCard, identifyCardHtml, identifyLabel, jobLotLabel, jobMapsHref, jobNavHref, jobNavTitle, jobPlaceLabel, mergeMatches, parcelRingsLatLng, parcelUrl, pickAutoMatch, readLayerFlags, resolveSite, writeLayerFlags,
   qldOfficeUser, qldPanelHtml, qldVerifiedPoint, searchQld, searchStatusText, shouldAutoVerify,
   tileBbox3857, verifiedGeoPatch, verifiedNote, verifiedStatus,
 } from "../../app/features/qld-globe.js";
@@ -58,7 +58,9 @@ test("a single QLD point address becomes driving directions, and a guess does no
   assert.match(verifiedStatus(job).text, /Lot 60 on SP350906/);
   const nominatim = { address: "Lot 60 Peony Lane, Deebing Heights", geo: { lat: -27.6, lng: 152.7, query: "Lot 60 Peony Lane, Deebing Heights", source: "nominatim" } };
   assert.equal(qldVerifiedPoint(nominatim), null);
-  assert.equal(jobNavHref(nominatim), "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("Lot 60 Peony Lane, Deebing Heights, QLD"));
+  assert.equal(jobNavHref(nominatim), "https://www.google.com/maps/dir/?api=1&destination=-27.6,152.7&travelmode=driving");
+  assert.equal(jobMapsHref(nominatim), "https://www.google.com/maps/search/?api=1&query=-27.6,152.7");
+  assert.equal(jobLotLabel(nominatim), "");
   const moved = { ...job, address: "61 Peony Lane, Deebing Heights" };
   assert.equal(qldVerifiedPoint(moved), null);
   assert.equal(verifiedStatus(moved).state, "changed");
@@ -86,7 +88,7 @@ test("auto-verify takes one confident lot and leaves a rural road or a common st
   assert.equal(found.auto.lat, -27.67781702);
   assert.match(searchStatusText(found), /Verified by QLD Globe/);
   assert.equal(calls.length, 2);
-  assert.match(calls[0], /spatial-gis\.information\.qld\.gov\.au\/arcgis\/rest\/services\/Location\/QldLocator/);
+  assert.match(calls[0], /spatial-gis\.information\.qld\.gov\.au\/arcgis\/rest\/services\/Location\/QldCompositeLocator/);
   assert.doesNotMatch(calls[0], /token|apiKey|api_key/i);
   assert.match(calls[1], /LandParcelPropertyFramework\/MapServer\/0\/query/);
   assert.match(calls[1], /DEEBING%20HEIGHTS|DEEBING\+HEIGHTS/);
@@ -151,7 +153,7 @@ test("map layers use the public services, and a tap can name the lot", () => {
   assert.match(tile, /transparent=true/);
   assert.doesNotMatch(tile, /token|apiKey/i);
   assert.match(QLD_IMAGERY_TILES, /LatestStateProgram_AllUsers\/ImageServer\/tile\/\{z\}\/\{y\}\/\{x\}$/);
-  assert.match(parcelUrl("60SP350906"), /MapServer\/8\/query/);
+  assert.match(parcelUrl("60SP350906"), /QSCF_LandParcelPropertyFramework\/MapServer\/115\/query/);
   assert.equal(parcelUrl("drop table"), "");
   assert.equal(identifyLabel({ features: [{ attributes: { lot: "60", plan: "SP350906", address: "60 Peony Lane Deebing Heights QLD" } }] }), "Lot 60 on SP350906 · 60 Peony Lane Deebing Heights QLD");
   const rings = parcelRingsLatLng({ features: [{ geometry: { rings: [[[152.76, -27.678], [152.761, -27.678], [152.761, -27.677], [152.76, -27.678]]] } }] });
@@ -180,7 +182,8 @@ test("only the office gets the check panel, and crew stay on the existing direct
   assert.match(panel, /qldglobe\.information\.qld\.gov\.au\/\?topic=property/);
   assert.doesNotMatch(panel, /\$|invoice|poAmount/);
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
-  assert.match(app, /imagery: true/);
+  assert.match(app, /readLayerFlags/);
+  assert.doesNotMatch(app, /jobQldOn = \{ imagery: true \}/);
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const op = app.slice(app.indexOf("function renderOpDetail"), app.indexOf("function opAction"));
   assert.match(op, /jobNavHref\(j\)/);
@@ -189,7 +192,91 @@ test("only the office gets the check panel, and crew stay on the existing direct
   assert.match(app, /function confirmQldJob/);
   assert.match(app, /shouldAutoVerify\(j, data\.address\)/);
   assert.match(app, /data-qld-layer/);
-  assert.match(sw, /callup-shell-v198-ors-proxy/);
+  assert.match(sw, /callup-shell-v199-qld-layers/);
   assert.match(sw, /features\/qld-globe\.js/);
   assert.doesNotMatch(sw, /spatial-gis|spatial-img|qldglobe|openstreetmap/i);
+  assert.match(sw, /if \(!sameOrigin && !sdk\) return/);
+  assert.match(op, /jobDetailMapHtml/);
+  assert.match(op, /Open in Google Maps/);
+  assert.match(app, /function opCard/);
+  const card = app.slice(app.indexOf("function opCard"), app.indexOf("function bindOp"));
+  assert.match(card, /jobNavHref\(j\)/);
+  assert.match(card, /Get directions/);
+  assert.match(card, /jobLotLabel\(j\)/);
+  assert.doesNotMatch(card, /poAmount|invoice/);
+});
+
+test("builder lot addresses and a device's layer choice", () => {
+  const parsed = parsePlaceQuery("Lot 63 (54) Peony Lane, Suburb");
+  assert.equal(parsed.lotWord, "63");
+  assert.equal(parsed.number, "54");
+  assert.equal(parsed.streetName, "Peony");
+  assert.equal(parsed.locality, "Suburb");
+  assert.equal(addressWhere(parsed), "UPPER(locality)='SUBURB' AND UPPER(street_name)='PEONY' AND lot='63' AND street_number='54'");
+  assert.equal(parsePlaceQuery("Lot 63 on SP123456").lotplan, "63SP123456");
+  assert.equal(parsePlaceQuery("Lot 63 SP123456").lotplan, "63SP123456");
+  assert.equal(addressWhere(parsePlaceQuery("Lot 63 SP123456")), "lotplan='63SP123456'");
+  const flags = defaultLayerFlags();
+  assert.deepEqual(flags, { cadastre: false, imagery: false, contours: false, flood: false });
+  const mem = { value: "", getItem() { return this.value; }, setItem(k, v) { this.value = v; } };
+  writeLayerFlags(mem, { cadastre: true, imagery: false, flood: true });
+  assert.deepEqual(readLayerFlags(mem), { cadastre: true, imagery: false, contours: false, flood: true });
+  assert.equal(QLD_LAYERS.find(layer => layer.id === "cadastre").layers, "115,0");
+  assert.equal(QLD_LAYERS.find(layer => layer.id === "contours").exportUrl.includes("Elevation/Contours"), true);
+});
+
+test("a coarse geocode falls back to QLD, and a house pin does not", async () => {
+  const calls = [];
+  const fetchImpl = async url => {
+    calls.push(String(url));
+    if (String(url).includes("findAddressCandidates")) return jsonResponse(peony);
+    return jsonResponse(peonyLot);
+  };
+  const house = await resolveSite("60 Peony Lane, Deebing Heights", {
+    fetch: fetchImpl,
+    geocode: async () => ({ lat: -27.67, lng: 152.76, source: "nominatim", precision: "point", addresstype: "house" }),
+  });
+  assert.equal(house.status, "geocoded");
+  assert.equal(house.pin.source, "nominatim");
+  assert.equal(calls.length, 0);
+  assert.equal(geocodeIsPrecise({ lat: -27.5, lng: 153, addresstype: "road", class: "highway", place_rank: 26 }), false);
+  assert.equal(geocodeIsPrecise({ lat: -27.5, lng: 153, kind: "locality" }), false);
+  const missed = await resolveSite("Lot 60 Peony Lane, Deebing Heights", {
+    fetch: fetchImpl,
+    geocode: async () => ({ lat: -27.5, lng: 153, source: "nominatim", precision: "place", addresstype: "road" }),
+  });
+  assert.equal(missed.pin.lotPlan, "60SP350906");
+  assert.ok(calls.some(url => url.includes("QldCompositeLocator")));
+  const down = await resolveSite("Lot 60 Peony Lane", {
+    fetch: async () => { throw new Error("offline"); },
+    geocode: async () => null,
+  });
+  assert.equal(down.status, "unavailable");
+  assert.equal(down.pin, null);
+});
+
+test("identify names the lot, area and locality, and Globe opens on that spot", () => {
+  const card = identifyCard({
+    features: [{ attributes: { lot: "60", plan: "SP350906", lotplan: "60SP350906", locality: "Deebing Heights", statedarea: 203, statedareaunit: "Square Meter" } }],
+  }, -27.677817, 152.759898);
+  assert.equal(card.lotPlan, "60SP350906");
+  assert.equal(card.locality, "Deebing Heights");
+  assert.equal(formatArea(203, "Square Meter"), "203 m²");
+  const html = identifyCardHtml(card);
+  assert.match(html, /Lot 60 on SP350906/);
+  assert.match(html, /203 m²/);
+  assert.match(html, /Deebing Heights/);
+  assert.match(html, /Open in Queensland Globe/);
+  assert.match(html, /lat=-27\.677817/);
+  assert.match(html, /lng=152\.759898/);
+  assert.match(qldGlobeHref(-27.677817, 152.759898), /topic=property/);
+  assert.doesNotMatch(html, /\$|invoice/);
+  const manual = verifiedGeoPatch("Lot 63 (54) Peony Lane, Suburb", { lat: -27.68, lng: 152.76, source: "manual", lot: "63", plan: "SP1", lotPlan: "63SP1" });
+  assert.equal(manual.geo.source, "manual");
+  const job = { address: manual.geo.query, geo: manual.geo };
+  assert.equal(savedPoint(job).lotPlan, "63SP1");
+  assert.equal(jobPlaceLabel(job), "Lot 63 on SP1 · Lot 63 (54) Peony Lane, Suburb");
+  assert.match(jobNavHref(job), /destination=-27\.68,152\.76/);
+  assert.match(jobMapsHref(job), /query=-27\.68,152\.76/);
+  assert.doesNotMatch(jobMapsHref(job), /Peony/);
 });

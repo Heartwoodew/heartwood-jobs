@@ -89,9 +89,9 @@ import {
   crewMapNotice, crewPinNote, homeCrewSlot, jobPoint, liveCollectionPath, liveLocationBody, locationRemindBannerHtml, mapFailureStatus, shareIndicator, shouldSendPosition,
 } from "./features/live-location.js";
 import {
-  QLD_LAYERS, exportTileUrl, identifyLabel, identifyUrl, jobNavHref, jobNavTitle, matchesHtml, parcelRingsLatLng,
-  parcelUrl, qldLayerBarHtml, qldLinksHtml, qldOfficeUser, qldPanelHtml, qldVerifiedPoint, searchQld, searchStatusText,
-  shouldAutoVerify, verifiedGeoPatch, verifiedNote, imageryTileAt,
+  QLD_LAYERS, exportTileUrl, geocodeIsPrecise, identifyCard, identifyCardHtml, identifyUrl, jobLotLabel, jobMapsHref, jobNavHref, jobNavTitle, jobPlaceLabel, matchesHtml, parcelRingsLatLng,
+  parcelUrl, qldGlobeHref, qldLayerBarHtml, qldLinksHtml, qldOfficeUser, qldPanelHtml, qldVerifiedPoint, readLayerFlags, resolveSite, savedPoint, searchQld, searchStatusText,
+  shouldAutoVerify, verifiedGeoPatch, verifiedNote, writeLayerFlags, imageryTileAt,
 } from "./features/qld-globe.js";
 import { formatMeasure } from "./features/site-measure.js";
 import { straightRuns } from "./features/site-routes.js";
@@ -251,7 +251,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v198-ors-proxy";
+let SHELL_VERSION = "callup-shell-v199-qld-layers";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -3106,10 +3106,21 @@ async function drawBestMap(plan) {
   if (ui.bestMap) { try { ui.bestMap.remove(); } catch { /* gone */ } ui.bestMap = null; }
   const map = L.map(el);
   ui.bestMap = map;
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  ui.bestQld = {};
+  const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(map);
+  const sheet = el.parentElement;
+  mountQldOnMap(map, osm, ui.bestQld, sheet);
+  if (sheet && !sheet.querySelector("[data-qld-card]")) {
+    const card = document.createElement("p");
+    card.className = "qld-card";
+    card.dataset.qldCard = "";
+    card.hidden = true;
+    const bar = sheet.querySelector(".qld-layers");
+    (bar || el).insertAdjacentElement("afterend", card);
+  }
   const estimate = ui.best && ui.best.estimate;
   if (plan.line.length > 1) {
     L.polyline(plan.line, { color: estimate ? "#8a5a2b" : "#1f2933", weight: 4, dashArray: estimate ? "7 7" : null }).addTo(map);
@@ -3125,7 +3136,8 @@ async function drawBestMap(plan) {
       L.marker(at, { icon: bestBaseIcon(L), title: "Base" }).addTo(map);
     } else {
       const pin = colourFor(stop.client, builderOpts());
-      L.marker(at, { icon: bestNumIcon(L, stop.n, pin.edge), title: stop.label || "" }).addTo(map);
+      const marker = L.marker(at, { icon: bestNumIcon(L, stop.n, pin.edge), title: stop.label || "" }).addTo(map);
+      marker.on("click", () => { if (map._qldIdentifyAt) map._qldIdentifyAt({ lat: stop.lat, lng: stop.lng }); });
     }
   }
   if (bounds.length > 1) map.fitBounds(bounds, { padding: [28, 28], maxZoom: 14 });
@@ -5312,6 +5324,22 @@ function canUpdateJobs() {
   if (myCompanyId() === "heartwood") return me.role === "admin";
   return me.role === "admin" || me.role === "manager" || me.role === "supervisor";
 }
+function qldLayerFlags() {
+  if (!ui.qldFlags) {
+    let storage = null;
+    try { storage = localStorage; } catch { storage = null; }
+    ui.qldFlags = readLayerFlags(storage);
+  }
+  return ui.qldFlags;
+}
+function rememberQldLayers() {
+  let storage = null;
+  try { storage = localStorage; } catch { storage = null; }
+  writeLayerFlags(storage, ui.qldFlags || {});
+}
+function geocodeForQld(address) {
+  return geocodeAddress(address, resolveConfig(), (url, init) => qldFetch(url, init), ms => new Promise(r => setTimeout(r, ms)));
+}
 function makeQldLayer(L, spec) {
   if (spec.kind === "basemap") {
     return L.tileLayer(spec.tileUrl, { maxZoom: spec.maxZoom || 19, attribution: spec.attribution });
@@ -5349,6 +5377,7 @@ function applyQldLayers(map, osm, store, flags, root) {
           flags.imagery = false;
           const box = root && root.querySelector('[data-qld-layer="imagery"]');
           if (box) box.checked = false;
+          if (flags === ui.qldFlags) rememberQldLayers();
           applyQldLayers(map, osm, store, flags, root);
         });
       }
@@ -5362,8 +5391,9 @@ function applyQldLayers(map, osm, store, flags, root) {
 function bindQldLayerToggles(root, flags, current) {
   if (!root) return;
   flags = flags || {};
+  root._qldCurrent = current;
   const apply = () => {
-    const now = current ? current() : null;
+    const now = root._qldCurrent ? root._qldCurrent() : null;
     if (now && now.map) applyQldLayers(now.map, now.osm, now.store || {}, flags, root);
   };
   root.querySelectorAll("[data-qld-layer]").forEach(box => {
@@ -5372,24 +5402,53 @@ function bindQldLayerToggles(root, flags, current) {
     box.dataset.bound = "1";
     box.addEventListener("change", () => {
       flags[box.dataset.qldLayer] = box.checked;
+      if (flags === ui.qldFlags) rememberQldLayers();
       apply();
     });
   });
   apply();
 }
-function watchQldIdentify(map, flags) {
+function showQldIdentify(map, flags, latlng, rootOf) {
+  if (!flags || !flags.cadastre || !latlng) return;
+  const root = typeof rootOf === "function" ? rootOf() : rootOf;
+  const card = root && root.querySelector ? root.querySelector("[data-qld-card]") : null;
+  const paint = html => {
+    if (card && card.isConnected) { card.hidden = false; card.innerHTML = html; return; }
+    if (map && map._mapPane && window.L) window.L.popup().setLatLng(latlng).setContent(html).openOn(map);
+  };
+  if (card) { card.hidden = false; card.textContent = "Looking up the lot…"; }
+  const url = identifyUrl(latlng.lat, latlng.lng);
+  const miss = () => paint(identifyCardHtml({ lat: latlng.lat, lng: latlng.lng }));
+  if (!url) { miss(); return; }
+  qldFetch(url, { headers: { Accept: "application/json" } }).then(r => r.ok ? r.json() : null).then(json => {
+    if (!map || !map._mapPane) return;
+    const found = identifyCard(json, latlng.lat, latlng.lng);
+    paint(identifyCardHtml(found || { lat: latlng.lat, lng: latlng.lng }));
+  }).catch(() => {
+    paint(`<p>Property details are unavailable.</p><a href="${qldGlobeHref(latlng.lat, latlng.lng)}" target="_blank" rel="noopener">Open in Queensland Globe</a>`);
+  });
+}
+function watchQldIdentify(map, flags, rootOf) {
   if (!map || map._qldIdentify) return;
   map._qldIdentify = true;
-  map.on("click", ev => {
-    if (!flags || !flags.cadastre || !ev || !ev.latlng) return;
-    const url = identifyUrl(ev.latlng.lat, ev.latlng.lng);
-    if (!url) return;
-    fetch(url, { headers: { Accept: "application/json" } }).then(r => r.ok ? r.json() : null).then(json => {
-      const label = identifyLabel(json);
-      if (!label || !map._mapPane) return;
-      window.L.popup().setLatLng(ev.latlng).setContent(esc(label)).openOn(map);
-    }).catch(() => {});
-  });
+  const run = latlng => showQldIdentify(map, flags, latlng, rootOf);
+  map._qldIdentifyAt = run;
+  map.on("click", ev => { if (ev && ev.latlng) run(ev.latlng); });
+}
+function ensureQldBar(root) {
+  if (!root || root.querySelector("[data-qld-layer]")) return;
+  const wrap = document.createElement("div");
+  wrap.innerHTML = qldLayerBarHtml();
+  const bar = wrap.firstElementChild;
+  const mapEl = root.querySelector("#bestmap, [data-qld-map]");
+  if (mapEl && bar) mapEl.insertAdjacentElement("afterend", bar);
+  else if (bar) root.prepend(bar);
+}
+function mountQldOnMap(map, osm, store, root) {
+  const flags = qldLayerFlags();
+  ensureQldBar(root);
+  bindQldLayerToggles(root, flags, () => ({ map, osm, store }));
+  watchQldIdentify(map, flags, () => root);
 }
 function destroyJobSiteMap() {
   if (ui.jobSiteMap) {
@@ -5451,22 +5510,34 @@ async function mountJobSiteMap(el, point, form) {
   try { L = await loadLeaflet(); }
   catch { el.hidden = true; return; }
   if (!el.isConnected) return;
-  const map = L.map(el).setView([point.lat, point.lng], 17);
+  const map = L.map(el).setView([point.lat, point.lng], point.drop ? 13 : 17);
   ui.jobSiteMap = map;
   ui.jobSiteQld = {};
-  ui.jobQldOn = { imagery: true };
   const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(map);
   ui.jobSiteOsm = osm;
-  const entry = L.marker([point.lat, point.lng], { draggable: !!form, title: "Entry" }).addTo(map);
-  ui.jobEntryMarker = entry;
-  entry.on("dragend", () => syncQldPick(form));
-  const panel = el.closest("[data-qld-panel]");
-  if (panel) panel.querySelectorAll("[data-qld-layer]").forEach(box => { box.checked = box.dataset.qldLayer === "imagery"; });
-  applyQldLayers(map, osm, ui.jobSiteQld, ui.jobQldOn, panel);
-  watchQldIdentify(map, ui.jobQldOn);
+  const panel = el.closest("[data-qld-panel]") || el.closest("[data-job-map]");
+  const placeMarker = (lat, lng) => {
+    if (ui.jobEntryMarker) { try { ui.jobEntryMarker.remove(); } catch { /* gone */ } }
+    const marker = L.marker([lat, lng], { draggable: !!form, title: "Entry" }).addTo(map);
+    ui.jobEntryMarker = marker;
+    marker.on("dragend", () => syncQldPick(form));
+    marker.on("click", () => { if (map._qldIdentifyAt) map._qldIdentifyAt(marker.getLatLng()); });
+    return marker;
+  };
+  if (!point.drop) placeMarker(point.lat, point.lng);
+  else {
+    map.on("click", ev => {
+      if (!ev.latlng || !form) return;
+      placeMarker(ev.latlng.lat, ev.latlng.lng);
+      const address = form.address ? form.address.value : "";
+      rememberQldPick(form, address, { lat: ev.latlng.lat, lng: ev.latlng.lng, source: "manual" });
+      syncQldPick(form);
+    });
+  }
+  mountQldOnMap(map, osm, ui.jobSiteQld, panel || el.parentElement);
   if (point.tipLat != null && point.tipLng != null) setTipMarker(L, map, point.tipLat, point.tipLng, form);
   if (form) bindSiteTools(form);
   const url = parcelUrl(point.lotPlan);
@@ -5546,15 +5617,23 @@ function bindQldPanel(form, job) {
   const panel = form && form.querySelector("[data-qld-panel]");
   if (!panel || panel.dataset.bound === "1") return;
   panel.dataset.bound = "1";
-  const point = qldVerifiedPoint(job);
+  const point = savedPoint(job);
   const mapEl = panel.querySelector("[data-qld-map]");
-  panel.querySelectorAll("[data-qld-layer]").forEach(box => {
-    box.addEventListener("change", () => {
-      ui.jobQldOn = ui.jobQldOn || {};
-      ui.jobQldOn[box.dataset.qldLayer] = box.checked;
-      if (ui.jobSiteMap) applyQldLayers(ui.jobSiteMap, ui.jobSiteOsm, ui.jobSiteQld || {}, ui.jobQldOn, panel);
-    });
-  });
+  const drop = panel.querySelector("[data-qld-drop]");
+  if (drop) drop.onclick = () => {
+    const address = form.address ? form.address.value.trim() : "";
+    const mapEl = panel.querySelector("[data-qld-map]");
+    if (!address) {
+      const status = panel.querySelector("[data-qld-status]");
+      if (status) status.textContent = "Type an address first.";
+      return;
+    }
+    const flags = qldLayerFlags();
+    flags.imagery = true;
+    rememberQldLayers();
+    const seed = readQldPick(form, address) || savedPoint(job) || { lat: -27.6, lng: 152.9 };
+    if (mapEl) mountJobSiteMap(mapEl, { lat: seed.lat, lng: seed.lng, drop: !readQldPick(form, address) && !savedPoint(job) }, form);
+  };
   if (point) rememberQldPick(form, job && job.address, point);
   if (point && mapEl) mountJobSiteMap(mapEl, point, form);
   const note = panel.querySelector("[data-qld-note]");
@@ -5596,25 +5675,48 @@ function bindQldPanel(form, job) {
   });
   bindSiteTools(form);
   const btn = panel.querySelector("[data-qld-check]");
-  if (btn) btn.onclick = async () => {
+  const runCheck = async () => {
     const address = form.address ? form.address.value.trim() : "";
     const status = panel.querySelector("[data-qld-status]");
     if (!address) { if (status) status.textContent = "Type an address first."; return; }
-    btn.disabled = true;
-    if (status) { status.textContent = "Checking QLD Globe…"; status.classList.remove("ok"); }
+    if (btn) btn.disabled = true;
+    if (status) { status.textContent = "Checking the address…"; status.classList.remove("ok"); }
     try {
-      const result = await searchQld(address, qldFetch);
+      const result = await resolveSite(address, { fetch: qldFetch, geocode: geocodeForQld });
+      if (!form.isConnected) return;
+      if (result && result.status === "geocoded" && result.pin) {
+        rememberQldPick(form, address, result.pin);
+        const mapEl = panel.querySelector("[data-qld-map]");
+        if (mapEl) mountJobSiteMap(mapEl, result.pin, form);
+        if (status) { status.textContent = "Pinned from the address search. Drag the pin if the gate is different."; status.classList.add("ok"); }
+        const links = panel.querySelector("[data-qld-links]");
+        if (links) links.innerHTML = qldLinksHtml(result.pin);
+        const url = identifyUrl(result.pin.lat, result.pin.lng);
+        if (url) {
+          qldFetch(url, { headers: { Accept: "application/json" } }).then(r => r.ok ? r.json() : null).then(json => {
+            const card = identifyCard(json, result.pin.lat, result.pin.lng);
+            if (!card || !form.isConnected) return;
+            const pick = readQldPick(form, address) || result.pin;
+            rememberQldPick(form, address, { ...pick, lot: card.lot, plan: card.plan, lotPlan: card.lotPlan, locality: card.locality || pick.locality, areaText: card.areaText });
+            const box = panel.querySelector("[data-qld-card]");
+            if (box) { box.hidden = false; box.innerHTML = identifyCardHtml({ ...card, lat: result.pin.lat, lng: result.pin.lng }); }
+          }).catch(() => {});
+        }
+        return;
+      }
       paintQldResult(form, result, address);
     } catch {
-      if (status) status.textContent = "QLD Globe is unavailable. The address is saved as typed.";
-    } finally { btn.disabled = false; }
+      if (status && form.isConnected) status.textContent = "QLD Globe is unavailable. The address is saved as typed.";
+    } finally { if (btn) btn.disabled = false; }
   };
+  if (btn) btn.onclick = () => { runCheck(); };
+  if (!point && job && String(job.address || "").trim()) runCheck();
 }
 function confirmQldJob(id, address) {
   if (!id || !deviceOnline()) return;
-  searchQld(address, qldFetch).then(result => {
-    const match = result && result.auto;
-    if (!match) return;
+  resolveSite(address, { fetch: qldFetch, geocode: geocodeForQld }).then(result => {
+    const match = result && (result.pin || result.auto);
+    if (!match || !geocodeIsPrecise(match)) return;
     const wanted = String(address || "").replace(/\s+/g, " ").trim().toLowerCase();
     const row = (jobs || []).find(j => j.id === id);
     if (row && String(row.address || "").replace(/\s+/g, " ").trim().toLowerCase() !== wanted) return;
@@ -5641,6 +5743,7 @@ function crewMapScreen() {
       <p id="crewmapempty" class="crew-map-note" hidden></p>
     </div>
     ${qldLayerBarHtml()}
+    <p class="qld-card" data-qld-card hidden></p>
     ${canPlanRoute(me) ? `<button type="button" class="sm-btn route-open" id="maproute">Best route</button>` : ""}
     <button type="button" class="sm-btn" id="dayruns">Show today's runs</button>
     <p class="sub">Runs are straight lines between pinned stops, not the road.</p>
@@ -5655,6 +5758,45 @@ function crewMapScreen() {
 function homeCrewCard() {
   if (homeCrewSlot(me) !== "crew") return "";
   return `<section class="hsec crew-home" aria-label="Crew on the map"><div class="hsec-h">Crew <small>last known</small></div>${crewMapScreen()}</section>`;
+}
+function jobDetailMapHtml(job) {
+  if (!savedPoint(job)) return "";
+  const lot = jobLotLabel(job);
+  return `<div class="mcard" data-job-map>
+    <div class="mlbl">Site</div>
+    ${lot ? `<p class="det-lotline">${esc(lot)}</p>` : ""}
+    <div class="qld-map det-map" data-qld-map></div>
+    ${qldLayerBarHtml()}
+    <p class="qld-card" data-qld-card hidden></p>
+  </div>`;
+}
+function destroyDetailMap() {
+  if (ui.detailMap) {
+    try { ui.detailMap.remove(); } catch { /* already gone */ }
+    ui.detailMap = null;
+  }
+  ui.detailQld = null;
+}
+async function mountDetailMap(job) {
+  const el = document.querySelector("[data-job-map] [data-qld-map]");
+  const point = savedPoint(job);
+  if (!el || !point) return;
+  destroyDetailMap();
+  let L;
+  try { L = await loadLeaflet(); }
+  catch { return; }
+  if (!el.isConnected) return;
+  const map = L.map(el).setView([point.lat, point.lng], 17);
+  ui.detailMap = map;
+  ui.detailQld = {};
+  const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  }).addTo(map);
+  const marker = L.marker([point.lat, point.lng], { title: jobLotLabel(job) || job.address || "Job" }).addTo(map);
+  marker.on("click", () => { if (map._qldIdentifyAt) map._qldIdentifyAt(marker.getLatLng()); });
+  mountQldOnMap(map, osm, ui.detailQld, el.closest("[data-job-map]"));
+  setTimeout(() => { if (ui.detailMap === map) map.invalidateSize(); }, 50);
 }
 function aerialThumbHtml(job) {
   const point = qldVerifiedPoint(job);
@@ -6040,14 +6182,12 @@ async function ensureCrewMap(model) {
   if (!ui.crewMap) {
     ui.crewMap = L.map(el);
     ui.crewQld = {};
-    ui.qldOn = ui.qldOn || {};
     const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(ui.crewMap);
     ui.crewOsm = tiles;
-    bindQldLayerToggles(el.closest(".crew-map-wrap"), ui.qldOn, () => ({ map: ui.crewMap, osm: ui.crewOsm, store: ui.crewQld }));
-    watchQldIdentify(ui.crewMap, ui.qldOn);
+    mountQldOnMap(ui.crewMap, tiles, ui.crewQld, el.closest(".crew-map-wrap"));
     let tilesOk = false;
     const crewNow = () => crewMapModel({
       locations: ui.crewLive || [], jobs: ui.crewJobs || [], today: todayStr(), day: ui.crewDay || todayStr(),
@@ -6080,11 +6220,14 @@ async function ensureCrewMap(model) {
   }
   for (const j of model.jobs || []) {
     if (j.lat == null || j.lng == null) continue;
-    const nav = jobNavHref(j);
-    const navTitle = jobNavTitle(j);
+    const src = (ui.crewJobs || []).find(row => row.id === j.id) || j;
+    const nav = jobNavHref(src);
+    const navTitle = jobNavTitle(src);
+    const lot = jobLotLabel(src);
     const pin = colourFor(j.client, builderOpts());
     const marker = L.marker([j.lat, j.lng], { icon: crewJobIcon(L, pin.edge), title: j.kind || j.label });
-    marker.bindPopup(`<b>${esc(j.label)}</b>${j.kind ? `<br>${esc(j.kind)}` : ""}${j.jobNo ? `<br>#${esc(j.jobNo)}` : ""}${j.client ? `<br>${esc(j.client)}` : ""}${j.time ? `<br>${esc(j.time)}` : ""}${j.address ? `<br>${esc(j.address)}` : ""}${nav ? `<br><a href="${esc(nav)}" target="_blank" rel="noopener"${navTitle ? ` title="${esc(navTitle)}"` : ""}>Get directions</a>` : ""}`);
+    marker.on("click", () => { if (ui.crewMap && ui.crewMap._qldIdentifyAt) ui.crewMap._qldIdentifyAt({ lat: j.lat, lng: j.lng }); });
+    marker.bindPopup(`<b>${esc(j.label)}</b>${j.kind ? `<br>${esc(j.kind)}` : ""}${j.jobNo ? `<br>#${esc(j.jobNo)}` : ""}${j.client ? `<br>${esc(j.client)}` : ""}${j.time ? `<br>${esc(j.time)}` : ""}${j.address ? `<br>${esc(j.address)}` : ""}${lot ? `<br>${esc(lot)}` : ""}${nav ? `<br><a href="${esc(nav)}" target="_blank" rel="noopener"${navTitle ? ` title="${esc(navTitle)}"` : ""}>Get directions</a>` : ""}`);
     if (j.kind) marker.bindTooltip(esc(j.kind), { permanent: true, direction: "right", offset: [10, 0], className: "job-type-tag", opacity: 1 });
     marker.addTo(ui.crewLayer);
     bounds.push([j.lat, j.lng]);
@@ -6141,16 +6284,23 @@ async function pinCrewJobs(list, generation) {
     if (hit === undefined) {
       try { hit = await geocodeAddress(job.address, cfg, fetchImpl, sleep); }
       catch { hit = null; }
+      if (hit && !geocodeIsPrecise(hit)) hit = null;
+      if (!hit) {
+        try {
+          const qld = await searchQld(job.address, fetchImpl);
+          if (qld && qld.auto) hit = qld.auto;
+        } catch { hit = null; }
+      }
       if (!hit || !Number.isFinite(+hit.lat) || !Number.isFinite(+hit.lng) || Math.abs(+hit.lat) > 90 || Math.abs(+hit.lng) > 180) hit = null;
       seenAddr.set(key, hit);
     }
     if (!crewGeoLive(generation)) { releaseCrewGeo(list.slice(i)); break; }
     if (!hit) continue;
     const current = (ui.crewJobs || []).find(row => row.id === job.id);
-    if (current && (jobPoint(current) || qldVerifiedPoint(current) || normCrewAddr(current.address) !== key)) continue;
+    if (current && (jobPoint(current) || savedPoint(current) || normCrewAddr(current.address) !== key)) continue;
     try {
       await cacheGeo(job, hit);
-      if (current) current.geo = geoPatch(job.address, hit).geo;
+      if (current) current.geo = (hit.lot || hit.lotPlan || hit.source === "qld-globe" ? verifiedGeoPatch(job.address, hit) : geoPatch(job.address, hit)).geo;
       wrote = true;
     } catch { /* a failed lookup stays unpinned */ }
   }
@@ -6456,7 +6606,7 @@ function homeRow(j) {
   const tone = builderTone(builderNameOf(j));
   return `<div class="hrow ${QCLS[q]} ${tone.cls}" data-id="${j.id}"${tone.attr}><div class="htime"><b>${esc(time || "--")}</b>${est ? `<small class="est">${esc(est)}</small>` : ""}</div>
     <div class="hbody"><div class="hcl"><span class="qdot ${QCLS[q]}"></span>${esc(j.client || "")} <span class="jn">#${esc(jobNo(j))}</span>${jobPhotosIcon(j)}</div>
-    <div class="sub">${esc(j.address || "-")}</div><div class="sub">${esc(firstLine(crewText(j.description)))}</div>
+    <div class="sub">${esc(jobPlaceLabel(j) || j.address || "-")}</div><div class="sub">${esc(firstLine(crewText(j.description)))}</div>
     <div class="sub">${names.length ? esc(names.map(label).join(", ")) : `<span class="unal">Unallocated</span>`}</div></div>
     <span class="pstack">${ipPill(j)}<span class="qpill ${QCLS[q]}">${j.status === "Done" ? "Work completed" : q}</span></span></div>`;
 }
@@ -8070,7 +8220,7 @@ function editJob(j) {
       <div class="row"><label>Contact name<input name="contactName" maxlength="80" ${inputAttrs("contactName")} value="${esc(j.contactName || j.supervisorName || "")}"></label>
         <label>Phone<input name="contactPhone" maxlength="40" ${inputAttrs("phone")} value="${esc(j.contactPhone || j.supervisorPhone || "")}"></label>
         <label>Email<input name="contactEmail" maxlength="120" ${inputAttrs("email")} value="${esc(j.contactEmail || j.clientEmail || j.supervisorEmail || "")}"></label></div>
-      ${j.address ? `<a class="sub" href="${jobNavHref(j)}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>${qldVerifiedPoint(j) ? "Get directions" : "📍 Open in Maps"}</a>` : ""}
+      ${j.address ? `<a class="sub" href="${jobNavHref(j)}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>${savedPoint(j) ? "Get directions" : "Open in Maps"}</a>${jobLotLabel(j) ? `<span class="sub"> · ${esc(jobLotLabel(j))}</span>` : ""}${savedPoint(j) ? ` · <a class="sub" href="${jobMapsHref(j)}" target="_blank" rel="noopener">Open in Google Maps</a>` : ""}` : ""}
       ${qldPanelHtml({ office: qldOfficeUser(me), job: j })}
       <h4>Job Description</h4>
       ${descriptionPickerHtml(suggest.description)}
@@ -9528,6 +9678,8 @@ function opCard(j) {
     <div class="mtime"><b>${esc(phoneTime(slot.time || j.time))}</b><small class="est" title="${esc(slot.estSource === "quote" ? "Hours from the quote" : slot.estSource === "history" ? "Median clocked time for this kind of job" : "Default for this kind of job")}">${esc(formatEstimate(slot.estHours))}</small></div>
     <div class="mbody">${ipTop(j, "sm")}<div class="mcl"><span class="qdot ${QCLS[queueOf(j)]}"></span>${esc(type)}${jobPhotosIcon(j)}</div>
       <div class="maddr">${esc(p.line || p.full || "-")}</div>
+      ${jobLotLabel(j) ? `<div class="mlot">${esc(jobLotLabel(j))}</div>` : ""}
+      <a class="mnav" href="${esc(jobNavHref(j))}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>Get directions</a>
       <div class="mdesc">${esc(p.locality || j.client || "")}</div>
       ${workAmountsHtml(j, "mamt")}
       <div class="mst ${st}">${esc(crew.length ? crew.join(", ") : "Unallocated")}<span class="sub"> · #${esc(jobNo(j))}</span></div></div>
@@ -9592,6 +9744,7 @@ function withRunOrder(list) {
   return out;
 }
 function renderOperator() {
+  destroyDetailMap();
   noteFirstScreen();
   if (me) ensureClientColours();
   closeInboxRoute();
@@ -9860,6 +10013,7 @@ function mountJobRequirements(pane, job, office) {
   return stop;
 }
 function renderOpDetail(j) {
+  destroyDetailMap();
   if (ui.stopReq) { ui.stopReq(); ui.stopReq = null; }
   const q = queueOf(j), done = j.status === "Done", started = j.status === "In progress";
   const p = phonePlace(j.address);
@@ -9882,7 +10036,9 @@ function renderOpDetail(j) {
       <div class="typepill">${esc(type)}</div>
       <h1 class="det-lot">${esc(p.head || "Job")}</h1>
       <p class="det-addr">${esc(addrLine || "-")}</p>
+      ${jobLotLabel(j) ? `<p class="det-lotline">${esc(jobLotLabel(j))}</p>` : ""}
       ${verifiedNote(j) ? `<p class="det-verified">${esc(verifiedNote(j))}</p>` : ""}
+      ${jobDetailMapHtml(j)}
       <p class="rain-flag" data-rain-for="${esc(j.id || "")}"></p>
       ${(() => { const p = qldVerifiedPoint(j); return p && p.accessNote ? `<p class="det-note">${esc(p.accessNote)}</p>` : ""; })()}
       <div class="mcard"><div class="mlbl">Client</div><div class="mval">${esc(j.client || "—")}</div><div class="supcard" data-sup="${esc(j.id)}"></div></div>
@@ -9908,6 +10064,7 @@ function renderOpDetail(j) {
       <button type="button" class="mbtn mnote op-photo" id="emailph">${ICO.photos}<span>Add photos</span></button>
       <button type="button" class="mbtn outline" id="emailjob">Email job</button>
       <a class="mcard link mbtn outline" href="${jobNavHref(j)}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>${ICO.pin}<span>Get directions</span></a>
+      <a class="mcard link mbtn outline" href="${jobMapsHref(j)}" target="_blank" rel="noopener">${ICO.pin}<span>Open in Google Maps</span></a>
     </div></div>`);
   rememberJob(j); bindMasterReturn($("#app")); $("#emailph").onclick = () => emailPhotos(j); $("#emailjob").onclick = () => { openJobEmail(j).catch(e => toast(e.message || "Couldn't open the email")); }; const startTake = $("#starttake5"); if (startTake) startTake.onclick = () => openTake5(j); wireJobReceipts(j); fillSupCard(j); watchJobPhotos(j); paintPhotoSlots();
   wireJobDocuments(document.querySelector("[data-job-docs]"), j);
@@ -9929,6 +10086,7 @@ function renderOpDetail(j) {
   if (onReq) mountJobRequirements(document.querySelector(".job-req"), j, false);
   $("#back").onclick = () => { if (ui.stopReq) { ui.stopReq(); ui.stopReq = null; } ui.opSel = null; ui.jobPane = "job"; renderOperator(); };
   fillRainFlags($("#app"));
+  mountDetailMap(j);
   $("#app").querySelectorAll("[data-act]").forEach(b => b.onclick = () => opAction(j, b.dataset.act));
 }
 const logEntry = text => ({ text, by: me.uid, byName: me.name, at: new Date().toLocaleString("en-AU", { timeZone: TZ, dateStyle: "short", timeStyle: "short" }) });
@@ -11218,7 +11376,10 @@ async function loadRunSheets(date) {
   }));
 }
 function cacheGeo(job, hit) {
-  return updateDoc(doc(db, "jobs", job.id), geoPatch(job.address, hit));
+  const patch = hit && (hit.lot || hit.lotPlan || hit.source === "qld-globe" || hit.source === "manual")
+    ? verifiedGeoPatch(job.address, hit)
+    : geoPatch(job.address, hit);
+  return updateDoc(doc(db, "jobs", job.id), patch);
 }
 ROUTE = installRouteOrder({
   db, doc, setDoc, updateDoc, serverTimestamp,
