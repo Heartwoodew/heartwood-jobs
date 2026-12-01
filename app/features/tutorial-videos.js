@@ -24,6 +24,7 @@ export const TUTORIAL_VIDEOS = Object.freeze([
   { n: 9, title: "Email a job to the client", youtubeId: "sQLnh8dBD1s", audience: "all", keywords: ["email a job", "email job", "mail the job", "other mail app", "send the job", "share the job"] },
   { n: 10, title: "Recurring jobs", youtubeId: "bgo_WB5diDU", audience: "office", keywords: ["recurring", "this job repeats", "repeating jobs", "repeating job", "stop this series", "stop a series", "stop the series", "skip this visit"] },
   { n: 11, title: "Live crew map", youtubeId: "jJ2RLxS-QrQ", audience: "office", keywords: ["crew map", "live crew map", "live crew", "who is clocked on", "who's clocked on", "clocked on right now"] },
+  { n: 12, title: "Make a guided quote", youtubeId: "JxdJoLF8SzY", audience: "office", keywords: ["quote", "quotes", "guided quote", "pricing", "estimate"] },
 ].map(v => Object.freeze({ ...v, keywords: Object.freeze([...v.keywords]) })));
 
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
