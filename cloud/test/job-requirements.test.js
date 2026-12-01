@@ -344,7 +344,7 @@ test("the office tab, the crew tab and the rules are wired, with no prices in th
   assert.match(detail, /No requirements yet|crewRequirementsHtml|mountJobRequirements/);
   assert.match(app, /planRequirementWrite\(seeded/);
   assert.match(sw, /features\/job-requirements\.js/);
-  assert.match(sw, /callup-shell-v200-background-location/);  const prod = readFileSync(new URL("../firestore.production.rules", import.meta.url), "utf8");
+  assert.match(sw, /callup-shell-v201-gods-eye/);  const prod = readFileSync(new URL("../firestore.production.rules", import.meta.url), "utf8");
   const emu = readFileSync(new URL("../emulator/firestore.rules", import.meta.url), "utf8");
   const frag = readFileSync(new URL("../production/firestore.requirements.rules", import.meta.url), "utf8");
   const slice = text => text.slice(text.indexOf("// BEGIN JOB REQUIREMENT RULES"), text.indexOf("// END JOB REQUIREMENT RULES") + "// END JOB REQUIREMENT RULES".length);

@@ -1,3 +1,22 @@
+## God's eye and site inspect (v201)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+Office (admin, manager, supervisor) get a full-screen map for one day. It shows who is clocked on, with last seen and their current or next job, that day's jobs in the builder colours, each person's planned route and the nearest tip, dump sites, and the Queensland layers. Road lines use the existing routeProxy when that filter is on. Tapping a job shows status, crew, a navigate link, and opens the job for photos and documents. Prices stay off this screen. A reassign list saves through the existing job patch when that person can already edit jobs. The list refreshes from the live listeners, and the last-seen text refreshes every 30 seconds.
+
+Site inspect opens from a job or from an address or lot/plan. It uses the Queensland address lookup, draws the lot, and samples the public QldDem service for a fall across the lot. Koala habitat, acid sulfate soils and easements are toggled from services that answered on 1 December 2026. Powerlines are not on those public services, so they stay an access note. Saving writes a PDF onto the job documents, or a pre-quote site check on the client when there is no job yet. Crew can open site inspect read-only on a job they are assigned to. They do not see prices.
+
+Service worker for this change is `callup-shell-v201-gods-eye`.
+
+Rules change is `companies/{companyId}/siteChecks/{checkId}` in `cloud/firestore.production.rules`. Office can create and read. No update and no delete. No prices. Do not publish `cloud/emulator/firestore.rules`.
+
+After review, and only when the owner says merge:
+
+1. Firestore rules, the same isolated dry-run as the other rules sections, then without `--dry-run`.
+2. Hosting, from a fresh clone of the merge commit, so phones pick up `callup-shell-v201-gods-eye`.
+
+No functions deploy. No index deploy.
+
 ## Background location while clocked on (v200)
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent. Do not upload the Android bundle and do not submit the iOS app. Nothing here writes to production.

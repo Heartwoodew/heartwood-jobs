@@ -14,7 +14,7 @@ assert.ok(helpersAt > 0 && tabsAt > helpersAt && invoiceAt > tabsAt, "quick-edit
 const helpers = app.slice(helpersAt, tabsAt);
 const tabs = app.slice(tabsAt, invoiceAt);
 
-const SHELL = "callup-shell-v200-background-location";
+const SHELL = "callup-shell-v201-gods-eye";
 test("When and Staff tiles are tappable only when canUpdateJobs is true", () => {
   assert.match(tabs, /const q = queueOf\(j\), canEditFacts = canUpdateJobs\(\);/);
   assert.match(tabs, /jobFactTile\("when", jobFactWhenInner\(j\), canEditFacts, "Edit date, start time and hours"\)/);
@@ -65,7 +65,8 @@ test("the staff picker lists active staff and the editors never show prices", ()
 });
 
 test("canUpdateJobs is unchanged: Heartwood admin only; other companies admin, manager or supervisor", () => {
-  const src = app.slice(app.indexOf("function canUpdateJobs"), app.indexOf("function crewMapScreen"));
+  const start = app.indexOf("function canUpdateJobs()");
+  const src = app.slice(start, app.indexOf("\nfunction ", start + 1));
   assert.match(src, /if \(myCompanyId\(\) === "heartwood"\) return me\.role === "admin"/);
   assert.match(src, /return me\.role === "admin" \|\| me\.role === "manager" \|\| me\.role === "supervisor"/);
   assert.doesNotMatch(src, /labourer|operator|crew/);
