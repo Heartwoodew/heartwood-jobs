@@ -34,7 +34,7 @@ export function inviteLockDocId(row, seen) {
 export function dispatchRoster(rows, companyId, heartwoodOwnerUid = "1JKLsoxkQNfkphBBO0vDz2ziEyj2") {
   const id = companyId || "heartwood";
   const list = (rows || []).filter(person => {
-    if (!person) return false;
+    if (!person || person.removedAt) return false;
     if (CREW_ROLES.includes(person.role) || person.role === "supervisor" || person.role === "manager") return true;
     return id !== "heartwood" && person.role === "admin";
   });
@@ -422,6 +422,7 @@ export function mergeStaffRoster(logins, invites, { now = new Date(), companyId 
       hasLogin: true,
       invite: null,
       loginFirst: true,
+      removed: !!row.removedAt,
     });
   }
 
@@ -486,7 +487,10 @@ export function mergeStaffRoster(logins, invites, { now = new Date(), companyId 
       if (!node.invite) continue;
       invite = invite ? betterOpenInvite(invite, node.invite, now) : node.invite;
     }
-    const hasLogin = group.some(node => node.hasLogin);
+    // An accepted invite with no login still counts as active. A removed login does not,
+    // so that old invite cannot put them back on the active list.
+    const removedLogin = group.some(node => node.removed);
+    const hasLogin = group.some(node => node.hasLogin) && !removedLogin;
     const view = invite ? rosterInviteStatus(invite, now) : "";
     let status = "active";
     if (!hasLogin) {
@@ -551,7 +555,9 @@ export function inviteEmailLine(status) {
   return "The invite email didn't go through. Copy the link and send it to them yourself (text or email).";
 }
 
-export function staffViewHtml(invites, { now = new Date(), error = "", origin = HEARTWOOD_APP_ORIGIN, emailStatus = null, roles = SUPERVISOR_INVITE_ROLES, titles = null, logins = null, companyId = "", loginsNote = "", resetPasswords = false, viewerUid = "", remindGps = false, locations = null, clockOnAdmin = false, clockMutes = null } = {}) {
+const PROTECTED_STAFF = new Set([ALEX_UID, PATRICK_UID, "38SU5waAy4f9UI9N6JTqDMaYpQg2"]);
+
+export function staffViewHtml(invites, { now = new Date(), error = "", origin = HEARTWOOD_APP_ORIGIN, emailStatus = null, roles = SUPERVISOR_INVITE_ROLES, titles = null, logins = null, companyId = "", loginsNote = "", resetPasswords = false, viewerUid = "", remindGps = false, locations = null, clockOnAdmin = false, clockMutes = null, canRemove = false } = {}) {
   const offer = INVITE_ROLES.filter(r => (roles || []).includes(r));
   const titleRows = (Array.isArray(titles) ? titles : []).filter(t => t && offer.includes(t.level) && t.name && t.id);
   const rows = mergeStaffRoster(logins || [], invites || [], { now, companyId });
@@ -565,6 +571,8 @@ export function staffViewHtml(invites, { now = new Date(), error = "", origin = 
     const remind = remindGps === true && !!gps && !gps.sharing;
     const clock = clockOnAdmin === true && row.status === "active" && row.uid && receivesClockOnReminder(row.role);
     const clockOn = clock && !(clockMutes && clockMutes[row.uid] === true);
+    const removeMember = canRemove === true && row.status === "active" && row.uid && row.uid !== String(viewerUid || "") && !PROTECTED_STAFF.has(row.uid);
+    const removeInvite = canRemove === true && (row.status === "pending" || row.status === "expired") && row.inviteId;
     const tags = (row.tags || []).map(tag => `<span class="skill-tag">${esc(tag)}</span>`).join("");
     const mail = emailStatus && row.status === "pending"
       ? `<div class="sub invite-mail" data-invite-mail="${esc((emailStatus[row.inviteId] && emailStatus[row.inviteId].delivery) || "checking")}">${esc(inviteEmailLine(emailStatus[row.inviteId] || null))}</div>`
@@ -579,11 +587,13 @@ export function staffViewHtml(invites, { now = new Date(), error = "", origin = 
         ${mail}
         ${link ? `<p class="invite-link">${esc(link)}</p>` : ""}
       </div>
-      ${actions || reset || remind ? `<div class="inviteacts">
+      ${actions || reset || remind || removeMember || removeInvite ? `<div class="inviteacts">
         ${actions && link ? `<button type="button" data-invite-copy="${esc(link)}">Copy link</button>` : ""}
         ${actions ? `<button type="button" data-invite-resend="${esc(row.inviteId)}">Resend</button>
         <button type="button" data-invite-cancel="${esc(row.inviteId)}">Cancel</button>` : ""}
+        ${removeInvite ? `<button type="button" data-remove-invite="${esc(row.inviteId)}" data-remove-name="${esc(row.name)}">Remove from company</button>` : ""}
         ${reset ? `<button type="button" data-password-reset="${esc(row.uid)}" data-password-reset-name="${esc(row.name)}">Send password reset</button>` : ""}
+        ${removeMember ? `<button type="button" data-remove-staff="${esc(row.uid)}" data-remove-name="${esc(row.name)}">Remove from company</button>` : ""}
         ${remind ? `<button type="button" data-gps-remind="${esc(row.uid)}" data-gps-remind-name="${esc(row.name)}">Remind to turn on GPS</button>` : ""}
       </div>` : ""}
     </article>`;
@@ -604,7 +614,25 @@ export function staffViewHtml(invites, { now = new Date(), error = "", origin = 
       <p id="inviteerr" class="err">${esc(error ? inviteFailureText(error) : "")}</p>
     </form>
     ${note ? `<p class="sub">${esc(note)}</p>` : ""}
-    <div class="invitelist">${cards || `<p class="muted">No staff yet.</p>`}</div>`;
+    <div class="invitelist">${cards || `<p class="muted">No staff yet.</p>`}</div>
+    ${canRemove === true ? removedStaffHtml(logins, companyId) : ""}`;
+}
+
+function removedStaffHtml(logins, companyId) {
+  const want = String(companyId || "").trim();
+  const rows = (logins || []).filter(row => row && row.removedAt && row.uid && (!want || rosterCompanyId(row) === want));
+  rows.sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "en"));
+  const cards = rows.map(row => `<article class="inviterow" data-staff-status="removed" data-staff-uid="${esc(row.uid)}">
+      <div>
+        <b>${esc(row.name || "Staff")}</b>
+        <div class="sub">${esc(rosterDetail(row))}</div>
+        <div class="sub staff-status">Removed${formatWhen(row.removedAt) ? " · " + esc(formatWhen(row.removedAt)) : ""}</div>
+      </div>
+      <div class="inviteacts"><button type="button" data-staff-restore="${esc(row.uid)}" data-restore-name="${esc(row.name || "Staff")}">Add back</button></div>
+    </article>`).join("");
+  return `<h2>Removed staff</h2>
+    <p class="sub">These people can't open this company. Their past timesheets, jobs, photos, receipts and leave stay on record.</p>
+    <div class="invitelist">${cards || `<p class="muted">No one has been removed.</p>`}</div>`;
 }
 
 export function acceptScreenModel(preview, now = new Date()) {

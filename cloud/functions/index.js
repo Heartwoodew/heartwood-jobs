@@ -22,6 +22,11 @@
  * GPS sharing on. Admins and supervisors only. It sends one web push and writes
  * users/{uid}/locationNotices/current. One reminder per person each 30 minutes.
  *
+ * removeCompanyStaff and restoreCompanyStaff are admin-only. They soft-remove a
+ * person from the caller's company (removedAt, removedBy) or put them back.
+ * They do not delete the Auth login, timesheets, jobs, photos, receipts or leave.
+ * Future jobs are unassigned. Pending invites are cancelled by the same callable.
+ *
  * sendJobEmail emails one job. The default From is "<Company> via CallUp
  * <noreply@callupapp.com.au>". A per-company override is the non-secret env var
  * JOB_EMAIL_FROM_OVERRIDES, used only when that address's domain is in
@@ -98,6 +103,8 @@ import {
   shouldQueueInviteEmail,
 } from "./shared/staff-invites.js";
 import { claimInviteDocument } from "./invite-claim.js";
+import { runRemoveStaff, runRestoreStaff, billableStaffCount, removalMessage } from "./shared/remove-staff.js";
+import { removalDeps } from "./remove-staff-apply.js";
 import { adminSendPasswordReset as sendPasswordReset, rateDecision, resetFailureText } from "./password-reset.js";
 import {
   remindLocationSharing as sendLocationReminder,
@@ -468,6 +475,51 @@ export const remindLocationSharing = onCall(
   },
 );
 
+function removalError(result) {
+  const reason = result && result.reason;
+  const code = reason === "unauthenticated" ? "unauthenticated"
+    : reason === "not-found" ? "not-found"
+    : reason === "invite-closed" || reason === "not-removed" ? "failed-precondition"
+    : "permission-denied";
+  return new HttpsError(code, (result && result.message) || removalMessage(reason));
+}
+
+export const removeCompanyStaff = onCall({ region: INVITE_REGION }, async request => {
+  if (!request.auth || !request.auth.uid) throw new HttpsError("unauthenticated", removalMessage("unauthenticated"));
+  if (process.env.NODE_TEST_CONTEXT) throw new HttpsError("failed-precondition", removalMessage(""));
+  ensureAdmin();
+  const db = getFirestore();
+  const result = await runRemoveStaff({
+    callerUid: request.auth.uid,
+    targetUid: request.data && request.data.uid,
+    inviteId: request.data && request.data.inviteId,
+    companyId: request.data && request.data.companyId,
+    confirm: request.data && request.data.confirm === true,
+  }, removalDeps(db));
+  if (!result || !result.ok) throw removalError(result);
+  return {
+    ok: true,
+    preview: result.preview === true,
+    kind: result.kind,
+    name: result.name,
+    companyName: result.companyName,
+    futureJobs: result.futureJobs || 0,
+  };
+});
+
+export const restoreCompanyStaff = onCall({ region: INVITE_REGION }, async request => {
+  if (!request.auth || !request.auth.uid) throw new HttpsError("unauthenticated", removalMessage("unauthenticated"));
+  if (process.env.NODE_TEST_CONTEXT) throw new HttpsError("failed-precondition", removalMessage(""));
+  ensureAdmin();
+  const db = getFirestore();
+  const result = await runRestoreStaff({
+    callerUid: request.auth.uid,
+    targetUid: request.data && request.data.uid,
+  }, removalDeps(db));
+  if (!result || !result.ok) throw removalError(result);
+  return { ok: true, name: result.name, companyName: result.companyName };
+});
+
 function jobTenantId(job) {
   const tenant = job && typeof job.tenantId === "string" ? job.tenantId.trim() : "";
   if (tenant) return tenant;
@@ -742,7 +794,7 @@ async function billingContext(uid, companyId) {
   return {
     company: companySnap.exists ? companySnap.data() : null,
     profile: profileSnap.exists ? profileSnap.data() : null,
-    staffCount: staffSnap.size,
+    staffCount: billableStaffCount(staffSnap.docs),
   };
 }
 
@@ -975,7 +1027,7 @@ export const syncStripeStaff = onDocumentWritten(
       const snap = await db.collection("companies").doc(companyId).get();
       if (!snap.exists) continue;
       const staff = await db.collection("users").where("companyId", "==", companyId).get();
-      await syncStaffQuantity({ companyId, company: snap.data(), staffCount: staff.size, stripe, prices: currentPrices() });
+      await syncStaffQuantity({ companyId, company: snap.data(), staffCount: billableStaffCount(staff.docs), stripe, prices: currentPrices() });
     }
   },
 );

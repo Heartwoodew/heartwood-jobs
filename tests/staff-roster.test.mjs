@@ -122,6 +122,19 @@ test("the staff screen shows status, sent date and details, and does not show ra
   assert.equal(html.match(/data-staff-email="sam.lee@example.com"/g).length, 1);
 });
 
+test("a removed login stays off the active list, and an accepted invite with no login stays active", () => {
+  const rows = mergeStaffRoster(
+    [{ uid: "gone", name: "Sam Lee", email: "sam.lee@example.com", role: "operator", companyId: "bravo", removedAt: "2026-11-20T00:00:00.000Z" }],
+    [
+      invite({ id: "acc", name: "Sam Lee", email: "sam.lee@example.com", status: "accepted", acceptedUid: "gone", companyId: "bravo", tenantId: "bravo" }),
+      invite({ id: "only", name: "Casey Nguyen", email: "casey.nguyen@example.com", status: "accepted", companyId: "bravo", tenantId: "bravo" }),
+    ],
+    { now: NOW, companyId: "bravo" },
+  );
+  assert.equal(rows.some(row => row.uid === "gone" || row.email === "sam.lee@example.com"), false);
+  assert.equal(rows.find(row => row.email === "casey.nguyen@example.com").status, "active");
+});
+
 test("the invite lock is per company, and the owner is assignable outside Heartwood", () => {
   assert.equal(inviteLockId("acme", "Sam@Example.com"), "acme:sam@example.com");
   assert.equal(inviteLockId("bravo", "sam@example.com"), "bravo:sam@example.com");

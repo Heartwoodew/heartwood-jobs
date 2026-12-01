@@ -37,7 +37,8 @@ service cloud.firestore {
       let grant = /databases/$(database)/documents/heartwoodAdmins/$(request.auth.uid);
       let user = /databases/$(database)/documents/users/$(request.auth.uid);
       return exists(grant) && get(grant).data.get("role", "") == "admin"
-        && exists(user) && docCompany(get(user).data) == "heartwood" && get(user).data.get("role", "") == "admin";
+        && exists(user) && docCompany(get(user).data) == "heartwood" && get(user).data.get("role", "") == "admin"
+        && get(user).data.get("removedAt", null) == null;
     }
     function isOwner() { return request.auth != null && request.auth.uid == "1JKLsoxkQNfkphBBO0vDz2ziEyj2"; }
     function isSync() { return request.auth != null && request.auth.uid == "38SU5waAy4f9UI9N6JTqDMaYpQg2"; }
@@ -45,7 +46,8 @@ service cloud.firestore {
     // Keep in step with XERO_UIDS in app.js. Alex + Patrick.
     function isOperator() {
       return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ["operator", "labourer"];
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ["operator", "labourer"]
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("removedAt", null) == null;
     }
     // Heartwood supervisors do the same field writes as operators, on Heartwood jobs they are
     // assigned to only. Reads of Heartwood jobs are already heartwoodOfficeRead (capacity).
@@ -55,6 +57,7 @@ service cloud.firestore {
     function isFieldSupervisor() {
       return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("role", "") == "supervisor"
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("removedAt", null) == null
         && notOtherCompany();
     }
 
@@ -115,11 +118,11 @@ service cloud.firestore {
       return session != "" ? session
         : (isAlex() || isPatrick())
         ? "heartwood"
-        : (hasProfile() && "companyId" in profile() && profile().companyId is string && profile().companyId.size() > 0
+        : (hasProfile() && profile().get("removedAt", null) == null && "companyId" in profile() && profile().companyId is string && profile().companyId.size() > 0
           ? profile().companyId
-          : (hasProfile() && "tenantId" in profile() && profile().tenantId is string && profile().tenantId.size() > 0
+          : (hasProfile() && profile().get("removedAt", null) == null && "tenantId" in profile() && profile().tenantId is string && profile().tenantId.size() > 0
             ? profile().tenantId
-            : (hasProfile() ? "heartwood" : "")));
+            : (hasProfile() && profile().get("removedAt", null) == null ? "heartwood" : "")));
     }
     // Referral code, referredBy and reward fields are written by Cloud Functions only.
     // A client cannot set them at create, and cannot add or change a referral after the company exists.
@@ -583,13 +586,15 @@ service cloud.firestore {
         let user = /databases/$(database)/documents/users/$(request.auth.uid);
         let has = signedIn() && exists(user);
         let data = has ? get(user).data : null;
-        let role = data != null ? data.get("role", "") : "";
-        let companyId = data != null ? data.get("companyId", "") : "";
-        let tenantId = data != null ? data.get("tenantId", "") : "";
-        let bootstrap = signedIn() && request.auth.uid in ["1JKLsoxkQNfkphBBO0vDz2ziEyj2", "38SU5waAy4f9UI9N6JTqDMaYpQg2", "R7t41e54Ykcdk9WPdVZnDd697iI2"];
-        let company = bootstrap ? "heartwood"
+      let role = data != null ? data.get("role", "") : "";
+      let companyId = data != null ? data.get("companyId", "") : "";
+      let tenantId = data != null ? data.get("tenantId", "") : "";
+      let removed = data != null && data.get("removedAt", null) != null;
+      let bootstrap = signedIn() && request.auth.uid in ["1JKLsoxkQNfkphBBO0vDz2ziEyj2", "38SU5waAy4f9UI9N6JTqDMaYpQg2", "R7t41e54Ykcdk9WPdVZnDd697iI2"];
+      let company = bootstrap ? "heartwood"
+        : (removed ? ""
           : (companyId is string && companyId.size() > 0 ? companyId
-            : (tenantId is string && tenantId.size() > 0 ? tenantId : (has ? "heartwood" : "")));
+            : (tenantId is string && tenantId.size() > 0 ? tenantId : (has ? "heartwood" : ""))));
         let grant = /databases/$(database)/documents/heartwoodAdmins/$(request.auth.uid);
         let granted = !bootstrap && has && exists(grant) && get(grant).data.get("role", "") == "admin" && role == "admin" && company == "heartwood";
         return { "listed": bootstrap || granted, "role": role, "company": company, "ok": signedIn() };
@@ -743,6 +748,14 @@ service cloud.firestore {
           && skillItem(list, 4) && skillItem(list, 5) && skillItem(list, 6) && skillItem(list, 7)
           && skillItem(list, 8) && skillItem(list, 9) && skillItem(list, 10) && skillItem(list, 11);
       }
+      function removalKeySame(key) {
+        return (!(key in docData()) && !(key in prevData()))
+          || ((key in docData()) && (key in prevData()) && docData()[key] == prevData()[key]);
+      }
+      function removalFieldsSame() {
+        return removalKeySame("removedAt") && removalKeySame("removedBy")
+          && removalKeySame("removedCompanyName") && removalKeySame("restoredAt") && removalKeySame("restoredBy");
+      }
       function staffEditOk(uid) {
         return signedIn() && request.auth.uid != uid && hasProfile()
           && (profile().get("role", "") == "admin" || (profile().get("role", "") == "manager" && prevData().get("role", "") != "admin"))
@@ -764,6 +777,7 @@ service cloud.firestore {
       // Skill and licence tags are informational. The person can change only that list.
       allow update: if signedIn() && request.auth.uid == uid
         && companyOpen(docCompany(prevData()))
+        && prevData().get("removedAt", null) == null
         && docData().diff(prevData()).affectedKeys().hasOnly(["skills"])
         && skillsOk(docData().skills);
       // Admin or manager sets the job title and permission level, up to their own level. Not an admin, unless the editor is an admin.
@@ -777,13 +791,13 @@ service cloud.firestore {
       allow get: if heartwoodManager() && docCompany(prevData()) == "heartwood";
       allow list: if heartwoodManager() && prevData().companyId == "heartwood";
       allow create: if isAdmin() && docCompany(docData()) == "heartwood" && lockedProfileOk(uid);
-      allow update: if isAdmin() && docCompany(prevData()) == "heartwood" && docCompany(docData()) == "heartwood" && lockedProfileOk(uid);
+      allow update: if isAdmin() && docCompany(prevData()) == "heartwood" && docCompany(docData()) == "heartwood" && lockedProfileOk(uid) && removalFieldsSame();
       allow delete: if isAdmin() && docCompany(prevData()) == "heartwood";
       // Platform owner (Alex, verified email): TEST companies only (open-as-test session, demo staff reset).
       allow get, delete: if platformOwner() && testCompanyId(docCompany(prevData()));
       allow list: if platformOwner() && sessionCompany() != "" && prevData().companyId == sessionCompany();
       allow create: if platformOwner() && testCompanyId(docCompany(docData())) && lockedProfileOk(uid);
-      allow update: if platformOwner() && testCompanyId(docCompany(prevData())) && docCompany(docData()) == docCompany(prevData()) && lockedProfileOk(uid);
+      allow update: if platformOwner() && testCompanyId(docCompany(prevData())) && docCompany(docData()) == docCompany(prevData()) && lockedProfileOk(uid) && removalFieldsSame();
       // CallUp self-signup: the new owner writes their own admin profile for the company they just created.
       allow create: if signedIn() && request.auth.uid == uid && lockedProfileOk(uid) && ownerProfileCreate();
       // Company admins and supervisors (not Heartwood, which uses isAdmin above) read their own company's staff.
@@ -927,9 +941,11 @@ service cloud.firestore {
       let role = data != null ? data.get("role", "") : "";
       let actorCompany = data != null ? data.get("companyId", "") : "";
       let actorTenant = data != null ? data.get("tenantId", "") : "";
+      let removed = data != null && data.get("removedAt", null) != null;
       let company = bootstrap ? "heartwood"
-        : (actorCompany is string && actorCompany.size() > 0 ? actorCompany
-          : (actorTenant is string && actorTenant.size() > 0 ? actorTenant : (has ? "heartwood" : "")));
+        : (removed ? ""
+          : (actorCompany is string && actorCompany.size() > 0 ? actorCompany
+            : (actorTenant is string && actorTenant.size() > 0 ? actorTenant : (has ? "heartwood" : ""))));
       return { "role": role, "company": company, "ok": signedIn() && (bootstrap || has) };
     }
     function jobAccessGate(jobId) {
@@ -1307,7 +1323,9 @@ service cloud.firestore {
         && docData().status == "queued" && docData().companyId == callerCompany()
         && receiptMeasureOk(docData())
         && !veoliaPaidPersonally(docData());
-      allow read: if isOwner() || isSync() || (signedIn() && prevData().uid == request.auth.uid);
+      allow read: if isOwner() || isSync() || (signedIn() && prevData().uid == request.auth.uid
+        && (!exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("removedAt", null) == null));
       allow read: if companyStaff() && prevData().uid == request.auth.uid && docCompany(prevData()) == callerCompany();
       allow update: if (isOwner() || isSync())
         && (!veoliaPaidPersonally(docData()) || veoliaPaidPersonally(prevData()));
@@ -1351,7 +1369,10 @@ service cloud.firestore {
     // (works for not-yet-created docs) and can't set the "sent" fields; Alex (owner) + the box read all, and Alex marks sent.
     match /timesheets/{tid} {
       function mine() { return signedIn() && tid.matches(request.auth.uid + "_[0-9]{4}-[0-9]{2}-[0-9]{2}"); }
-      allow read: if isSync() || (mine() && (resource == null || companyOpen(prevData().get("companyId", "heartwood"))));
+      allow read: if isSync() || (mine()
+        && (!exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("removedAt", null) == null)
+        && (resource == null || companyOpen(prevData().get("companyId", "heartwood"))));
       allow get: if isOwner() && docCompany(prevData()) == "heartwood";
       allow list: if isOwner() && prevData().companyId == "heartwood";
       // Workers write their own sheet through the TIMESHEET RULES block below (tsWorkerCreate / tsWorkerUpdate), which
@@ -1375,11 +1396,15 @@ service cloud.firestore {
       return signedIn() && c != "heartwood"
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && incProfileCompany() == c
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("removedAt", null) == null
         && companyNotPaused(c);
     }
     // True for Heartwood staff and the box (no profile); false for staff of any other company.
+    // A removed Heartwood profile is not staff.
     function notOtherCompany() {
-      return !exists(/databases/$(database)/documents/users/$(request.auth.uid)) || incProfileCompany() == "heartwood";
+      return !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        || (incProfileCompany() == "heartwood"
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("removedAt", null) == null);
     }
     match /incidentCounter/{id} {
       allow read: if id != "main" && incStaffOf(id);
@@ -1423,7 +1448,9 @@ service cloud.firestore {
         && docData().type in ["Incident", "Near miss", "Hazard", "Injury", "Property damage"]
         && !docData().keys().hasAny(["closedBy", "closedAt", "closedByName"]);
       // Heartwood admins read and investigate Heartwood incidents only; other companies' reports stay with that company.
-      allow read: if isSync() || (signedIn() && prevData().reportedBy == request.auth.uid);
+      allow read: if isSync() || (signedIn() && prevData().reportedBy == request.auth.uid
+        && (!exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("removedAt", null) == null));
       allow get: if isAdmin() && docCompany(prevData()) == "heartwood";
       allow list: if isAdmin() && prevData().companyId == "heartwood";
       allow update: if (isAdmin() && docCompany(prevData()) == "heartwood" && docData().diff(prevData()).affectedKeys().hasOnly(
@@ -2403,7 +2430,8 @@ service cloud.firestore {
             ? incStaffOf(docData().companyId)
             : (docData().companyId == prevData().companyId
               && (prevData().uid == request.auth.uid
-                || (hasProfile() && profile().get("role", "") == "admin"
+                ? (hasProfile() && profile().get("removedAt", null) == null)
+                : (hasProfile() && profile().get("role", "") == "admin"
                   && profile().get("companyId", "") == prevData().companyId))));
       }
       function tsCompanySent() {
@@ -2574,7 +2602,7 @@ service cloud.firestore {
 
       allow get: if tsHeartwoodAdmin() && docCompany(prevData()) == "heartwood";
       allow list: if tsHeartwoodAdmin() && prevData().companyId == "heartwood";
-      allow read: if signedIn() && (
+      allow read: if signedIn() && (!hasProfile() || profile().get("removedAt", null) == null) && (
         (resource == null && id.matches('^' + request.auth.uid + '_[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
         || (resource != null && prevData().uid == request.auth.uid && companyOpen(prevData().get("companyId", "heartwood")))
       );
@@ -3281,7 +3309,8 @@ service cloud.firestore {
           }
 
     function inviteCallerTenant() {
-            return isAlex() || isPatrick() ? "heartwood" : ((signedIn() && hasProfile()) ? docCompany(profile()) : ((isAlex() || isPatrick()) ? "heartwood" : ""));
+            return isAlex() || isPatrick() ? "heartwood"
+              : ((signedIn() && hasProfile() && profile().get("removedAt", null) == null) ? docCompany(profile()) : "");
           }
 
     function inviteFullAdmin() {
@@ -3295,7 +3324,7 @@ service cloud.firestore {
     function lvHeartwood() {
             return signedIn() && (
               isAlex() || isPatrick() || (
-                hasProfile() && docCompany(profile()) == "heartwood"
+                hasProfile() && profile().get("removedAt", null) == null && docCompany(profile()) == "heartwood"
               )
             );
           }
@@ -3414,7 +3443,7 @@ service cloud.firestore {
               && tenantId.matches('^[a-z0-9][a-z0-9-]{0,39}$')
               && (
                 ((isAlex() || isPatrick()) && tenantId == "heartwood")
-                || (hasProfile() && docCompany(profile()) == tenantId)
+                || (hasProfile() && profile().get("removedAt", null) == null && docCompany(profile()) == tenantId)
               );
           }
 
@@ -3426,7 +3455,8 @@ service cloud.firestore {
           }
 
     function chatCallerTenant() {
-            return ((signedIn() && hasProfile()) ? docCompany(profile()) : ((isAlex() || isPatrick()) ? "heartwood" : ""));
+            return (isAlex() || isPatrick()) ? "heartwood"
+              : ((signedIn() && hasProfile() && profile().get("removedAt", null) == null) ? docCompany(profile()) : "");
           }
 
     function chatCanSeeJob(tenantId, jobId) {
@@ -3460,7 +3490,9 @@ service cloud.firestore {
           }
 
     function chatAccountTenant() {
-            return (signedIn() && hasProfile()) ? docCompany(profile()) : "heartwood";
+            return (signedIn() && hasProfile())
+              ? (profile().get("removedAt", null) != null ? "" : docCompany(profile()))
+              : "heartwood";
           }
 
     function chatJobTenant(jobId) {
