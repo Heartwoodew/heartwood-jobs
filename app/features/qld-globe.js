@@ -22,6 +22,17 @@ export const QLD_CADASTRE_EXPORT = GIS + "/PlanningCadastre/LandParcelPropertyFr
 export const QLD_CONTOURS_EXPORT = GIS + "/Elevation/Contours/MapServer/export";
 export const QLD_FLOOD_EXPORT = GIS + "/FloodCheck/RapidHazardAssessment/MapServer/export";
 export const QLD_IMAGERY_TILES = IMG + "/Basemaps/LatestStateProgram_AllUsers/ImageServer/tile/{z}/{y}/{x}";
+
+/** One aerial tile centred on a pin, for the photo strip. Img tags need no CORS. */
+export function imageryTileAt(lat, lng, zoom = 18) {
+  const la = +lat, ln = +lng, z = zoom | 0;
+  if (!Number.isFinite(la) || !Number.isFinite(ln) || z < 1 || z > 20) return "";
+  const n = 2 ** z;
+  const x = Math.floor((ln + 180) / 360 * n);
+  const rad = la * Math.PI / 180;
+  const y = Math.floor((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * n);
+  return QLD_IMAGERY_TILES.replace("{z}", String(z)).replace("{x}", String(x)).replace("{y}", String(y));
+}
 export const QLD_GLOBE_HREF = "https://qldglobe.information.qld.gov.au/?topic=property";
 
 const POINT_TYPES = new Set(["PointAddress", "StreetAddress", "Subaddress", "StreetAddressExt"]);
@@ -552,6 +563,11 @@ export function qldPanelHtml({ office, job } = {}) {
     <p class="sub">Aerial shows the lot. Drag the pin to the gate. Navigate uses that pin.</p>
     <label class="qld-note">Access note<input data-qld-note maxlength="160" value="${esc(point && point.accessNote || "")}" placeholder="Enter off the back lane"></label>
     <button type="button" class="sm-btn" data-qld-tip>${point && point.tipLat != null ? "Clear tip / stockpile" : "Mark tip / stockpile"}</button>
+    <button type="button" class="sm-btn" data-qld-measure>Measure</button>
+    <button type="button" class="sm-btn" data-qld-sentinel>Latest Sentinel-2</button>
+    <p class="qld-tool" data-qld-tool></p>
+    <p class="qld-rain" data-qld-rain></p>
+    <img class="qld-sentinel" data-qld-sentinel-img alt="Latest Sentinel-2 preview" hidden>
     ${qldLayerBarHtml()}
     <p class="qld-links" data-qld-links>${point ? linksHtml(point) : qldLinksHtml(null)}</p>
   </div>`;

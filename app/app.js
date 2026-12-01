@@ -86,8 +86,12 @@ import {
 import {
   QLD_LAYERS, exportTileUrl, identifyLabel, identifyUrl, jobNavHref, jobNavTitle, matchesHtml, parcelRingsLatLng,
   parcelUrl, qldLayerBarHtml, qldLinksHtml, qldOfficeUser, qldPanelHtml, qldVerifiedPoint, searchQld, searchStatusText,
-  shouldAutoVerify, verifiedGeoPatch, verifiedNote,
+  shouldAutoVerify, verifiedGeoPatch, verifiedNote, imageryTileAt,
 } from "./features/qld-globe.js";
+import { formatMeasure } from "./features/site-measure.js";
+import { straightRuns } from "./features/site-routes.js";
+import { forecastUrl, rainCacheKey, rainHelpText, summariseForecast, RAIN_CACHE_MS, MET_CREDIT } from "./features/site-weather.js";
+import { lotBox, searchBody, pickScene, STAC_SEARCH, COPERNICUS_CREDIT } from "./features/site-satellite.js";
 import {
   clientErrorPayload, clientErrorScreen, clientErrorText, clientErrorWorthSending, clientErrorWriteDenied, clientErrorsHtml, createClientErrorGate,
 } from "./features/client-errors.js";
@@ -241,7 +245,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v193-qld-globe";
+let SHELL_VERSION = "callup-shell-v194-site-weather";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -498,11 +502,18 @@ function showAccountChrome(on) {
   $("#ticketbtn")?.classList.toggle("hidden", !(on && me));
 }
 function helpContext() {
+  const rainJobs = Object.entries(ui.rainByJob || {}).map(([id, row]) => ({
+    id, date: row.date || "", label: row.label || "", address: row.address || "",
+    flag: row.flag || "", text: row.text || "", assigned: row.assigned || [],
+  }));
   return {
     role: me && me.role,
     staffRole: me && me.staffRole,
     canSeeMoney: typeof canSeeMoney === "function" ? canSeeMoney() : false,
     companyId: typeof myCompanyId === "function" ? myCompanyId() : "",
+    uid: me && me.uid,
+    today: todayStr(),
+    rainJobs,
   };
 }
 function paintHelpAnswer(answer) {
@@ -5057,12 +5068,14 @@ async function mountJobSiteMap(el, point, form) {
   applyQldLayers(map, osm, ui.jobSiteQld, ui.jobQldOn, panel);
   watchQldIdentify(map, ui.jobQldOn);
   if (point.tipLat != null && point.tipLng != null) setTipMarker(L, map, point.tipLat, point.tipLng, form);
+  if (form) bindSiteTools(form);
   const url = parcelUrl(point.lotPlan);
   if (url) {
     qldFetch(url, { headers: { Accept: "application/json" } }).then(r => r.ok ? r.json() : null).then(json => {
       if (!json || ui.jobSiteMap !== map) return;
       const rings = parcelRingsLatLng(json);
       if (!rings.length) return;
+      ui.jobRings = rings;
       const poly = L.polygon(rings, { color: "#8a5a2b", weight: 2, fillOpacity: 0.18 }).addTo(map);
       map.fitBounds(poly.getBounds(), { padding: [16, 16], maxZoom: 18 });
     }).catch(() => {});
@@ -5181,6 +5194,7 @@ function bindQldPanel(form, job) {
       status.classList.remove("ok");
     }
   });
+  bindSiteTools(form);
   const btn = panel.querySelector("[data-qld-check]");
   if (btn) btn.onclick = async () => {
     const address = form.address ? form.address.value.trim() : "";
@@ -5219,6 +5233,8 @@ function crewMapScreen() {
       <p id="crewmapempty" class="crew-map-note" hidden></p>
     </div>
     ${qldLayerBarHtml()}
+    <button type="button" class="sm-btn" id="dayruns">Show today's runs</button>
+    <p class="sub">Runs are straight lines between pinned stops, not the road.</p>
     <p id="crewmapstatus" class="crew-note" hidden></p>
     <button type="button" id="crewmapretry" class="sm-btn" hidden>Retry</button>
     <p class="crew-legend"><span class="crew-dot crew"></span> Clocked on <span class="crew-dot stale"></span> Stale ${SHOW_AFTER_CLOCK_OFF ? `<span class="crew-dot off"></span> Clocked off ` : ""}<span class="crew-dot job"></span> Today's job</p>
@@ -5228,6 +5244,145 @@ function crewMapScreen() {
 function homeCrewCard() {
   if (homeCrewSlot(me) !== "crew") return "";
   return `<section class="hsec crew-home" aria-label="Crew on the map"><div class="hsec-h">Crew <small>last known</small></div>${crewMapScreen()}</section>`;
+}
+function aerialThumbHtml(job) {
+  const point = qldVerifiedPoint(job);
+  if (!point) return "";
+  const src = imageryTileAt(point.lat, point.lng, 18);
+  if (!src) return "";
+  return `<figure class="aerial-thumb"><img src="${esc(src)}" alt="Queensland aerial of this site"><figcaption>Queensland aerial · State of Queensland</figcaption></figure>`;
+}
+function readRainCache(key) {
+  try {
+    const raw = sessionStorage.getItem("callup-met:" + key);
+    if (!raw) return null;
+    const row = JSON.parse(raw);
+    if (!row || Date.now() - row.at > RAIN_CACHE_MS) return null;
+    return row.summary;
+  } catch { return null; }
+}
+function writeRainCache(key, summary) {
+  try { sessionStorage.setItem("callup-met:" + key, JSON.stringify({ at: Date.now(), summary })); } catch { /* private mode */ }
+}
+function ensureRain(lat, lng, date) {
+  const key = rainCacheKey(lat, lng) + "|" + (date || "");
+  ui.rainCache = ui.rainCache || new Map();
+  if (ui.rainCache.has(key)) return ui.rainCache.get(key);
+  const stored = readRainCache(key);
+  const pending = stored ? Promise.resolve(stored) : (async () => {
+    const url = forecastUrl(lat, lng);
+    if (!url) return null;
+    const res = await qldFetch(url, { headers: { Accept: "application/json" } });
+    if (!res.ok) return null;
+    const summary = summariseForecast(await res.json(), { date, timeZone: "Australia/Brisbane" });
+    writeRainCache(key, summary);
+    return summary;
+  })().catch(() => null);
+  ui.rainCache.set(key, pending);
+  return pending;
+}
+function fillRainFlags(root) {
+  if (!root || !root.querySelectorAll) return;
+  root.querySelectorAll("[data-rain-for]").forEach(el => {
+    if (el.dataset.rainOn === "1") return;
+    const job = (jobs || []).find(j => j.id === el.dataset.rainFor) || (ui.crewJobs || []).find(j => j.id === el.dataset.rainFor);
+    const point = job && qldVerifiedPoint(job);
+    if (!point) return;
+    el.dataset.rainOn = "1";
+    ensureRain(point.lat, point.lng, job.date || todayStr()).then(summary => {
+      if (!summary || !el.isConnected) return;
+      el.textContent = summary.flag === "dry" ? "" : summary.text;
+      el.classList.toggle("out", summary.flag === "out");
+      ui.rainByJob = ui.rainByJob || {};
+      ui.rainByJob[job.id] = { ...summary, date: job.date, label: String(job.address || "").split(",")[0], address: job.address, assigned: job.assigned || [] };
+    }).catch(() => {});
+  });
+}
+function drawDayRuns() {
+  const map = ui.crewMap;
+  if (!map || !window.L) return;
+  if (!ui.crewRuns) ui.crewRuns = window.L.layerGroup().addTo(map);
+  ui.crewRuns.clearLayers();
+  const runs = straightRuns(ui.crewJobs || []);
+  if (!runs.length) { toast("No two pinned stops to join"); return; }
+  for (const run of runs) {
+    window.L.polyline(run.stops.map(s => [s.lat, s.lng]), { color: "#1d4ed8", weight: 3 })
+      .bindPopup(`${esc(run.name)} · straight line, not the road`)
+      .addTo(ui.crewRuns);
+  }
+}
+function bindDayRuns() {
+  const btn = document.getElementById("dayruns");
+  if (!btn || btn.dataset.bound === "1") return;
+  btn.dataset.bound = "1";
+  btn.onclick = () => drawDayRuns();
+}
+function bindSiteTools(form) {
+  const panel = form && form.querySelector("[data-qld-panel]");
+  if (!panel) return;
+  const tool = panel.querySelector("[data-qld-tool]");
+  const measureBtn = panel.querySelector("[data-qld-measure]");
+  if (measureBtn && measureBtn.dataset.bound !== "1") {
+    measureBtn.dataset.bound = "1";
+    measureBtn.onclick = () => {
+      const map = ui.jobSiteMap;
+      if (!map || !window.L) { if (tool) tool.textContent = "Check the address first, then measure on the aerial."; return; }
+      ui.measuring = !ui.measuring;
+      measureBtn.textContent = ui.measuring ? "Stop measuring" : "Measure";
+      if (!ui.measuring) {
+        if (ui.measureLayer) ui.measureLayer.clearLayers();
+        ui.measurePts = [];
+        if (tool) tool.textContent = "";
+        return;
+      }
+      ui.measurePts = [];
+      if (!ui.measureLayer) ui.measureLayer = window.L.layerGroup().addTo(map);
+      if (tool) tool.textContent = "Tap the aerial to measure. Three points give an area.";
+      if (map._qldMeasure) return;
+      map._qldMeasure = true;
+      map.on("click", ev => {
+        if (!ui.measuring || !ev.latlng) return;
+        ui.measurePts.push({ lat: ev.latlng.lat, lng: ev.latlng.lng });
+        ui.measureLayer.clearLayers();
+        window.L.polyline(ui.measurePts.map(p => [p.lat, p.lng]), { color: "#8a5a2b" }).addTo(ui.measureLayer);
+        if (ui.measurePts.length >= 3) window.L.polygon(ui.measurePts.map(p => [p.lat, p.lng]), { color: "#8a5a2b", weight: 1, fillOpacity: 0.15 }).addTo(ui.measureLayer);
+        if (tool) tool.textContent = formatMeasure(ui.measurePts);
+      });
+    };
+  }
+  const satBtn = panel.querySelector("[data-qld-sentinel]");
+  if (satBtn && satBtn.dataset.bound !== "1") {
+    satBtn.dataset.bound = "1";
+    satBtn.onclick = async () => {
+      const map = ui.jobSiteMap;
+      if (!map) { if (tool) tool.textContent = "Check the address first."; return; }
+      const c = map.getCenter();
+      const box = lotBox(c.lat, c.lng, ui.jobRings || []);
+      const body = searchBody(box);
+      satBtn.disabled = true;
+      try {
+        const res = await qldFetch(STAC_SEARCH, { method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        if (!res.ok) throw new Error("stac");
+        const scene = pickScene(await res.json());
+        const img = panel.querySelector("[data-qld-sentinel-img]");
+        if (!scene || !scene.preview) { if (tool) tool.textContent = "No recent clear Sentinel-2 scene for this lot."; return; }
+        if (img) { img.hidden = false; img.src = scene.preview; }
+        if (tool) tool.textContent = `Sentinel-2 ${scene.datetime} · ${scene.cloud}% cloud. ${COPERNICUS_CREDIT}.`;
+      } catch {
+        if (tool) tool.textContent = "Sentinel-2 is unavailable. The aerial photo is still there.";
+      } finally { satBtn.disabled = false; }
+    };
+  }
+  const rainEl = panel.querySelector("[data-qld-rain]");
+  if (rainEl && ui.jobEntryMarker) {
+    const ll = ui.jobEntryMarker.getLatLng();
+    const date = form.date && form.date.value ? form.date.value : todayStr();
+    ensureRain(ll.lat, ll.lng, date).then(summary => {
+      if (!summary || !rainEl.isConnected) return;
+      rainEl.textContent = `${summary.text}. ${MET_CREDIT}.`;
+      rainEl.classList.toggle("out", summary.flag === "out");
+    }).catch(() => {});
+  }
 }
 function openCrewScreen() {
   if (!canSeeCrewMap(me)) return;
@@ -5317,7 +5472,9 @@ function paintCrew() {
   const model = crewMapModel({ locations: ui.crewLive || [], jobs: ui.crewJobs || [], today: todayStr(), now: new Date(), timeZone: companyTimeZone(orgSettings()) });
   list.innerHTML = crewListHtml(model, esc);
   bindCrewMapRetry();
+  bindDayRuns();
   ensureCrewMap(model);
+  fillRainFlags(document.getElementById("crewlist"));
 }
 function crewIcon(L, color) {
   return L.divIcon({ className: "crew-pin", html: `<span style="background:${color}"></span>`, iconSize: [18, 18], iconAnchor: [9, 9] });
@@ -6707,7 +6864,7 @@ function renderAdmin() {
   paintBrand();
   refreshAutofillLists();
   paintApp(shell(staffHtml != null ? staffHtml : ui.view === "subcontract" ? subcontractView() : ui.view === "master" ? masterView() : ui.view === "cleanup" ? cleanupView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? safetyView() : ui.view === "swms" ? swmsView() : ui.view === "clients" ? clientsView() : ui.view === "inbox" ? inboxView(all) : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
-  const A = $("#app"); inboxBadge(); bindTrialBanner(A); bindMasterReturn(A);
+  const A = $("#app"); inboxBadge(); bindTrialBanner(A); bindMasterReturn(A); fillRainFlags(A);
   CHAT.watch([...(jobs || []), ...(ui.undated || [])]);
   if (ui.view === "chat") CHAT.mount(A);
   if (ui.view === "invoices") bindInvoices(A);
@@ -7437,11 +7594,12 @@ function editJob(j) {
       <div class="diary">${(j.log || []).map(l => `<div class="de"><span class="av">${esc((l.byName || "?")[0])}</span><div><small>${esc(l.byName)} · ${esc(l.at)}</small><div>${esc(l.text)}</div></div></div>`).join("")}
         ${hist.map(([w, t]) => `<div class="de sys"><span class="av">i</span><div><small>${esc(w)}</small><div>${esc(t)}</div></div></div>`).join("")}
         ${!(j.log || []).length && !hist.length ? `<p class="muted sub">No diary entries yet. Site notes from staff appear here.</p>` : ""}</div>
-      ${!n ? `<h4>Photos</h4><button type="button" class="sm-btn" id="emailph">Add photos</button> <span data-photoslot="${esc(j.id)}" data-photorole="cloud" data-photovariant="sm"></span> ${emailedPhotosNote(j)} <button type="button" class="sm-btn incbtn" data-inc="${j.id}">⚠ Report incident</button>${companyHasSwms() ? ` <button type="button" class="sm-btn" data-swms="${j.id}">📋 View SWMS</button>` : ""}${jobReceiptsHtml(j)}${cloudRetentionHtml(j)}` : ""}
+      ${!n ? `<h4>Photos</h4>${aerialThumbHtml(j)}<button type="button" class="sm-btn" id="emailph">Add photos</button> <span data-photoslot="${esc(j.id)}" data-photorole="cloud" data-photovariant="sm"></span> ${emailedPhotosNote(j)} <button type="button" class="sm-btn incbtn" data-inc="${j.id}">⚠ Report incident</button>${companyHasSwms() ? ` <button type="button" class="sm-btn" data-swms="${j.id}">📋 View SWMS</button>` : ""}${jobReceiptsHtml(j)}${cloudRetentionHtml(j)}` : ""}
     </div></div>
     <p id="ferr" class="err"></p>
     <div class="btns jc-foot"><div class="jc-foot-secondary">${n ? "" : `<button type="button" class="sm-btn" id="emailjob">Email job</button>`}${!n && me && me.role === "admin" ? `<button type="button" class="sm-btn" id="sendco">Send to a company</button>` : ""}${!n && take5EntryVisible({ enabled: ui.take5On !== false }) ? take5StartButtonHtml({ enabled: true, done: hasTake5(ui.take5s, me && me.uid, j.id) }) : ""}${canQuote() ? `<button type="button" class="sm-btn" id="quotethis">Quote this job</button>` : ""}</div><button value="cancel" formnovalidate class="sm-btn">Close</button><button value="save" class="sm-btn primary">Save Job</button></div></form>`;
   d.showModal();
+  fillRainFlags(d);
   bindDescriptionPicker(d);
   wireClientPrefill(d);
   loadClients().then(() => { if (document.getElementById("jf")) { refreshAutofillLists(); refreshOpenClientMenu(); } }).catch(() => {});
@@ -7734,7 +7892,7 @@ function jobTabs(d, j) {
   const q = queueOf(j), canEditFacts = canUpdateJobs();
   const st = j.status === "Done" ? `<span class="qpill q-comp">Work completed</span>` : j.status === "In progress" ? ipPill(j) || `<span class="qpill ip">In progress</span>` : `<span class="qpill ${QCLS[q]}">${esc(q)}</span>`;
   top.insertAdjacentHTML("afterend", `<div class="jc-facts">
-    <div class="kf kf-addr"><small>Address</small><b>${j.address ? `<a href="${jobNavHref(j)}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>📍 ${esc(j.address)}</a>` : "—"}</b><span class="sub">${esc(j.client || "")}${verifiedNote(j) ? ` · ${esc(verifiedNote(j))}` : ""}</span></div>
+    <div class="kf kf-addr"><small>Address</small><b>${j.address ? `<a href="${jobNavHref(j)}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>📍 ${esc(j.address)}</a>` : "—"}</b><span class="sub">${esc(j.client || "")}${verifiedNote(j) ? ` · ${esc(verifiedNote(j))}` : ""}</span><span class="rain-flag" data-rain-for="${esc(j.id || "")}"></span></div>
     ${jobFactTile("when", jobFactWhenInner(j), canEditFacts, "Edit date, start time and hours")}
     ${jobFactTile("staff", jobFactStaffInner(j), canEditFacts, "Edit staff")}
     <div class="kf"><small>PO</small><b>${j.po ? esc(j.po) : `<span class="nopo">No PO</span>`}</b></div>
@@ -9173,6 +9331,7 @@ function renderOpDetail(j) {
       <h1 class="det-lot">${esc(p.head || "Job")}</h1>
       <p class="det-addr">${esc(addrLine || "-")}</p>
       ${verifiedNote(j) ? `<p class="det-verified">${esc(verifiedNote(j))}</p>` : ""}
+      <p class="rain-flag" data-rain-for="${esc(j.id || "")}"></p>
       ${(() => { const p = qldVerifiedPoint(j); return p && p.accessNote ? `<p class="det-note">${esc(p.accessNote)}</p>` : ""; })()}
       <div class="mcard"><div class="mlbl">Client</div><div class="mval">${esc(j.client || "—")}</div><div class="supcard" data-sup="${esc(j.id)}"></div></div>
       <dl class="det-facts">
@@ -9185,7 +9344,7 @@ function renderOpDetail(j) {
       </dl>
       <div class="mcard"><div class="mlbl">Diary</div>${(j.log || []).map(l => `<div class="de"><span class="av">${esc((l.byName || "?")[0])}</span><div><small>${esc(l.byName)} · ${esc(l.at)}</small><div>${esc(l.text)}</div></div></div>`).join("") || `<div class="muted sub">No notes yet</div>`}
         <button class="mnote" type="button" data-act="note">Add note</button></div>
-      <div class="mcard"><div class="mlbl">Photos</div><div data-photoslot="${esc(j.id)}" data-photorole="cloud"></div>${emailedPhotosNote(j)}<div class="muted sub">Cloud photos are the private copies stored for this job.</div></div>
+      <div class="mcard"><div class="mlbl">Photos</div>${aerialThumbHtml(j)}<div data-photoslot="${esc(j.id)}" data-photorole="cloud"></div>${emailedPhotosNote(j)}<div class="muted sub">Cloud photos are the private copies stored for this job.</div></div>
       <div class="mcard job-docs" data-job-docs="${esc(j.id)}"></div>
       <div class="mcard safecard"><div class="mlbl">Safety</div>${companyHasSwms() ? `<button type="button" class="mnote" data-swms="${j.id}">View SWMS</button>` : ""}<button type="button" class="mnote incbtn" data-inc="${j.id}">Report incident</button>
         ${take5EntryVisible({ enabled: ui.take5On !== false }) || (ui.take5s || []).some(row => row.jobId === j.id) ? `<div id="take5slot">${take5StartButtonHtml({ enabled: ui.take5On !== false, done: hasTake5(ui.take5s, me.uid, j.id) })}${take5JobHtml(ui.take5s || [], j.id, { ownUid: me.uid, canView: canViewTake5(me) })}</div>` : ""}</div>
@@ -9217,6 +9376,7 @@ function renderOpDetail(j) {
   if (onChat) CHAT.openJob(document.querySelector(".job-chat"), j);
   if (onReq) mountJobRequirements(document.querySelector(".job-req"), j, false);
   $("#back").onclick = () => { if (ui.stopReq) { ui.stopReq(); ui.stopReq = null; } ui.opSel = null; ui.jobPane = "job"; renderOperator(); };
+  fillRainFlags($("#app"));
   $("#app").querySelectorAll("[data-act]").forEach(b => b.onclick = () => opAction(j, b.dataset.act));
 }
 const logEntry = text => ({ text, by: me.uid, byName: me.name, at: new Date().toLocaleString("en-AU", { timeZone: TZ, dateStyle: "short", timeStyle: "short" }) });
@@ -9778,6 +9938,7 @@ function mobileDispatch(all) {
       <div class="mdc-top"><b class="mdc-time">${esc(time)}</b><span class="mdc-no">#${esc(jobNo(j))}</span><span class="pstack">${ipPill(j, "sm")}<span class="qpill ${QCLS[queueOf(j)]}">${esc(queueOf(j))}</span></span></div>
       <div class="mdc-cl">${esc(j.client || "")}</div>
       <a class="mdc-addr" href="${jobNavHref(j)}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>📍 ${esc(j.address || "-")}</a>
+      <span class="rain-flag" data-rain-for="${esc(j.id || "")}"></span>
       <div class="mdc-desc">${esc(firstLine(crewText(j.description)))}</div>
       ${est ? `<div class="sub est">${esc(est)}</div>` : ""}
       ${span > 1 ? `<p class="sub">${span}-day block</p>` : ""}

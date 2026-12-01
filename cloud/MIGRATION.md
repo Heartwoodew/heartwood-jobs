@@ -1,3 +1,11 @@
+## Rain, Sentinel-2, measure and straight runs (v194)
+
+Not deployed. No rules change. No functions change. Nothing here writes to production.
+
+Office maps can show straight lines between today's pinned stops, measure length and area on the aerial, and fetch a recent Sentinel-2 scene for the lot. A MET Norway forecast flags a pinned job that looks likely to be rained out. Help answers "which jobs are in the rain?" from those flags and does not ask helperAsk, so crew are not shown prices. Open-Meteo and RainViewer free tiers are not used: they are not licensed for this commercial app. Service worker for this change is `callup-shell-v194-site-weather`.
+
+Deploy hosting only, after v193. `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f`.
+
 ## Queensland Globe layers and verified job pins (v193)
 
 Not deployed. No rules change. No functions change. No index change. Nothing here writes to production.

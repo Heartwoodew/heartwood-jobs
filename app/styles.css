@@ -1513,3 +1513,10 @@ dialog.clientdlg .jf{padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 .qld-note input{font:inherit;font-weight:500;padding:8px;border:1px solid var(--line);border-radius:8px}
 .tip-pin{background:transparent;border:0}
 .tip-pin span{display:block;width:14px;height:14px;border-radius:2px;background:#b45309;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
+.rain-flag{display:block;font-size:13px;font-weight:800;color:#8a5a2b}
+.rain-flag.out{color:#9a3412}
+.rain-flag:empty{display:none}
+.aerial-thumb{margin:8px 0}
+.aerial-thumb img,.qld-sentinel{width:100%;max-width:280px;height:auto;border-radius:10px;border:1px solid var(--line)}
+.aerial-thumb figcaption,.qld-tool,.qld-rain{font-size:12px;color:var(--mut);margin:4px 0}
+.qld-sentinel[hidden]{display:none!important}
