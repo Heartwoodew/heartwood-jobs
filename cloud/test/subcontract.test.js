@@ -406,7 +406,7 @@ test("the customer tick defaults off in the send form", () => {
 
 test("the shell, rules, indexes and deploy notes name this change", () => {
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v194-site-weather/);
+  assert.match(sw, /callup-shell-v195-site-3d/);
   assert.match(sw, /features\/subcontract\.js/);
   const rules = readFileSync(new URL("../firestore.production.rules", import.meta.url), "utf8");
   const block = rules.slice(rules.indexOf("match /companies/{companyId}/partners/{docId}"));
@@ -423,7 +423,7 @@ test("the shell, rules, indexes and deploy notes name this change", () => {
   }
   assert.match(index, /export const inboundEmailWebhook/);
   const migration = readFileSync(new URL("../MIGRATION.md", import.meta.url), "utf8");
-  assert.match(migration, /callup-shell-v194-site-weather/);
+  assert.match(migration, /callup-shell-v195-site-3d/);
   assert.match(migration, /firestore:rules --dry-run/);
   assert.match(migration, /inboundEmailWebhook/);
   assert.match(migration, /\.env\.heartwood-9f37f/);

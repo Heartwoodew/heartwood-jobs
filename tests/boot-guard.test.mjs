@@ -187,7 +187,7 @@ test("the app bounds boot, shows the recovery card, and does not force long poll
   assert.doesNotMatch(APP, /experimentalForceLongPolling/);
   assert.doesNotMatch(APP, /persistentSingleTabManager/);
   assert.match(APP, /return trackRead\(docReads, key, \(\) => getDoc\(ref\), ms, label \|\| key\)/);
-  assert.match(SW, /callup-shell-v194-site-weather/);  assert.match(SW, /features\/boot-guard\.js/);
+  assert.match(SW, /callup-shell-v195-site-3d/);  assert.match(SW, /features\/boot-guard\.js/);
   const card = bootStallHtml("profile");
   assert.match(card, /Still connecting…/);
   assert.match(card, /Stuck at: profile/);
