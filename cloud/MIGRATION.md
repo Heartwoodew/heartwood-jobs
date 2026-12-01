@@ -1,3 +1,34 @@
+## Best route uses the OpenRouteService proxy (v198)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+Best route asks OpenRouteService for road times and the road line. The old host `api.openrouteservice.org` answers HTTP 410. The base is `https://api.heigit.org/openrouteservice`, the same value as `routeConfig.orsUrl`. Directions geojson is requested with `Accept: application/geo+json`. The API key is the Functions secret `ORS_API_KEY`. It is not in the app. The phone calls the `routeProxy` callable. A signed-in company member (operator, labourer, supervisor, manager, or admin) can call it. Only `driving-car` and `driving-hgv` matrix and directions requests are forwarded, with at most 25 locations. Each company is limited to the free quota: matrix 500 a day and 40 a minute, directions 2000 a day and 40 a minute. The function returns the OpenRouteService JSON unchanged. If the call fails, the map keeps the straight-line estimate at 40 km/h. The route view credits © openrouteservice.org by HeiGIT, OpenStreetMap contributors, CC BY-SA 4.0. Service worker for this change is `callup-shell-v198-ors-proxy`.
+
+No rules change. No index change. Quota is written by the Admin SDK at `routeQuota/{companyId}`.
+
+After review, and only when the owner says merge:
+
+1. Secret, once, if it is not already in Secret Manager:
+
+```
+firebase functions:secrets:set ORS_API_KEY --project heartwood-9f37f
+```
+
+2. This function only. From `cloud/`:
+
+```
+firebase deploy --only functions:routeProxy --project heartwood-9f37f
+```
+
+3. Hosting, from a fresh clone of the merge commit, so phones pick up `callup-shell-v198-ors-proxy`:
+
+```
+bash tools/build-callup-hosting.sh
+firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f
+```
+
+No rules deploy. No other functions deploy. No index deploy.
+
 ## Best route on the dispatch board (v197)
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.

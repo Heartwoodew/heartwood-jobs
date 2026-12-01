@@ -79,6 +79,13 @@
  * that company's job, chat and storage files. Heartwood on the live project is
  * refused unless JOB_CLEANUP_ALLOW_HEARTWOOD is the string "true".
  *
+ * routeProxy plans a Best route drive on OpenRouteService. The key is the
+ * ORS_API_KEY secret. The phone never receives it. Only matrix and directions
+ * for driving-car or driving-hgv are forwarded, with at most 25 locations.
+ * A signed-in company member (crew, supervisor, manager, admin) can call it.
+ * Each company is limited to the free HeiGIT quota. The response is the
+ * OpenRouteService JSON unchanged. Do not deploy it from this branch.
+ *
  * inboundEmailWebhook receives Resend email.received events for
  * <company>-<token>@inbound.callupapp.com.au. It verifies the Svix signature,
  * matches the sender to that company's saved supervisors, and stores a draft.
@@ -166,6 +173,7 @@ export {
 // Weekly hours spreadsheet email (replaces the box routine). hoursExportMailer fires when the office saves an export;
 // hoursExportRetry resends failures every 15 minutes. Same RESEND_API_KEY and INVITE_EMAIL_ENABLED switch as other CallUp mail.
 export { hoursExportMailer, hoursExportRetry } from "./hours-export-mail.js";
+export { routeProxy } from "./route-proxy-fn.js";
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
 // Resend API key for staff invite email. Always declared so a deploy binds it even if
