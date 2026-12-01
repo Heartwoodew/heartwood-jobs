@@ -1,3 +1,33 @@
+## Best route on the dispatch board (v197)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+Dispatch Board, day view, has a Best route button. Week view has a Route button on each day. It draws a driving path for that day's jobs on a Leaflet map, with numbered stops in the builder colours. A verified QLD Globe pin is used when the address still matches. Otherwise a stored geocode is used. A job with no pin is listed as not on route. The path starts at the company address. Finish at the base is optional. If the company address is blank, the path starts at the first job and the screen says to set one in Company settings. Jobs with a set start time stay in time order. Jobs with no set time fill the gaps. The order is nearest-neighbour, then 2-opt, and for eight or fewer stops every order that keeps the times is checked. Nothing on the job is written.
+
+Road times and the road line use OpenRouteService when `routeConfig.orsApiKey` is set. HeiGIT's Standard plan allows commercial use. The results are CC BY-SA 4.0: © openrouteservice by HeiGIT, data © OpenStreetMap contributors. The public OSRM demo is not called for this screen. It is not licensed for commercial use. With no key, or if OpenRouteService does not answer, the line and the times are a straight-line estimate at 40 km/h and the screen says so. Open in Google Maps opens the ordered drive in Google Maps. That is a link, not the Directions API.
+
+Add tip-off inserts a company dump site between two jobs. The default gap is the one that adds the least drive. The end of the day is a separate choice. One tip-off per gap. The added minutes and kilometres are shown. The same stop is on the Google Maps link, with a diamond marker. Admins add and remove sites (name, address, pin). Supervisors and managers can read them. Crew cannot. No prices. The list is `companies/{companyId}/dumpSites/{siteId}`. Nothing is seeded: Veolia Wattleglen and Remondis are named on receipts, and no street address for them is stored in this repo.
+
+The Home crew map has a day control (previous, next, and a date). It plots that day's jobs. Each pin has a short job-type label. The pin uses the builder colour. Crew positions stay live for today and are grey on other days. Crew only see jobs assigned to them. Prices are not on the pins.
+
+Service worker for this change is `callup-shell-v197-best-route`.
+
+Rules change is only `cloud/firestore.production.rules` (the dumpSites match). Do not publish `cloud/emulator/firestore.rules`. No functions change. No index change.
+
+After review, and only when the owner says merge, in this order:
+
+1. Firestore rules. Copy `cloud/firestore.production.rules` at the merge commit into a fresh isolated `firestore-deploy/rules/firestore.rules` with a `firebase.json` that points only at it. Dry run first:
+
+```
+firebase deploy --only firestore:rules --dry-run --project heartwood-9f37f --config firebase.json
+```
+
+When the dry run is clean, run the same command without `--dry-run`.
+
+2. Hosting. From a fresh clone of the merge commit, `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v197-best-route`.
+
+No functions deploy. No index deploy. No Storage rules deploy.
+
 ## Builder colours on the planner (v196)
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.

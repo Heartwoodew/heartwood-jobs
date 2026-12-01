@@ -92,6 +92,6 @@ test("admin boot starts the receipt-ledger listeners and donePill does not remov
   assert.match(app, /function reimbRefreshViews\(/);
   assert.match(app, /ui\.view === "reimb" \|\| ui\.view === "home" \|\| ui\.view === "claims"/);
   assert.match(app, /data-rb-job-paid/);
-  assert.match(sw, /const VERSION = "callup-shell-v196-builder-colours"/);
-  assert.match(app, /SHELL_VERSION = "callup-shell-v196-builder-colours"/);
+  assert.match(sw, /const VERSION = "callup-shell-v197-best-route"/);
+  assert.match(app, /SHELL_VERSION = "callup-shell-v197-best-route"/);
 });

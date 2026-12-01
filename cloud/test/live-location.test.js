@@ -271,7 +271,7 @@ test("pinned jobs stay on the map when nobody is clocked on, with no prices", ()
   assert.equal(crewPinNote(model), "2 of today's jobs have an address but no pin.");
   assert.equal(crewPinNote({ unpinned: 1 }), "1 of today's jobs has an address but no pin.");
   assert.equal(crewPinNote({ unpinned: 0 }), "");
-  assert.deepEqual(Object.keys(model.jobs[0]).sort(), ["address", "client", "id", "jobNo", "label", "lat", "lng", "time"]);
+  assert.deepEqual(Object.keys(model.jobs[0]).sort(), ["address", "client", "id", "jobNo", "kind", "label", "lat", "lng", "time"]);
   const html = crewListHtml(model, s => String(s));
   assert.match(html, /Nobody is clocked on/);
   assert.doesNotMatch(html, /8800|1200|500|100|invoice|quoteAmount|\$/);
@@ -320,7 +320,7 @@ test("the map library is not part of the offline shell", () => {
   const app = read("../../app/app.js");
   const css = read("../../app/styles.css");
 
-  assert.match(sw, /callup-shell-v196-builder-colours/);  assert.match(app, /releaseLiveDoc/);
+  assert.match(sw, /callup-shell-v197-best-route/);  assert.match(app, /releaseLiveDoc/);
   assert.match(app, /clockOffLocationUpdate/);
   assert.match(app, /SHOW_AFTER_CLOCK_OFF/);
   assert.match(app, /p\.markerLabel/);

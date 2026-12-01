@@ -1165,6 +1165,29 @@ body.operator .comp-banner{margin:8px 16px 12px}
 .ps-fail:has(input:checked){background:#7d1313;border-color:#7d1313}
 .ps-note input{min-height:44px}
 /* Optimise order. Cream sheet, coffee type, caramel approve. Addresses only. */
+.crew-day{display:flex;gap:8px;align-items:center}
+.crew-day input{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 8px;background:#fff}
+.crew-pin.muted{opacity:.4;filter:grayscale(1)}
+.crew-card.muted{opacity:.55}
+.job-type-tag{background:#fffdf9;border:1px solid #d9cbb8;border-radius:8px;padding:0 6px;font-size:11px;font-weight:750;color:#1f2933;box-shadow:none}
+.job-type-tag:before{display:none}
+.dh .best-day{display:block;margin:4px auto 0;min-height:32px;padding:2px 8px;font-size:12px}
+.best-sheet{width:min(960px,100%)}
+.best-sheet .route-stop{grid-template-columns:1fr}
+.best-map{height:min(46vh,420px);min-height:240px;margin:12px 0;border-radius:12px;border:1px solid #eadfd3;background:#d9e2ea}
+.best-num{background:transparent;border:none}
+.best-num span{display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;color:#fff;font-weight:800;font-size:13px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.35)}
+.tip-pin{background:transparent;border:none}
+.tip-pin span{display:block;width:16px;height:16px;background:#6b3a12;transform:rotate(45deg);border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.35)}
+.best-base{background:transparent;border:none}
+.best-base span{display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:4px;background:#3b2a1a;color:#fff;font-size:12px;font-weight:800;border:2px solid #fff}
+.best-tip{border-color:#6b3a12}
+.best-tips{display:grid;gap:8px;margin-top:12px}
+.best-tips h3{margin:8px 0 0}
+.best-tips label,.best-new label{display:grid;gap:4px;font-weight:650}
+.best-tips select,.best-tips input,.best-new input{min-height:44px;border-radius:12px;border:1px solid #eadfd3;background:#fff}
+.best-sitelist{list-style:none;padding:0;margin:0;display:grid;gap:6px}
+.best-sitelist li{display:flex;justify-content:space-between;gap:8px;align-items:center}
 .route-open{min-height:44px;font-weight:750}
 body.admin .mdisp .route-open{display:block;width:calc(100% - 24px);margin:10px 12px;background:#8a5a2b;border-color:#8a5a2b;color:#fff;border-radius:12px}
 .route-ov{position:fixed;inset:0;z-index:80;background:#f6f1ea;color:#2b2118;overflow:auto;display:flex;justify-content:center}

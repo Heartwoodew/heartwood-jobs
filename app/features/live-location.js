@@ -234,7 +234,23 @@ function jobLabel(job) {
   return bits[0] || raw || "Job";
 }
 
-function presentJob(job) {
+export function jobKindLabel(job, lookup, max = 18) {
+  const ids = Array.isArray(job && job.types) && job.types.length ? job.types : [job && job.type || ""];
+  const labels = [];
+  for (const id of ids) {
+    const key = String(id || "").trim();
+    if (!key) continue;
+    const label = typeof lookup === "function" ? String(lookup(key) || "").replace(/\s+/g, " ").trim() : "";
+    if (label && !labels.includes(label)) labels.push(label);
+  }
+  let text = labels.join(", ");
+  if (!text) text = "Job";
+  const limit = Number.isFinite(+max) && +max >= 4 ? Math.round(+max) : 18;
+  if (text.length > limit) return text.slice(0, limit - 1).trimEnd() + "…";
+  return text;
+}
+
+function presentJob(job, lookup) {
   const point = jobPoint(job);
   return {
     id: String(job.id || ""),
@@ -243,9 +259,18 @@ function presentJob(job) {
     address: String(job.address || ""),
     time: String(job.time || ""),
     jobNo: String(job.sm8JobNo || ""),
+    kind: jobKindLabel(job, lookup),
     lat: point ? point.lat : null,
     lng: point ? point.lng : null,
   };
+}
+
+/** Office sees the jobs already loaded for the company. Crew see only jobs assigned to them. */
+export function jobVisibleOnMap(job, viewer) {
+  if (!viewer) return true;
+  const role = String(viewer.staffRole || viewer.role || "");
+  if (role === "admin" || role === "manager" || role === "supervisor") return true;
+  return jobAssignedTo(job, viewer);
 }
 
 function openToday(job, today) {
@@ -264,17 +289,21 @@ export function showOnCrewMap(d, showAfterClockOff = SHOW_AFTER_CLOCK_OFF) {
 }
 
 export function crewMapModel({
-  locations, jobs, today, now = new Date(),
+  locations, jobs, today, day, now = new Date(),
+  viewer = null, kindLookup = null,
   showAfterClockOff = SHOW_AFTER_CLOCK_OFF,
   staleMinutes = STALE_MINUTES,
   timeZone = COMPANY_TIME_ZONE,
 } = {}) {
   const zone = companyTimeZone(timeZone);
+  const when = day || today;
+  const liveDay = !day || day === today;
+  const visible = (jobs || []).filter(j => jobVisibleOnMap(j, viewer));
   const people = (locations || []).filter(d => showOnCrewMap(d, showAfterClockOff)).map(d => {
     const lat = +d.lat, lng = +d.lng;
     const sharing = hasFix(d) ? "gps" : "off";
     const person = { uid: d.uid || d.id, name: String(d.name || "Staff") };
-    const mine = (jobs || []).filter(j => openToday(j, today) && jobAssignedTo(j, person));
+    const mine = visible.filter(j => openToday(j, when) && jobAssignedTo(j, person));
     const clockedOn = d.clockedOn === true;
     const stale = sharing === "gps" && isPositionStale(d.updatedAt, now, staleMinutes);
     const dot = !clockedOn ? "off" : stale ? "stale" : "live";
@@ -290,14 +319,15 @@ export function crewMapModel({
       accuracy: sharing === "gps" && Number.isFinite(+d.accuracy) ? Math.round(+d.accuracy) : null,
       lastSeen: lastSeenLabel(d.updatedAt, now, zone),
       markerLabel: crewMarkerLabel({ name: person.name, updatedAt: d.updatedAt, clockedOn, stale, timeZone: zone }),
-      jobs: mine.map(presentJob),
+      muted: !liveDay,
+      jobs: mine.map(j => presentJob(j, kindLookup)),
     };
   }).sort((a, b) => a.name.localeCompare(b.name) || String(a.uid).localeCompare(String(b.uid)));
   let unpinned = 0;
   const pinned = [];
-  for (const job of jobs || []) {
-    if (!openToday(job, today)) continue;
-    const row = presentJob(job);
+  for (const job of visible) {
+    if (!openToday(job, when)) continue;
+    const row = presentJob(job, kindLookup);
     if (row.lat == null || row.lng == null) {
       if (String(job.address || "").replace(/\s+/g, " ").trim()) unpinned += 1;
       continue;
@@ -305,15 +335,21 @@ export function crewMapModel({
     pinned.push(row);
   }
   pinned.sort((a, b) => a.time.localeCompare(b.time) || a.id.localeCompare(b.id));
-  return { people, jobs: pinned, unpinned };
+  return { people, jobs: pinned, unpinned, liveDay, day: when || "" };
 }
 
 /** Short line when today's open jobs have an address the map cannot place. */
 export function crewPinNote(model) {
   const n = Number(model && model.unpinned) || 0;
   if (n < 1) return "";
-  if (n === 1) return "1 of today's jobs has an address but no pin.";
-  return `${n} of today's jobs have an address but no pin.`;
+  const when = model && model.liveDay === false ? "this day's" : "today's";
+  if (n === 1) return `1 of ${when} jobs has an address but no pin.`;
+  return `${n} of ${when} jobs have an address but no pin.`;
+}
+
+export function crewDayNote(model) {
+  if (!model || model.liveDay !== false) return "";
+  return "Crew dots are grey. They are today's last known positions, not this day's.";
 }
 
 export function crewListHtml(model, esc) {
@@ -327,7 +363,7 @@ export function crewListHtml(model, esc) {
     const jobs = p.jobs.length
       ? p.jobs.map(j => `<li>${j.time ? `${e(j.time)} · ` : ""}${e(j.label)}${j.jobNo ? ` · #${e(j.jobNo)}` : ""}${j.client ? ` · ${e(j.client)}` : ""}${j.lat == null && j.address ? " · no pin" : ""}</li>`).join("")
       : `<li>No job assigned today</li>`;
-    const tone = p.dot === "off" ? " off" : p.dot === "stale" ? " stale" : "";
+    const tone = p.muted ? " muted" : p.dot === "off" ? " off" : p.dot === "stale" ? " stale" : "";
     return `<article class="crew-card${tone}"><b>${e(p.name)}</b><div class="sub">${where}</div><ul>${jobs}</ul></article>`;
   }).join("")}</div>`;
 }
