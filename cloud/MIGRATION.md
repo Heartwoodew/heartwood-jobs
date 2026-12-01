@@ -1,3 +1,11 @@
+## Background location while clocked on (v200)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Do not upload the Android bundle and do not submit the iOS app. Nothing here writes to production.
+
+The CallUp phone app is a Capacitor shell at `mobile/` with package `com.callupapp.app`, the same id as the Trusted Web Activity. It loads `https://app.callupapp.com.au/app/` and the same sign-in. A foreground service shares a location only while that worker's shift is clocked on, including when an admin or another device clocks them off or the shift closes. The notification is "CallUp is sharing your location while you're clocked on". The write is the existing live-location document. There is no location history. While-in-use permission falls back to sharing only while the app is open. A staff toggle can pause sharing. Admins and supervisors still see who is sharing on the Staff cards. Build, signing, the Play background-location declaration, and the iPhone SE App Store notes are in `mobile/README.md`. Do not commit a keystore or a password. Service worker for this change is `callup-shell-v200-background-location`.
+
+No rules change. No functions deploy except that the location-reminder sentence now mentions the phone app. No index change. Hosting, when the owner says so, is the same hosting command as the section below, so phones pick up `callup-shell-v200-background-location`. The installed phone app runs that hosted page. Ship the Android bundle separately, with the existing Play upload key, and only when the owner says so.
+
 ## Queensland layers and address fallback (v199)
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.

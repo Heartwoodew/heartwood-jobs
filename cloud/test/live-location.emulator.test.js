@@ -197,6 +197,19 @@ test("pausing Heartwood blocks its live locations until the pause is lifted", as
   await assertSucceeds(setDoc(doc(db("op1"), "liveLocations/op1"), gps("op1", "Sam", "heartwood")));
 });
 
+test("a location history collection cannot be written, and a closed shift cannot take a new fix", async () => {
+  await assertFails(setDoc(doc(db("op1"), "liveLocations/op1/history/h1"), { lat: -27.47, lng: 153.02, at: serverTimestamp() }));
+  await assertFails(setDoc(doc(db("bOp"), "companies/bravo/liveLocations/bOp/history/h1"), { lat: -27.5, lng: 153 }));
+  await assertFails(setDoc(doc(db("op1"), "liveLocations/op1"), { ...gps("op1", "Sam", "heartwood"), points: [{ lat: -27.4, lng: 153 }] }));
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(), "timesheets/idle1_2026-11-09"), {
+      uid: "idle1", name: "Idle", companyId: "heartwood", weekStart: "2026-11-09",
+      entries: { entry0001abcd: { source: "clock", status: "closed" } },
+    });
+  });
+  await assertFails(setDoc(doc(db("idle1"), "liveLocations/idle1"), gps("idle1", "Idle", "heartwood")));
+});
+
 test("a Heartwood manager can read Heartwood jobs for the map and cannot change them or open another company", async () => {
   await assertSucceeds(getDoc(doc(db("hwMgr"), "jobs/hw1")));
   await assertSucceeds(getDocs(query(collection(db("hwMgr"), "jobs"), where("companyId", "==", "heartwood"))));

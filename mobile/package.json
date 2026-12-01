@@ -1,0 +1,14 @@
+{
+  "name": "callup-mobile",
+  "private": true,
+  "version": "1.1.0",
+  "description": "CallUp phone shell. Loads the hosted web app. Background location only while a worker is clocked on.",
+  "dependencies": {
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/core": "^7.4.3",
+    "@capacitor/ios": "^7.4.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.3"
+  }
+}

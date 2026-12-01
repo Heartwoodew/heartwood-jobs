@@ -86,8 +86,12 @@ import {
 import {
   LIVE_SHARE_TEXT, SHARE_FIX_WAIT_MS, SHARE_MIN_MS, SHOW_AFTER_CLOCK_OFF, canSeeCrewMap, clockOffLocationUpdate,
   companySharesLocation, companyTimeZone, crewDayNote, crewListHtml, crewMapModel,
-  crewMapNotice, crewPinNote, homeCrewSlot, jobPoint, liveCollectionPath, liveLocationBody, locationRemindBannerHtml, mapFailureStatus, shareIndicator, shouldSendPosition,
+  crewMapNotice, crewPinNote, homeCrewSlot, jobPoint,   liveCollectionPath, liveLocationBody, locationRemindBannerHtml, mapFailureStatus, shareIndicator, shouldSendPosition,
 } from "./features/live-location.js";
+import {
+  EXPLAINED_KEY, SHARE_TOGGLE_KEY, backgroundExplained, isNativeShell, nativeExplainHtml, nativePlugin, nativeSession,
+  permissionFromPlugin, shareToggleHtml, shareToggleOn, writeFlag,
+} from "./features/native-location.js";
 import {
   QLD_LAYERS, exportTileUrl, geocodeIsPrecise, identifyCard, identifyCardHtml, identifyUrl, jobLotLabel, jobMapsHref, jobNavHref, jobNavTitle, jobPlaceLabel, matchesHtml, parcelRingsLatLng,
   parcelUrl, qldGlobeHref, qldLayerBarHtml, qldLinksHtml, qldOfficeUser, qldPanelHtml, qldVerifiedPoint, readLayerFlags, resolveSite, savedPoint, searchQld, searchStatusText,
@@ -251,7 +255,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v199-qld-layers";
+let SHELL_VERSION = "callup-shell-v200-background-location";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -4011,7 +4015,7 @@ function tsStop() {
   ui.tsEdit = null; ui.tsDirty = false; ui.tsBusy = false; ui.tsAsk = null;
 }
 function tsSnapshotBlocked() {
-  if (ui.tsBusy || ui.tsAsk || (ui.tsMachineShift && document.getElementById("tsmachine"))) return true;
+  if (ui.tsBusy || ui.tsAsk || ui.nativeExplain || (ui.tsMachineShift && document.getElementById("tsmachine"))) return true;
   if ($("#dlg")?.open) return true;
   return !!((ui.tsDirty || ui.tsEdit) && ($("#tsman") || $("#tsf")));
 }
@@ -4141,7 +4145,8 @@ function tsClockHtml() {
         <button type="button" class="ts-go off" id="tsclockoff">Clock off</button>
         <div class="ts-break">${active.entry.status === "break" ? `<button type="button" class="ts-mini" id="tsbrkend">Break end</button>` : `<button type="button" class="ts-mini" id="tsbrk">Break start</button>`}</div>`
       : `<p class="ts-live">Not clocked on</p><button type="button" class="ts-go on" id="tsclockon">Clock on</button>`;
-  return `<div class="ts-clock">${main}${shareLine()}<p class="ts-privacy">${esc(LIVE_SHARE_TEXT)} It updates about once a minute while CallUp is open. Clocking off stops it. A browser can't keep sharing after the phone locks.</p><p class="ts-privacy">One location is also saved on the timesheet when you tap Clock on, Clock off, Break start, or Break end.</p></div>`;
+  const extras = ui.nativeExplain ? "" : shareToggleHtml({ on: shareToggleOn(nativeStorage()), native: isNativeShell(), background: ui.nativePerm === "always" });
+  return `<div class="ts-clock">${main}${shareLine()}${extras}<p class="ts-privacy">${esc(LIVE_SHARE_TEXT)}</p><p class="ts-privacy">One location is also saved on the timesheet when you tap Clock on, Clock off, Break start, or Break end.</p></div>`;
 }
 function tsTenant() {
   const m = cloudMembership();
@@ -4513,6 +4518,7 @@ async function hxRun(send) {
   hxPaint();
 }
 function locationNoticeHtml() {
+  if (ui.nativeExplain && isNativeShell()) return nativeExplainHtml();
   const note = ui.locationNotice;
   if (!note || !me || note.companyId !== myCompanyId()) return "";
   const live = ui.liveShare || {};
@@ -5210,22 +5216,134 @@ function armShareWatch() {
     }, SHARE_FIX_WAIT_MS);
   }
 }
+function nativeStorage() {
+  try { return localStorage; } catch { return null; }
+}
+function idTokenBundle() {
+  const user = auth.currentUser;
+  if (!user || typeof user.getIdToken !== "function") return Promise.resolve(null);
+  const refreshToken = user.stsTokenManager && user.stsTokenManager.refreshToken || "";
+  return user.getIdToken().then(idToken => ({ idToken, refreshToken, apiKey: firebaseConfig.apiKey, projectId: firebaseConfig.projectId }));
+}
+let nativeStopBound = false;
+let nativeAuthAt = 0;
+function bindNativeStop() {
+  const plugin = nativePlugin();
+  if (!plugin || nativeStopBound || typeof plugin.addListener !== "function") return;
+  nativeStopBound = true;
+  plugin.addListener("stopped", info => {
+    if (!shareRun) return;
+    shareRun.native = false;
+    const reason = info && info.reason;
+    if (reason === "shift-closed") { liveShareStop(true); return; }
+    if (reason === "auth" && Date.now() - nativeAuthAt >= 60000) {
+      nativeAuthAt = Date.now();
+      syncNativeShare().catch(() => {});
+    }
+  });
+}
+function paintLocationChoice() {
+  if (ui.tsPaint && ((ui.opTab === "hours" && !ui.opSel) || ui.view === "timesheet")) { tsRerender(); return; }
+  if (me && me.role === "admin" && !ui.myJobs) renderAdmin();
+  else renderOperator();
+}
+async function syncNativeShare() {
+  if (!shareRun || !me) return;
+  bindNativeStop();
+  const plugin = nativePlugin();
+  if (!shareToggleOn(nativeStorage())) {
+    if (plugin && typeof plugin.stop === "function") { try { await plugin.stop(); } catch { /* already stopped */ } }
+    shareRun.native = false;
+    disarmShareWatch();
+    if (!shareRun.last) sendShareOff();
+    else { ui.liveShare = { clockedOn: true, sharing: "paused" }; paintShareStatus(); }
+    return;
+  }
+  if (!plugin) { armShareWatch(); return; }
+    if (!backgroundExplained(nativeStorage())) {
+    ui.nativeExplain = true;
+    shareRun.native = false;
+    disarmShareWatch();
+    queueMicrotask(() => { try { if (!document.querySelector("[data-loc-always]")) paintLocationChoice(); } catch { /* screen not ready */ } });
+    return;
+  }
+  ui.nativeExplain = false;
+  let permission = "denied";
+  try {
+    permission = permissionFromPlugin(await plugin.permissions());
+    ui.nativePerm = permission;
+  } catch { permission = "denied"; ui.nativePerm = "denied"; }
+  if (permission === "always") {
+    const tokens = await idTokenBundle();
+    const session = tokens && nativeSession({
+      uid: me.uid, name: me.name, companyId: shareRun.companyId,
+      weekStart: shareRun.weekStart, entryId: shareRun.entryId, ...tokens,
+    });
+    if (!session) { armShareWatch(); return; }
+    try { await plugin.start(session); }
+    catch {
+      shareRun.native = false;
+      armShareWatch();
+      return;
+    }
+    shareRun.native = true;
+    disarmShareWatch();
+    ui.liveShare = { clockedOn: true, sharing: "gps" };
+    paintShareStatus();
+    return;
+  }
+  if (plugin && typeof plugin.stop === "function") { try { await plugin.stop(); } catch { /* not running */ } }
+  shareRun.native = false;
+  if (permission === "while-in-use") armShareWatch();
+  else if (!shareRun.last) sendShareOff();
+}
+async function applyNativeChoice(mode) {
+  writeFlag(nativeStorage(), EXPLAINED_KEY, "1");
+  ui.nativeExplain = false;
+  writeFlag(nativeStorage(), SHARE_TOGGLE_KEY, mode === "never" ? "off" : "on");
+  const plugin = nativePlugin();
+  if (plugin && mode !== "never") {
+    try { if (typeof plugin.requestNotifications === "function") await plugin.requestNotifications(); } catch { /* the service still starts */ }
+    try { if (typeof plugin.requestWhileInUse === "function") await plugin.requestWhileInUse(); } catch { /* denied */ }
+    if (mode === "always" && typeof plugin.requestBackground === "function") {
+      try { await plugin.requestBackground(); } catch { /* while-in-use remains the fallback */ }
+    }
+    try { ui.nativePerm = permissionFromPlugin(await plugin.permissions()); } catch { ui.nativePerm = "denied"; }
+  }
+  try { await syncNativeShare(); }
+  catch (err) {
+    console.warn("live share", err && (err.message || err));
+    reportClientError(err, "live share");
+  }
+  paintLocationChoice();
+}
 function liveShareStart(entryId, weekStart, firstFix) {
   if (!companySharesLocation({ status: ui.companyStatus })) { liveShareStop(false); return; }
   if (!me || !entryId || !weekStart) return;
   if (shareRun && shareRun.entryId === entryId && shareRun.weekStart === weekStart) {
-    if (firstFix && !document.hidden) considerShareFix(firstFix);
+    if (firstFix && !document.hidden && !shareRun.native) considerShareFix(firstFix);
+    void syncNativeShare().catch(err => {
+      console.warn("live share", err && (err.message || err));
+      reportClientError(err, "live share");
+    });
     return;
   }
   disarmShareWatch();
   liveCleared = false;
-  shareRun = { entryId, weekStart, companyId: myCompanyId(), last: null, watch: null, timer: null, offSent: false };
+  shareRun = { entryId, weekStart, companyId: myCompanyId(), last: null, watch: null, timer: null, offSent: false, native: false };
   ui.liveShare = { clockedOn: true, sharing: "ask" };
   paintShareStatus();
   // Live sharing is extra. A failure here must never stop or undo a clock punch that already saved.
   try {
-    if (firstFix) considerShareFix(firstFix);
-    armShareWatch();
+    const hold = isNativeShell() && !backgroundExplained(nativeStorage());
+    const paused = !shareToggleOn(nativeStorage());
+    if (hold) ui.nativeExplain = true;
+    else if (!paused && firstFix) considerShareFix(firstFix);
+    if (!hold && !paused) armShareWatch();
+    void syncNativeShare().catch(err => {
+      console.warn("live share", err && (err.message || err));
+      reportClientError(err, "live share");
+    });
   } catch (err) {
     console.warn("live share", err && (err.message || err));
     reportClientError(err, "live share");
@@ -5242,6 +5360,8 @@ function releaseLiveDoc(companyId) {
 }
 function liveShareStop(clearDoc) {
   const run = shareRun;
+  const plugin = nativePlugin();
+  if (plugin && typeof plugin.stop === "function") { try { Promise.resolve(plugin.stop()).catch(() => {}); } catch { /* bridge already gone */ } }
   disarmShareWatch();
   shareRun = null;
   ui.liveShare = { clockedOn: false, sharing: "off" };
@@ -5263,6 +5383,17 @@ function noteShareHidden() {
 document.addEventListener("visibilitychange", () => {
   if (!shareRun) return;
   try {
+    if (shareRun.native) {
+      if (!document.hidden) {
+        idTokenBundle().then(tokens => {
+          const plugin = nativePlugin();
+          if (tokens && plugin && shareRun && shareRun.native && typeof plugin.updateToken === "function") {
+            plugin.updateToken({ idToken: tokens.idToken, refreshToken: tokens.refreshToken });
+          }
+        }).catch(() => {});
+      }
+      return;
+    }
     if (document.hidden) { noteShareHidden(); disarmShareWatch(); }
     else armShareWatch();
   } catch (err) {
@@ -5271,9 +5402,28 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 window.addEventListener("pagehide", () => {
-  if (!shareRun) return;
+  if (!shareRun || shareRun.native) return;
   noteShareHidden();
   disarmShareWatch();
+});
+document.addEventListener("click", ev => {
+  const button = ev.target && ev.target.closest && ev.target.closest("[data-loc-always], [data-loc-foreground], [data-loc-never]");
+  if (!button) return;
+  const mode = button.hasAttribute("data-loc-always") ? "always" : button.hasAttribute("data-loc-foreground") ? "foreground" : "never";
+  applyNativeChoice(mode).catch(err => {
+    console.warn("live share", err && (err.message || err));
+    reportClientError(err, "live share");
+  });
+});
+document.addEventListener("change", ev => {
+  if (!ev.target || ev.target.id !== "loctoggle") return;
+  writeFlag(nativeStorage(), SHARE_TOGGLE_KEY, ev.target.checked ? "on" : "off");
+  writeFlag(nativeStorage(), EXPLAINED_KEY, "1");
+  ui.nativeExplain = false;
+  syncNativeShare().then(() => paintLocationChoice()).catch(err => {
+    console.warn("live share", err && (err.message || err));
+    reportClientError(err, "live share");
+  });
 });
 function clockWatchStop() {
   ui.clockUnsub?.(); ui.clockPrevUnsub?.();
@@ -7512,7 +7662,7 @@ function renderAdmin() {
   if (!crewHere) leaveCrewScreen();
   else destroyCrewMap();
   if (!force && (ui.view === "compliance" || ui.view === "prestart") && document.querySelector("#compform, #prestartform")) return;
-  if (!ui.tsForce && ui.view === "timesheet" && (ui.tsBusy || ui.tsAsk || (ui.tsMachineShift && document.getElementById("tsmachine")))) return;
+  if (!ui.tsForce && ui.view === "timesheet" && (ui.tsBusy || ui.tsAsk || ui.nativeExplain || (ui.tsMachineShift && document.getElementById("tsmachine")))) return;
   if (!ui.tsForce && ui.view === "timesheet" && (ui.tsDirty || ui.tsEdit) && ($("#tsman") || $("#tsf"))) return;
   if (ui.view === "leave" && document.activeElement?.closest?.("#leaveform, .lv-decide")) return;
   if (ui.view === "claims" && document.activeElement?.closest?.("#claimform, .rc-decide")) return;
@@ -9784,7 +9934,7 @@ function renderOperator() {
     QG.bindAdmin({ ui: { ...ui, view: "quotes" }, A: $("#app") });
     return;
   }
-  if (!ui.tsForce && ui.opTab === "hours" && (ui.tsBusy || ui.tsAsk || (ui.tsMachineShift && document.getElementById("tsmachine"))) && !ui.opSel) return;
+  if (!ui.tsForce && ui.opTab === "hours" && (ui.tsBusy || ui.tsAsk || ui.nativeExplain || (ui.tsMachineShift && document.getElementById("tsmachine"))) && !ui.opSel) return;
   if (!ui.tsForce && ui.opTab === "hours" && (ui.tsDirty || ui.tsEdit) && ($("#tsman") || $("#tsf")) && !ui.opSel) return;
   if (ui.opTab === "hours" && !ui.opSel) {
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">My hours</div><div class="mob-sub">Clock on, or enter hours manually</div></div>
