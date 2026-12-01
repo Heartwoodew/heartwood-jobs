@@ -1,5 +1,6 @@
 import { deviceOnline, needsSignal } from "./offline.js";
 import { isOfficeViewer, matchVideo, videoById, videoUrl, videosFor } from "./tutorial-videos.js";
+import { asksAboutRain, rainHelpText } from "./site-weather.js";
 
 // Basic in-app Help for every CallUp company and every role.
 // Answers come from this knowledge list. helperAsk is tried only when a caller
@@ -228,6 +229,15 @@ export function replyShowsMoney(text) {
 }
 
 export async function askHelp(question, ctx = {}, caller) {
+  // Rain is answered here, not by helperAsk, so a model reply cannot add prices.
+  if (asksAboutRain(question)) {
+    const office = officeUser(ctx);
+    return {
+      ok: true, topic: "rain", source: "knowledge",
+      text: rainHelpText({ question, jobs: ctx.rainJobs, today: ctx.today, office, uid: ctx.uid }),
+      go: office ? "jobs" : "", goLabel: office ? "Take me to Jobs" : "", video: null,
+    };
+  }
   const local = matchHelp(question, ctx);
   if (!deviceOnline()) {
     const gate = needsSignal("helper", false);
