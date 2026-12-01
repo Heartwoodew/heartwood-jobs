@@ -52,7 +52,7 @@ test("a single QLD point address becomes driving directions, and a guess does no
     }).geo,
   };
   assert.equal(jobNavHref(job), "https://www.google.com/maps/dir/?api=1&destination=-27.677817,152.759898&travelmode=driving");
-  assert.equal(jobNavTitle(job), "Directions to the QLD Globe pin");
+  assert.equal(jobNavTitle(job), "Directions to the entry pin");
   assert.equal(verifiedNote(job), "Verified by QLD Globe");
   assert.equal(verifiedStatus(job).state, "verified");
   assert.match(verifiedStatus(job).text, /Lot 60 on SP350906/);
@@ -128,6 +128,13 @@ test("a verified pin is stored on geo without changing the nominatim cache shape
   assert.equal(patch.geo.source, QLD_SOURCE);
   assert.equal(patch.geo.query, "Lot 60 Peony Lane, Deebing Heights");
   assert.equal(patch.geo.lotPlan, "60SP350906");
+  const gate = verifiedGeoPatch("Lot 60 Peony Lane, Deebing Heights", {
+    lat: -27.678, lng: 152.76, accessNote: "Enter off the back lane\n", tipLat: -27.6782, tipLng: 152.7604,
+  });
+  assert.equal(gate.geo.accessNote, "Enter off the back lane");
+  assert.equal(gate.geo.tipLat, -27.6782);
+  assert.equal(jobNavHref({ address: gate.geo.query, geo: gate.geo }), drivingDirectionsHref(-27.678, 152.76));
+  assert.equal(qldVerifiedPoint({ address: gate.geo.query, geo: gate.geo }).accessNote, "Enter off the back lane");
   assert.equal(shouldAutoVerify({ address: patch.geo.query, geo: patch.geo }, patch.geo.query), false);
   assert.equal(shouldAutoVerify({ address: "Somewhere else", geo: patch.geo }, "Somewhere else"), true);
   assert.equal(shouldAutoVerify({ address: "" }, ""), false);
@@ -162,6 +169,9 @@ test("only the office gets the check panel, and crew stay on the existing direct
   assert.equal(qldPanelHtml({ office: false, job: { address: "Lot 60 Peony Lane" } }), "");
   const panel = qldPanelHtml({ office: true, job: { address: "Lot 60 Peony Lane" } });
   assert.match(panel, /Check with QLD Globe/);
+  assert.match(panel, /Drag the pin to the gate/);
+  assert.match(panel, /Access note/);
+  assert.match(panel, /Mark tip \/ stockpile/);
   assert.match(panel, /Property boundaries/);
   assert.match(panel, /QLD aerial imagery/);
   assert.match(panel, /Contours/);
@@ -170,6 +180,7 @@ test("only the office gets the check panel, and crew stay on the existing direct
   assert.match(panel, /qldglobe\.information\.qld\.gov\.au\/\?topic=property/);
   assert.doesNotMatch(panel, /\$|invoice|poAmount/);
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
+  assert.match(app, /imagery: true/);
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const op = app.slice(app.indexOf("function renderOpDetail"), app.indexOf("function opAction"));
   assert.match(op, /jobNavHref\(j\)/);

@@ -102,6 +102,7 @@ export function qldVerifiedPoint(job) {
   if (!validPoint(lat, lng)) return null;
   const addr = normAddress(job.address);
   if (!addr || normAddress(g.query) !== addr) return null;
+  const tipLat = +g.tipLat, tipLng = +g.tipLng;
   return {
     lat, lng,
     lot: String(g.lot || ""),
@@ -109,6 +110,9 @@ export function qldVerifiedPoint(job) {
     lotPlan: String(g.lotPlan || ""),
     locality: String(g.locality || ""),
     label: String(g.label || ""),
+    accessNote: String(g.accessNote || "").replace(/\s+/g, " ").trim(),
+    tipLat: validPoint(tipLat, tipLng) ? tipLat : null,
+    tipLng: validPoint(tipLat, tipLng) ? tipLng : null,
   };
 }
 
@@ -150,6 +154,10 @@ export function verifiedGeoPatch(address, hit) {
     const v = String(hit[key] || "").replace(/\s+/g, " ").trim();
     if (v) geo[key] = v.slice(0, 160);
   }
+  const note = String(hit.accessNote || "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
+  if (note) geo.accessNote = note;
+  const tipLat = +hit.tipLat, tipLng = +hit.tipLng;
+  if (validPoint(tipLat, tipLng)) { geo.tipLat = tipLat; geo.tipLng = tipLng; }
   return { geo };
 }
 
@@ -172,7 +180,7 @@ export function jobNavHref(job) {
 }
 
 export function jobNavTitle(job) {
-  return qldVerifiedPoint(job) ? "Directions to the QLD Globe pin" : "";
+  return qldVerifiedPoint(job) ? "Directions to the entry pin" : "";
 }
 
 export function qldGlobeHref() {
@@ -541,6 +549,9 @@ export function qldPanelHtml({ office, job } = {}) {
     <button type="button" class="sm-btn" data-qld-check>Check with QLD Globe</button>
     <div data-qld-matches></div>
     <div class="qld-map" data-qld-map${point ? "" : " hidden"}></div>
+    <p class="sub">Aerial shows the lot. Drag the pin to the gate. Navigate uses that pin.</p>
+    <label class="qld-note">Access note<input data-qld-note maxlength="160" value="${esc(point && point.accessNote || "")}" placeholder="Enter off the back lane"></label>
+    <button type="button" class="sm-btn" data-qld-tip>${point && point.tipLat != null ? "Clear tip / stockpile" : "Mark tip / stockpile"}</button>
     ${qldLayerBarHtml()}
     <p class="qld-links" data-qld-links>${point ? linksHtml(point) : qldLinksHtml(null)}</p>
   </div>`;

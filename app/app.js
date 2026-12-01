@@ -4993,9 +4993,48 @@ function qldFetch(url, init) {
   const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
   return fetch(url, { ...(init || {}), signal: ctrl ? ctrl.signal : undefined }).finally(() => { if (timer) clearTimeout(timer); });
 }
-async function mountJobSiteMap(el, point) {
+function syncQldPick(form) {
+  if (!form || !form.dataset || !form.dataset.qldPick) return;
+  let pick = null;
+  try { pick = JSON.parse(form.dataset.qldPick); } catch { pick = null; }
+  if (!pick) return;
+  if (ui.jobEntryMarker) {
+    const ll = ui.jobEntryMarker.getLatLng();
+    pick.lat = ll.lat;
+    pick.lng = ll.lng;
+  }
+  const note = form.querySelector("[data-qld-note]");
+  pick.accessNote = note ? note.value : (pick.accessNote || "");
+  if (ui.jobTip && Number.isFinite(+ui.jobTip.lat) && Number.isFinite(+ui.jobTip.lng)) {
+    pick.tipLat = ui.jobTip.lat;
+    pick.tipLng = ui.jobTip.lng;
+  } else {
+    delete pick.tipLat;
+    delete pick.tipLng;
+  }
+  form.dataset.qldPick = JSON.stringify(pick);
+  const links = form.querySelector("[data-qld-links]");
+  if (links && Number.isFinite(+pick.lat)) links.innerHTML = qldLinksHtml(pick);
+}
+function setTipMarker(L, map, lat, lng, form) {
+  if (ui.jobTipMarker) { try { ui.jobTipMarker.remove(); } catch { /* gone */ } }
+  const icon = L.divIcon({ className: "tip-pin", html: "<span></span>", iconSize: [16, 16], iconAnchor: [8, 8] });
+  const marker = L.marker([lat, lng], { draggable: true, icon, title: "Tip or stockpile" }).addTo(map);
+  ui.jobTipMarker = marker;
+  ui.jobTip = { lat, lng };
+  marker.on("dragend", () => {
+    const ll = marker.getLatLng();
+    ui.jobTip = { lat: ll.lat, lng: ll.lng };
+    syncQldPick(form);
+  });
+  syncQldPick(form);
+}
+async function mountJobSiteMap(el, point, form) {
   if (!el || !point) return;
   destroyJobSiteMap();
+  ui.jobTip = null;
+  ui.jobTipMarker = null;
+  ui.jobEntryMarker = null;
   el.hidden = false;
   let L;
   try { L = await loadLeaflet(); }
@@ -5004,18 +5043,20 @@ async function mountJobSiteMap(el, point) {
   const map = L.map(el).setView([point.lat, point.lng], 17);
   ui.jobSiteMap = map;
   ui.jobSiteQld = {};
-  ui.jobQldOn = {};
+  ui.jobQldOn = { imagery: true };
   const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(map);
   ui.jobSiteOsm = osm;
-  L.marker([point.lat, point.lng]).addTo(map);
+  const entry = L.marker([point.lat, point.lng], { draggable: !!form, title: "Entry" }).addTo(map);
+  ui.jobEntryMarker = entry;
+  entry.on("dragend", () => syncQldPick(form));
   const panel = el.closest("[data-qld-panel]");
-  ui.jobQldOn = {};
-  if (panel) panel.querySelectorAll("[data-qld-layer]").forEach(box => { box.checked = false; });
+  if (panel) panel.querySelectorAll("[data-qld-layer]").forEach(box => { box.checked = box.dataset.qldLayer === "imagery"; });
   applyQldLayers(map, osm, ui.jobSiteQld, ui.jobQldOn, panel);
   watchQldIdentify(map, ui.jobQldOn);
+  if (point.tipLat != null && point.tipLng != null) setTipMarker(L, map, point.tipLat, point.tipLng, form);
   const url = parcelUrl(point.lotPlan);
   if (url) {
     qldFetch(url, { headers: { Accept: "application/json" } }).then(r => r.ok ? r.json() : null).then(json => {
@@ -5039,11 +5080,14 @@ function readQldPick(form, address) {
 }
 function rememberQldPick(form, address, match) {
   if (!form || !match) return;
+  const noteEl = form.querySelector && form.querySelector("[data-qld-note]");
   form.dataset.qldPick = JSON.stringify({
     addressKey: String(address || "").replace(/\s+/g, " ").trim().toLowerCase(),
     lat: match.lat, lng: match.lng,
     lot: match.lot || "", plan: match.plan || "", lotPlan: match.lotPlan || "",
     locality: match.locality || "", label: match.label || "",
+    accessNote: noteEl ? noteEl.value : (match.accessNote || ""),
+    ...(match.tipLat != null && match.tipLng != null ? { tipLat: match.tipLat, tipLng: match.tipLng } : {}),
   });
 }
 function paintQldResult(form, result, address) {
@@ -5061,7 +5105,7 @@ function paintQldResult(form, result, address) {
   if (chosen) {
     rememberQldPick(form, address, chosen);
     if (links) links.innerHTML = qldLinksHtml(chosen);
-    if (mapEl) mountJobSiteMap(mapEl, chosen);
+    if (mapEl) mountJobSiteMap(mapEl, chosen, form);
     if (status) status.classList.add("ok");
   } else {
     delete form.dataset.qldPick;
@@ -5081,7 +5125,7 @@ function paintQldResult(form, result, address) {
         status.textContent = match.lot && match.plan ? `Verified by QLD Globe · Lot ${match.lot} on ${match.plan}` : (match.lotPlan ? `Verified by QLD Globe · ${match.lotPlan}` : "Verified by QLD Globe");
       }
       if (links) links.innerHTML = qldLinksHtml(match);
-      if (mapEl) mountJobSiteMap(mapEl, match);
+      if (mapEl) mountJobSiteMap(mapEl, match, form);
     };
   });
 }
@@ -5098,7 +5142,25 @@ function bindQldPanel(form, job) {
       if (ui.jobSiteMap) applyQldLayers(ui.jobSiteMap, ui.jobSiteOsm, ui.jobSiteQld || {}, ui.jobQldOn, panel);
     });
   });
-  if (point && mapEl) mountJobSiteMap(mapEl, point);
+  if (point) rememberQldPick(form, job && job.address, point);
+  if (point && mapEl) mountJobSiteMap(mapEl, point, form);
+  const note = panel.querySelector("[data-qld-note]");
+  if (note) note.addEventListener("input", () => syncQldPick(form));
+  const tipBtn = panel.querySelector("[data-qld-tip]");
+  if (tipBtn) tipBtn.onclick = () => {
+    if (!ui.jobSiteMap || !window.L) return;
+    if (ui.jobTipMarker) {
+      try { ui.jobTipMarker.remove(); } catch { /* gone */ }
+      ui.jobTipMarker = null;
+      ui.jobTip = null;
+      tipBtn.textContent = "Mark tip / stockpile";
+      syncQldPick(form);
+      return;
+    }
+    const c = ui.jobSiteMap.getCenter();
+    setTipMarker(window.L, ui.jobSiteMap, c.lat + 0.00012, c.lng, form);
+    tipBtn.textContent = "Clear tip / stockpile";
+  };
   const addressInput = form.address;
   if (addressInput) addressInput.addEventListener("input", () => {
     const key = String(addressInput.value || "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -9111,6 +9173,7 @@ function renderOpDetail(j) {
       <h1 class="det-lot">${esc(p.head || "Job")}</h1>
       <p class="det-addr">${esc(addrLine || "-")}</p>
       ${verifiedNote(j) ? `<p class="det-verified">${esc(verifiedNote(j))}</p>` : ""}
+      ${(() => { const p = qldVerifiedPoint(j); return p && p.accessNote ? `<p class="det-note">${esc(p.accessNote)}</p>` : ""; })()}
       <div class="mcard"><div class="mlbl">Client</div><div class="mval">${esc(j.client || "—")}</div><div class="supcard" data-sup="${esc(j.id)}"></div></div>
       <dl class="det-facts">
         <div><dt>Scheduled</dt><dd>${esc(j.date ? longDate(j.date) : "Unscheduled")}${slotFor(j).time ? " · " + esc(phoneTime(slotFor(j).time)) : ""} · ${esc(formatEstimate(slotFor(j).estHours))}</dd></div>

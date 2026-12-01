@@ -1508,3 +1508,8 @@ dialog.clientdlg .jf{padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 .qld-map[hidden]{display:none!important}
 .qld-links{margin:0;font-size:14px;font-weight:700}
 .det-verified{margin:4px 0 0;font-size:13px;font-weight:700;color:#166534}
+.det-note{margin:2px 0 0;font-size:14px}
+.qld-note{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:700}
+.qld-note input{font:inherit;font-weight:500;padding:8px;border:1px solid var(--line);border-radius:8px}
+.tip-pin{background:transparent;border:0}
+.tip-pin span{display:block;width:14px;height:14px;border-radius:2px;background:#b45309;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
