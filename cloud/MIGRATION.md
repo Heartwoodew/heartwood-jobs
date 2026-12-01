@@ -6,7 +6,7 @@ An admin (or the company owner) can remove someone from their own company. Manag
 
 Stripe extra-staff quantity (`syncStripeStaff`, and the count used by `createBillingCheckout`) skips removed people. Heartwood, friend trials and test companies still never call Stripe. `companies.staffCount` on the company document is unchanged.
 
-Live before this change is `callup-shell-v190-tutorial-videos`. Service worker for this change is `callup-shell-v192-remove-staff`. Rules change is only `cloud/firestore.production.rules`. Do not publish `cloud/emulator/firestore.rules`.
+Live before this change is `callup-shell-v191-guided-quote` (main `3bbf872`). Service worker for this change is `callup-shell-v192-remove-staff`. Rules change is only `cloud/firestore.production.rules`. Do not publish `cloud/emulator/firestore.rules`.
 
 After review, and only when the owner says merge, in this order:
 
@@ -29,6 +29,12 @@ Do not deploy from `cloud/` with `cloud/firebase.json`. Do not deploy `helperAsk
 3. Hosting. From a fresh clone at the merge commit, `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v192-remove-staff`.
 
 No index deploy. No Storage rules deploy.
+
+## Tutorial 12: Make a guided quote (v191)
+
+Not deployed. No rules change.
+
+Tutorial 12, "Make a guided quote" (`https://youtu.be/JxdJoLF8SzY`), is in the Help list for supervisors, managers and admins. Crew never see it. The playlist stays `PLC1dxOmUBvjs`. Links stay plain youtu.be links. Service worker for this change is `callup-shell-v191-guided-quote`. Deploying needs hosting plus a `helperAsk` function redeploy so the function's copy of the list includes video 12. `helperAsk` stays hard-off until it is switched on.
 
 ## Tutorial videos point at the new uploads (v190)
 

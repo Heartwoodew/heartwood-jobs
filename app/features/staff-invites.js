@@ -408,7 +408,7 @@ export function mergeStaffRoster(logins, invites, { now = new Date(), companyId 
   const nodes = [];
 
   for (const row of logins || []) {
-    if (!row || typeof row !== "object" || row.removedAt || !inCompany(row)) continue;
+    if (!row || typeof row !== "object" || !inCompany(row)) continue;
     const uid = String(row.uid || row.id || "").trim();
     if (!uid) continue;
     const email = normalizeInviteEmail(row.email);
@@ -422,6 +422,7 @@ export function mergeStaffRoster(logins, invites, { now = new Date(), companyId 
       hasLogin: true,
       invite: null,
       loginFirst: true,
+      removed: !!row.removedAt,
     });
   }
 
@@ -486,8 +487,10 @@ export function mergeStaffRoster(logins, invites, { now = new Date(), companyId 
       if (!node.invite) continue;
       invite = invite ? betterOpenInvite(invite, node.invite, now) : node.invite;
     }
-    // Only a current login counts. An old accepted invite must not bring a removed person back.
-    const hasLogin = group.some(node => node.loginFirst);
+    // An accepted invite with no login still counts as active. A removed login does not,
+    // so that old invite cannot put them back on the active list.
+    const removedLogin = group.some(node => node.removed);
+    const hasLogin = group.some(node => node.hasLogin) && !removedLogin;
     const view = invite ? rosterInviteStatus(invite, now) : "";
     let status = "active";
     if (!hasLogin) {
