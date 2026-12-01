@@ -65,7 +65,8 @@ test("the staff picker lists active staff and the editors never show prices", ()
 });
 
 test("canUpdateJobs is unchanged: Heartwood admin only; other companies admin, manager or supervisor", () => {
-  const src = app.slice(app.indexOf("function canUpdateJobs"), app.indexOf("function crewMapScreen"));
+  const start = app.indexOf("function canUpdateJobs()");
+  const src = app.slice(start, app.indexOf("\nfunction ", start + 1));
   assert.match(src, /if \(myCompanyId\(\) === "heartwood"\) return me\.role === "admin"/);
   assert.match(src, /return me\.role === "admin" \|\| me\.role === "manager" \|\| me\.role === "supervisor"/);
   assert.doesNotMatch(src, /labourer|operator|crew/);
