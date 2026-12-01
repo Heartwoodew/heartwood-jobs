@@ -34,6 +34,7 @@ import {
   newInviteToken, pendingInviteForEmail, staffViewHtml, appOriginFor, invitableRoles, CREW_ROLES, inviteLockId, inviteLockDocId, dispatchRoster,
   canSendPasswordReset, canRemindLocation, canToggleClockOnReminder, receivesClockOnReminder, forgotPasswordMessage, GOOGLE_ONLY_RESET,
 } from "./features/staff-invites.js";
+import { removeDialogHtml, restoreDialogHtml, removedAccessHtml } from "./features/remove-staff.js";
 import { saveGuard, settleOrQueue } from "./features/pending-write.js";
 import { bootStallHtml, bootWatchdog, readOrCache, trackRead, withTimeout } from "./features/boot-guard.js";
 import {
@@ -235,7 +236,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v190-tutorial-videos";
+let SHELL_VERSION = "callup-shell-v192-remove-staff";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -860,6 +861,7 @@ async function bootSignedIn(user) {
     }
   }
   if (!live()) return;
+  if (prof && prof.removedAt) { renderRemovedAccess(user, prof); return; }
   // Alex and Patrick always open Heartwood, even when the staff list read fails.
   const bootstrapAdmin = user.uid === ALEX_UID || user.uid === "R7t41e54Ykcdk9WPdVZnDd697iI2";
   if (!prof && !users && !bootstrapAdmin) { renderNoAccess(user); return; }
@@ -1677,6 +1679,15 @@ function renderOfflineSignedIn(user) {
     <button class="big ghost" type="button" id="offlineout">Sign out</button>
   </form>`);
   $("#offlineout").onclick = () => signOut(auth);
+  paintSync();
+}
+function renderRemovedAccess(user, prof) {
+  paintBrand();
+  $("#who").textContent = user.email || "";
+  showAccountChrome(true);
+  const companyName = (prof && prof.removedCompanyName) || "the company";
+  paintApp(removedAccessHtml({ companyName, email: user.email || "" }));
+  $("#removedout").onclick = () => signOut(auth);
   paintSync();
 }
 function renderNoAccess(user) {
@@ -5615,9 +5626,10 @@ function watchStaffRoster() {
     const rows = s.docs.map(d => ({ ...d.data(), uid: d.id })).filter(u => docCompanyId(u) === companyId);
     ui.staffLogins = withHeartwoodOwner(rows, companyId);
     ui.staffLoginsErr = "";
+    const active = rows.filter(u => !u.removedAt);
     // Dispatch: crew, supervisors, managers, Alex at Heartwood, and the admin at every other company.
-    if (me && me.role === "admin") staff = dispatchRoster(rows, companyId, ALEX_UID);
-    watchClockMutes(ui.staffLogins);
+    if (me && me.role === "admin") staff = dispatchRoster(active, companyId, ALEX_UID);
+    watchClockMutes(active);
     staffRerender();
   }, () => {
     ui.staffLogins = withHeartwoodOwner([], companyId);
@@ -5670,7 +5682,7 @@ function perfPeople() {
   const seen = new Set();
   const out = [];
   for (const person of rows) {
-    if (!person || !person.uid || seen.has(person.uid)) continue;
+    if (!person || !person.uid || person.removedAt || seen.has(person.uid)) continue;
     seen.add(person.uid);
     out.push({ uid: person.uid, name: person.name || "Staff", role: person.role || person.staffRole || "" });
   }
@@ -5894,7 +5906,7 @@ function staffPageHtml() {
     now: inviteDisplayNow(), error: ui.invitesErr || "", origin: appOriginFor(myCompanyId(), location.origin),
     emailStatus: inviteMailMap(), roles: myInviteRoles(), titles: setup.titles,
     logins: ui.staffLogins || [], companyId: myCompanyId(), loginsNote: ui.staffLoginsErr || "",
-    resetPasswords: canSendPasswordReset(me), viewerUid: (me && me.uid) || "",
+    resetPasswords: canSendPasswordReset(me), canRemove: canSendPasswordReset(me), viewerUid: (me && me.uid) || "",
     remindGps: canRemindLocation(me), locations: ui.staffLive || {},
     clockOnAdmin: canToggleClockOnReminder(me), clockMutes: ui.clockMutes || {},
   }) + titlesEditorHtml(setup.titles, { canEdit: canEditTitles() })
@@ -5981,6 +5993,20 @@ function redrawAfterSave() {
   try { document.activeElement?.blur?.(); } catch { /* ignore */ }
   if (me && me.role === "admin" && !ui.myJobs) renderAdmin(); else renderOperator();
 }
+function openStaffDialog(html) {
+  const v = document.createElement("div");
+  v.className = "emdlg";
+  v.innerHTML = `<div class="embox">${html}</div>`;
+  document.body.appendChild(v);
+  return new Promise(resolve => {
+    const close = answer => { v.remove(); resolve(answer); };
+    const yes = v.querySelector("[data-rm-yes]");
+    const no = v.querySelector("[data-rm-no]");
+    if (yes) yes.onclick = () => close(true);
+    if (no) no.onclick = () => close(false);
+    v.addEventListener("click", ev => { if (ev.target === v) close(false); });
+  });
+}
 function bindStaff(A) {
   if (canSeeStaffPerformance(me)) ensurePerfWatch();
   const period = A.querySelector("#perfperiod");
@@ -6027,6 +6053,47 @@ function bindStaff(A) {
     if (!confirm("Cancel this invite? The link will stop working.")) return;
     try { await cancelInvite(b.dataset.inviteCancel); toast("Invite cancelled."); }
     catch (e) { toast("Couldn't cancel (" + txFail(e) + ")."); }
+  });
+  A.querySelectorAll("[data-remove-staff], [data-remove-invite]").forEach(b => b.onclick = async () => {
+    if (!canSendPasswordReset(me)) return;
+    if (!deviceOnline()) { toast(needsSignal("remove-staff", false).message); return; }
+    const uid = b.dataset.removeStaff || "";
+    const inviteId = b.dataset.removeInvite || "";
+    b.disabled = true;
+    try {
+      const preview = await callAuthed("removeCompanyStaff", { uid, inviteId, confirm: false });
+      const yes = await openStaffDialog(removeDialogHtml(preview));
+      if (!yes) return;
+      const result = await callAuthed("removeCompanyStaff", { uid, inviteId, confirm: true });
+      const jobs = result && result.futureJobs || 0;
+      const who = (result && result.name) || "They";
+      if (result && result.kind === "invite") toast(who + " was removed. The invite is cancelled.");
+      else toast(who + " loses access straight away." + (jobs ? " Taken off " + jobs + " future job" + (jobs === 1 ? "" : "s") + "." : ""));
+      redrawAfterSave();
+    } catch (e) {
+      const msg = String((e && e.message) || "");
+      toast(msg && msg.length < 180 && !/https?:/i.test(msg) ? msg : "Couldn't remove them.");
+    } finally {
+      if (b.isConnected) b.disabled = false;
+    }
+  });
+  A.querySelectorAll("[data-staff-restore]").forEach(b => b.onclick = async () => {
+    if (!canSendPasswordReset(me)) return;
+    if (!deviceOnline()) { toast(needsSignal("remove-staff", false).message); return; }
+    const name = b.dataset.restoreName || "them";
+    const yes = await openStaffDialog(restoreDialogHtml({ name, companyName: (orgSettings().name || "the company") }));
+    if (!yes) return;
+    b.disabled = true;
+    try {
+      await callAuthed("restoreCompanyStaff", { uid: b.dataset.staffRestore });
+      toast(name + " is back on the staff list.");
+      redrawAfterSave();
+    } catch (e) {
+      const msg = String((e && e.message) || "");
+      toast(msg && msg.length < 180 && !/https?:/i.test(msg) ? msg : "Couldn't add them back.");
+    } finally {
+      if (b.isConnected) b.disabled = false;
+    }
   });
   A.querySelectorAll("[data-password-reset]").forEach(b => b.onclick = async () => {
     if (!canSendPasswordReset(me)) return;

@@ -1,3 +1,35 @@
+## Remove a person from the company (v192)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+An admin (or the company owner) can remove someone from their own company. Managers, supervisors and crew cannot. An admin cannot remove themselves, Alex, Patrick, the box login, or the last admin. The person is marked removed (`removedAt`, `removedBy`) and loses access straight away. Their login is not deleted. Past timesheets, jobs, photos, receipts and leave stay. Future jobs drop that person. Pending invites can be cancelled with the same button. Removed staff are listed and can be added back.
+
+Stripe extra-staff quantity (`syncStripeStaff`, and the count used by `createBillingCheckout`) skips removed people. Heartwood, friend trials and test companies still never call Stripe. `companies.staffCount` on the company document is unchanged.
+
+Live before this change is `callup-shell-v190-tutorial-videos`. Service worker for this change is `callup-shell-v192-remove-staff`. Rules change is only `cloud/firestore.production.rules`. Do not publish `cloud/emulator/firestore.rules`.
+
+After review, and only when the owner says merge, in this order:
+
+1. Firestore rules. Copy `cloud/firestore.production.rules` at the merge commit into a fresh isolated `firestore-deploy/rules/firestore.rules` with a `firebase.json` that points only at it. Dry run first:
+
+```
+firebase deploy --only firestore:rules --dry-run --project heartwood-9f37f --config firebase.json
+```
+
+When the dry run is clean, run the same command without `--dry-run`.
+
+2. Functions. Copy `cloud/functions` at the merge commit into a fresh isolated `functions-deploy/` folder, including `cloud/functions/.env` and `cloud/functions/.env.heartwood-9f37f`. In the isolated `index.js` only, remove the `inboundEmailWebhook` block and the `RESEND_INBOUND_WEBHOOK_SECRET` defineSecret if that secret is not in Secret Manager, as in the v184 deploy. Then `npm ci --omit=dev` in `functions-deploy/` and deploy only:
+
+```
+firebase deploy --only functions:removeCompanyStaff,functions:restoreCompanyStaff,functions:syncStripeStaff,functions:createBillingCheckout --project heartwood-9f37f
+```
+
+Do not deploy from `cloud/` with `cloud/firebase.json`. Do not deploy `helperAsk`, `inboundEmailWebhook`, `stripeWebhook`, `inviteEmailWorker` or any other function. Do not change `INVITE_EMAIL_ENABLED`, and do not set `INVITE_EMAIL_HEARTWOOD`.
+
+3. Hosting. From a fresh clone at the merge commit, `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v192-remove-staff`.
+
+No index deploy. No Storage rules deploy.
+
 ## Tutorial videos point at the new uploads (v190)
 
 Not deployed. No rules change. No functions behaviour change.
