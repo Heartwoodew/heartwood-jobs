@@ -251,7 +251,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v197-best-route";
+let SHELL_VERSION = "callup-shell-v198-ors-proxy";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -3063,7 +3063,8 @@ async function runBestRoute() {
   for (const stop of stops) { points.push(stop); ids.push(stop.id); }
   for (const site of sites) { points.push(site); ids.push(site.id); }
   let road = { estimate: true, cost: null, source: "straight-line" };
-  try { road = await fetchRoadCosts(points, ids); }
+  const proxy = payload => callCompanyFunction("routeProxy", payload);
+  try { road = await fetchRoadCosts(points, ids, { proxy }); }
   catch { road = { estimate: true, cost: null, source: "straight-line" }; }
   if (token !== ui.bestToken) return;
   const pay = (a, b) => road.cost ? road.cost(rootStopId(a), rootStopId(b)) : null;
@@ -3072,7 +3073,7 @@ async function runBestRoute() {
   state.lineEstimate = false;
   const draft = planDayRoute({ stops, base, returnToBase: state.returnToBase && !!base, tips, cost: road.cost ? pay : null, estimate: state.estimate });
   if (!state.estimate && draft.sequence.length > 1) {
-    line = await fetchRoadLine(draft.sequence);
+    line = await fetchRoadLine(draft.sequence, { proxy });
     if (token !== ui.bestToken) return;
     if (!line) state.lineEstimate = true;
   }

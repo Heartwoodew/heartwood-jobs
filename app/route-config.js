@@ -10,15 +10,16 @@
 // Straight-line distance is never used as drive time or drive distance.
 //
 // Optional provider: OpenRouteService (https://openrouteservice.org).
-// Set provider to "ors" and paste a key below. The key is shipped in this
-// static app, so it is visible to anyone who can load the page. Leave it
-// blank to stay on OSRM. A missing key, or an ORS error, falls back to OSRM
-// and the suggestion says so.
+// The live API host is api.heigit.org. api.openrouteservice.org answers 410.
+// Best route does not read orsApiKey. The key stays in the routeProxy function
+// (secret ORS_API_KEY). Quote travel and Optimise order still use this config
+// only when a key is pasted here, and they must use orsUrl rather than the
+// old host. Leave the key blank to stay on OSRM.
 
 export const routeConfig = {
   provider: "osrm",
   orsApiKey: "",
   nominatimUrl: "https://nominatim.openstreetmap.org/search",
   osrmUrl: "https://router.project-osrm.org",
-  orsUrl: "https://api.openrouteservice.org",
+  orsUrl: "https://api.heigit.org/openrouteservice",
 };

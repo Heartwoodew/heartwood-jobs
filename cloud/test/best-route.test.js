@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   ESTIMATE_NOTE, ORS_CREDIT, ROUTE_CHOICE, bestRouteHtml, canPlanRoute, chooseTipGap, crewRoute, decorateGaps, rankDumpSites, wasteForGap,
-  endTipGap, fetchRoadCosts, googleMapsDirUrl, jobsForRoute, placeTip, planDayRoute, routePoint, stopFromJob, straightLeg,
+  endTipGap, fetchRoadCosts, fetchRoadLine, googleMapsDirUrl, jobsForRoute, placeTip, planDayRoute, routePoint, stopFromJob, straightLeg,
 } from "../../app/features/best-route.js";
 import { DUMP_NAME_HINTS, cleanDumpSite, importDumpSites, seedDumpSites, wasteTypeForJob } from "../../app/features/dump-sites.js";
 import { crewDayNote, crewMapModel, jobKindLabel } from "../../app/features/live-location.js";
@@ -152,36 +152,47 @@ test("a tip-off goes between jobs, defaults to the cheapest gap, and the end of 
   assert.match(gaps[0].label, /adds/);
 });
 
-test("OpenRouteService is the commercial road source and a failed router becomes a straight-line estimate", async () => {
+test("OpenRouteService is the commercial road source and a failed proxy becomes a straight-line estimate", async () => {
   assert.match(ROUTE_CHOICE, /commercial use/);
   assert.match(ROUTE_CHOICE, /OSRM demo is not used/);
-  assert.match(ORS_CREDIT, /openrouteservice/);
+  assert.match(ROUTE_CHOICE, /key is not in the app/);
+  assert.match(ORS_CREDIT, /openrouteservice\.org by HeiGIT/);
+  assert.match(ORS_CREDIT, /OpenStreetMap contributors/);
+  assert.match(ORS_CREDIT, /CC BY-SA 4\.0/);
   const points = [{ lat: -27.6, lng: 153 }, { lat: -27.5, lng: 153.1 }];
   const ids = ["base", "a"];
-  const straight = await fetchRoadCosts(points, ids, { config: { provider: "osrm", orsApiKey: "" } });
+  const straight = await fetchRoadCosts(points, ids);
   assert.equal(straight.estimate, true);
   assert.equal(straight.source, "straight-line");
   assert.match(ESTIMATE_NOTE, /Straight-line estimate/);
   const calls = [];
-  const fetchImpl = async (url, init) => {
-    calls.push(url);
-    if (String(url).includes("matrix")) {
-      return { ok: true, json: async () => ({ durations: [[0, 600], [600, 0]], distances: [[0, 8000], [8000, 0]] }) };
-    }
-    return { ok: false, json: async () => ({}) };
+  const proxy = async payload => {
+    calls.push(payload);
+    if (payload.kind !== "matrix") throw new Error("kind");
+    return { durations: [[0, 600], [600, 0]], distances: [[0, 8000], [8000, 0]] };
   };
-  const road = await fetchRoadCosts(points, ids, { config: { provider: "ors", orsApiKey: "test-key" }, fetch: fetchImpl });
+  const road = await fetchRoadCosts(points, ids, { proxy });
   assert.equal(road.estimate, false);
   assert.equal(road.source, "openrouteservice");
   assert.equal(road.cost("base", "a").metres, 8000);
-  assert.ok(calls.some(url => String(url).includes("openrouteservice.org")));
-  assert.equal(calls.some(url => String(url).includes("project-osrm.org")), false);
-  const failed = await fetchRoadCosts(points, ids, {
-    config: { provider: "ors", orsApiKey: "test-key" },
-    fetch: async () => { throw new Error("down"); },
-  });
+  assert.equal(calls[0].profile, "driving-car");
+  assert.deepEqual(calls[0].locations[0], [153, -27.6]);
+  assert.equal(JSON.stringify(calls).includes("orsApiKey"), false);
+  const failed = await fetchRoadCosts(points, ids, { proxy: async () => { throw new Error("down"); } });
   assert.equal(failed.estimate, true);
   assert.equal(failed.source, "straight-line");
+  assert.equal(failed.cost("base", "a").estimate, true);
+  const line = await fetchRoadLine(points, {
+    proxy: async payload => {
+      assert.equal(payload.kind, "directions");
+      return { features: [{ geometry: { coordinates: [[153, -27.6], [153.05, -27.55], [153.1, -27.5]] } }] };
+    },
+  });
+  assert.deepEqual(line[0], [-27.6, 153]);
+  assert.equal(await fetchRoadLine(points, { proxy: async () => { throw new Error("down"); } }), null);
+  const credited = bestRouteHtml({ estimate: false, plan: { sequence: [], legs: [], total: {} } });
+  assert.match(credited, /openrouteservice\.org by HeiGIT/);
+  assert.match(credited, /CC BY-SA 4\.0/);
 });
 
 test("the route panel has no prices, numbers the stops, and offers Google Maps", () => {
@@ -337,10 +348,10 @@ test("the home map day keeps builder job pins, short type labels, and hides othe
   assert.equal(today.jobs.length, 2);
 });
 
-test("the shell is callup-shell-v197-best-route and the dispatch board grows the route button", () => {
+test("the shell is callup-shell-v198-ors-proxy and the dispatch board grows the route button", () => {
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v197-best-route/);
+  assert.match(sw, /callup-shell-v198-ors-proxy/);
   assert.match(sw, /features\/best-route\.js/);
   assert.match(sw, /features\/dump-sites\.js/);
   assert.match(app, /id="bestroute">Best route/);

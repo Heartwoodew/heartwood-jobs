@@ -1,28 +1,28 @@
 // Best driving path for one day on the dispatch board. View only.
 // Job dates, times and order are not written.
 //
-// Road times and the road line use OpenRouteService (HeiGIT) when
-// routeConfig.orsApiKey is set. HeiGIT's Standard plan allows commercial
-// use. Results are CC BY-SA 4.0:
-//   © openrouteservice by HeiGIT · data © OpenStreetMap contributors
-//   https://openrouteservice.org
+// Road times and the road line come from OpenRouteService (HeiGIT) through
+// the routeProxy callable. The API key stays in Secret Manager. The phone
+// sends coordinates only. HeiGIT's Standard plan allows commercial use.
+// Results are CC BY-SA 4.0:
+//   © openrouteservice.org by HeiGIT, OpenStreetMap contributors
 // The public OSRM demo (router.project-osrm.org) is not called. That server
 // is a demo and is not licensed for commercial use. Quote travel and
 // Optimise order still use it; this screen does not.
-// With no key, or if OpenRouteService does not answer, distances are a
-// straight-line estimate at 40 km/h and the map says so.
+// If the proxy does not answer, distances are a straight-line estimate at
+// 40 km/h and the map says so.
 // Nothing in this file reads or prints a price.
 
 import { wasteTypeForJob } from "./dump-sites.js";
 import { isManualStart, normaliseTime } from "./dispatch-times.js";
 import { haversineMetres } from "./live-location.js";
 import { qldVerifiedPoint } from "./qld-globe.js";
-import { resolveConfig } from "./route-order.js";
 
 export const ESTIMATE_KMH = 40;
 export const ESTIMATE_NOTE = "Straight-line estimate, not a road route. Minutes assume 40 km/h.";
-export const ORS_CREDIT = "© openrouteservice by HeiGIT · data © OpenStreetMap contributors";
-export const ROUTE_CHOICE = "Road times use OpenRouteService when a key is set. HeiGIT's Standard plan allows commercial use and the results are CC BY-SA 4.0. The public OSRM demo is not used here. With no key, or if OpenRouteService does not answer, the line and the times are a straight-line estimate.";
+export const ORS_CREDIT = "© openrouteservice.org by HeiGIT · OpenStreetMap contributors · CC BY-SA 4.0";
+export const ROUTE_CHOICE = "Road times use OpenRouteService through a server proxy. The key is not in the app. HeiGIT's Standard plan allows commercial use and the results are CC BY-SA 4.0. The public OSRM demo is not used here. If the proxy does not answer, the line and the times are a straight-line estimate.";
+export const MAX_ROUTE_LOCATIONS = 25;
 export const MAPS_WAYPOINT_LIMIT = 9;
 
 const ROUTE_ROLES = new Set(["admin", "manager", "supervisor", "operator", "labourer"]);
@@ -390,25 +390,10 @@ function cell(matrix, i, j) {
   return { seconds: +leg.seconds, metres: +leg.metres, estimate: false };
 }
 
-async function orsMatrix(points, cfg, fetchImpl) {
-  const res = await fetchImpl("https://api.openrouteservice.org/v2/matrix/driving-car", {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      Authorization: cfg.orsApiKey,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      locations: points.map(p => [p.lng, p.lat]),
-      metrics: ["duration", "distance"],
-      units: "m",
-    }),
-  });
-  if (!res.ok) throw new Error("openrouteservice");
-  const data = await res.json();
+function matrixFromTable(data, n) {
   const durations = data && data.durations;
   const distances = data && data.distances;
-  if (!Array.isArray(durations) || durations.length !== points.length) throw new Error("openrouteservice");
+  if (!Array.isArray(durations) || durations.length !== n) throw new Error("openrouteservice");
   const matrix = durations.map((row, i) => row.map((seconds, j) => {
     if (i === j) return { seconds: 0, metres: 0 };
     const metres = distances && distances[i] && distances[i][j];
@@ -420,39 +405,34 @@ async function orsMatrix(points, cfg, fetchImpl) {
   return matrix;
 }
 
-export async function fetchRoadLine(points, options = {}) {
-  const list = points || [];
-  if (list.length < 2) return null;
-  const fetchImpl = options.fetch || globalThis.fetch.bind(globalThis);
-  const cfg = resolveConfig(options.config);
-  if (!cfg.orsApiKey) return null;
-  try { return await orsLine(list, cfg, fetchImpl); } catch { return null; }
-}
-
-async function orsLine(points, cfg, fetchImpl) {
-  const res = await fetchImpl("https://api.openrouteservice.org/v2/directions/driving-car/geojson", {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      Authorization: cfg.orsApiKey,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ coordinates: points.map(p => [p.lng, p.lat]) }),
-  });
-  if (!res.ok) throw new Error("openrouteservice");
-  const data = await res.json();
+function lineFromGeoJson(data) {
   const coords = data && data.features && data.features[0] && data.features[0].geometry && data.features[0].geometry.coordinates;
-  if (!Array.isArray(coords) || coords.length < 2) throw new Error("openrouteservice");
+  if (!Array.isArray(coords) || coords.length < 2) return null;
   return coords.map(pair => [pair[1], pair[0]]);
 }
 
+export async function fetchRoadLine(points, options = {}) {
+  const list = points || [];
+  const proxy = options.proxy;
+  if (typeof proxy !== "function" || list.length < 2 || list.length > MAX_ROUTE_LOCATIONS) return null;
+  try {
+    const data = await proxy({
+      kind: "directions",
+      profile: "driving-car",
+      coordinates: list.map(p => [p.lng, p.lat]),
+    });
+    return lineFromGeoJson(data);
+  } catch {
+    return null;
+  }
+}
+
 /**
- * One commercial road table when a key is set, otherwise a straight-line table.
- * `points` is the coordinate list in matrix order. `ids` are the matching ids.
+ * One road table from the route proxy, otherwise a straight-line table.
+ * The proxy holds the OpenRouteService key. `points` is the coordinate list
+ * in matrix order. `ids` are the matching ids.
  */
 export async function fetchRoadCosts(points, ids, options = {}) {
-  const fetchImpl = options.fetch || globalThis.fetch.bind(globalThis);
-  const cfg = resolveConfig(options.config);
   const list = points || [];
   const keys = ids || list.map((_, i) => String(i));
   const straight = (a, b) => {
@@ -461,11 +441,16 @@ export async function fetchRoadCosts(points, ids, options = {}) {
     if (ia < 0 || ib < 0) return null;
     return straightLeg(list[ia], list[ib]);
   };
-  if (!cfg.orsApiKey || list.length < 2) {
-    return { estimate: true, source: "straight-line", cost: straight, line: null };
-  }
+  const fallback = { estimate: true, source: "straight-line", cost: straight, line: null };
+  const proxy = options.proxy;
+  if (typeof proxy !== "function" || list.length < 2 || list.length > MAX_ROUTE_LOCATIONS) return fallback;
   try {
-    const matrix = await orsMatrix(list, cfg, fetchImpl);
+    const data = await proxy({
+      kind: "matrix",
+      profile: "driving-car",
+      locations: list.map(p => [p.lng, p.lat]),
+    });
+    const matrix = matrixFromTable(data, list.length);
     const cost = (a, b) => {
       const ia = keys.indexOf(a);
       const ib = keys.indexOf(b);
@@ -474,7 +459,7 @@ export async function fetchRoadCosts(points, ids, options = {}) {
     };
     return { estimate: false, source: "openrouteservice", cost, line: null };
   } catch {
-    return { estimate: true, source: "straight-line", cost: straight, line: null };
+    return fallback;
   }
 }
 
