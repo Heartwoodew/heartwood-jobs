@@ -34,7 +34,7 @@ export function tilePixel(lat, lng, tile) {
  * Draw a coarse oblique view. pixels is RGBA for a square sample (size x size).
  * Returns the elevation under the pin, or null.
  */
-export function drawTerrain(ctx, pixels, size, pin) {
+export function drawTerrain(ctx, pixels, size, pin, ring) {
   if (!ctx || !pixels || size < 2) return null;
   const w = ctx.canvas.width, h = ctx.canvas.height;
   ctx.fillStyle = "#d9e2ea";
@@ -62,6 +62,22 @@ export function drawTerrain(ctx, pixels, size, pin) {
     }
     const shade = Math.round(90 + (y / size) * 80);
     ctx.strokeStyle = `rgb(${shade - 30},${shade},${shade - 40})`;
+    ctx.stroke();
+  }
+  if (ring && ring.length >= 3) {
+    ctx.beginPath();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#8a5a2b";
+    ring.forEach((p, i) => {
+      const gx = Math.max(0, Math.min(size - 1, p.x / 256 * size));
+      const gy = Math.max(0, Math.min(size - 1, p.y / 256 * size));
+      const elev = heights[Math.round(gy) * size + Math.round(gx)];
+      const px = sx(gx, gy);
+      const py = sy(gx, gy, elev);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
     ctx.stroke();
   }
   let pinElev = null;

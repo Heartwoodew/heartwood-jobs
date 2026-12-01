@@ -5396,7 +5396,8 @@ function bindSiteTools(form) {
         canvas.hidden = false;
         canvas.width = 480; canvas.height = 280;
         const pin = tilePixel(c.lat, c.lng, tile);
-        const drawn = drawTerrain(canvas.getContext("2d"), pixels, 64, pin);
+        const ring = (ui.jobRings || []).flat().map(pair => tilePixel(pair[0], pair[1], tile)).filter(Boolean);
+        const drawn = drawTerrain(canvas.getContext("2d"), pixels, 64, pin, ring);
         if (tool) tool.textContent = drawn && drawn.pinElev != null
           ? `About ${Math.round(drawn.pinElev)} m at the pin. ${TERRAIN_CREDIT}`
           : TERRAIN_CREDIT;
