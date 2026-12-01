@@ -1,3 +1,25 @@
+## Builder colours on the planner (v196)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+Each builder has one colour on the Dispatch Board (day and week), the Jobs list, Home, My jobs, and the crew-map job pins. The colour is chosen from a fixed palette by the company and the builder name, so it stays the same until an admin changes it. On Clients, an admin can pick a colour or set it back to Automatic. The colour is stored on that company's client as `color` (`#rrggbb`). Crew see the colour. Prices are not added to the cards, the legend, or the map. A late job still says "Runs past finish time" with the orange ring. A completed job is grey and says Done. Service worker for this change is `callup-shell-v196-builder-colours`.
+
+Rules change is only `cloud/firestore.production.rules`. A client `color` must be absent or `#rrggbb`. Crew of a non-Heartwood company can list that company's own clients, which is how they see a saved colour. They still cannot list another company's clients. Heartwood supervisors still cannot read clients. Do not publish `cloud/emulator/firestore.rules`. No functions change. No index change.
+
+After review, and only when the owner says merge, in this order:
+
+1. Firestore rules. Copy `cloud/firestore.production.rules` at the merge commit into a fresh isolated `firestore-deploy/rules/firestore.rules` with a `firebase.json` that points only at it. Dry run first:
+
+```
+firebase deploy --only firestore:rules --dry-run --project heartwood-9f37f --config firebase.json
+```
+
+When the dry run is clean, run the same command without `--dry-run`.
+
+2. Hosting. From a fresh clone of the merge commit, `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v196-builder-colours`.
+
+No functions deploy. No index deploy. No Storage rules deploy.
+
 ## 3D site on keyless terrain (v195)
 
 Not deployed. No rules change. No functions change. Nothing here writes to production.

@@ -31,8 +31,8 @@ const TOPICS = Object.freeze([
     keywords: ["client", "add client", "add a client", "add new client", "customer", "contact"],
     go: "clients",
     goLabel: "Take me to Clients",
-    office: "Open Clients and tap Add client, or on New Job open the client list and choose + Add new client. Enter the company or client name (required), then contact name, phone, email, address and notes if you have them. Save client stores the contact with the client. Adding one from a job keeps the rest of that job as you left it. You can add more contacts on the client card afterwards.",
-    crew: "Clients are kept by the office. Ask an admin to add a client if a name is missing on your job.",
+    office: "Open Clients and tap Add client, or on New Job open the client list and choose + Add new client. Enter the company or client name (required), then contact name, phone, email, address and notes if you have them. Save client stores the contact with the client. Adding one from a job keeps the rest of that job as you left it. You can add more contacts on the client card afterwards. Each builder keeps one colour on the planner. Change it on the client card, or leave it on Automatic.",
+    crew: "Clients are kept by the office. Ask an admin to add a client if a name is missing on your job. Your jobs are coloured by builder.",
   },
   {
     id: "jobs",

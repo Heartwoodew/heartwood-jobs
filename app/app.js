@@ -58,6 +58,7 @@ import {
 } from "./features/subcontract.js";
 import { adminViewBannerHtml, bootCompanyView, clearedCompanySession, companyHistoryState, historyStepOnEnter, historyStepOnMasterReturn, IN_COMPANY_VIEW_KEY, masterHistoryState, RETURN_MASTER_KEY, takeReturnMasterFlag, urlMarksCompanyView, withCompanyViewParam, clientCreateMessage, clientFormHtml, companySettingsHtml, failureText as companyFailure, masterDetailHtml, masterPageHtml, pausedAdminHtml, pausedOwnerHtml, pausedStaffHtml, referralBoxHtml, signupFieldErrors, signupFormHtml, trialBannerHtml } from "./features/company-ui.js";
 import { canOfferNewClient, clientFieldHtml, clientMenuHtml, clientMenuModel, jobDraftAfterCreate, readJobDraft } from "./features/client-picker.js";
+import { builderNameOf, colourFor, colourStyle, legendForJobs, readableEdge } from "./features/builder-colours.js";
 import {
   canEditJobSupervisor, canSaveSupervisorContact, clientSupervisors, explicitSupervisor,
   mergeSupervisorContact, resolveJobSupervisor, supervisorContactDefaultOn, supervisorJobFields,
@@ -246,7 +247,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v195-site-3d";
+let SHELL_VERSION = "callup-shell-v196-builder-colours";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -1406,6 +1407,27 @@ function boardHour(slot, job) {
 function scheduleActor() {
   return { role: me && me.role, staffRole: me && me.staffRole, companyId: myCompanyId() };
 }
+function builderOpts() {
+  return { companyId: myCompanyId(), clients: CLI || [] };
+}
+function builderTone(name) {
+  const paint = colourFor(name, builderOpts());
+  const style = colourStyle(paint);
+  return { paint, cls: style ? "bcol" : "", attr: style ? ` style="${style}"` : "" };
+}
+function builderLegend(jobs) {
+  return legendForJobs(jobs, builderOpts());
+}
+function ensureClientColours() {
+  if (CLI || ui.clientsLoading) return;
+  ui.clientsLoading = true;
+  loadClients().then(() => {
+    ui.clientsLoading = false;
+    if (!me) return;
+    if (me.role === "admin" && !ui.myJobs) renderAdmin();
+    else renderOperator();
+  }).catch(() => { ui.clientsLoading = false; });
+}
 function dispatchChip(j, slot) {
   const away = assignmentWarning(ui.leave || [], j.date, leavePeople(namesOf(j)));
   const time = slot ? slot.time : (j.time || "");
@@ -1413,10 +1435,13 @@ function dispatchChip(j, slot) {
   const late = slot && slot.pastFinish;
   const locked = dragBlockReason(j);
   const span = blockDays(j);
+  const q = queueOf(j);
+  const tone = builderTone(builderNameOf(j));
   const why = slot && slot.estSource === "quote" ? "Hours from the quote" : slot && slot.estSource === "history" ? "Median clocked time for this kind of job" : "Default for this kind of job";
   const hold = locked === "invoiced" ? "Invoiced jobs can't be moved" : locked === "completed" ? "Completed jobs can't be moved" : "Drag to another day, time or person";
-  return `<div class="dchip ${QCLS[queueOf(j)]} t-${j.type} ${j.status === "In progress" ? "inprog" : ""} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""}" draggable="false" data-id="${j.id}" data-time="${esc(time)}" title="${esc(j.client)} – ${esc(j.description)}${est ? " · " + esc(est) : ""}${late ? " · Runs past finish time" : ""}${away ? " · " + away : ""} · ${esc(hold)}">${ipTop(j, "sm")}
-      <b>${esc(time)}</b> ${esc((j.address || "").split(",")[0])}<div class="sub"><span class="est" title="${esc(why)}">${esc(est)}</span>${esc(jobTypeText(j) || TYPES[j.type] || "")} · #${esc(jobNo(j))}${span > 1 ? ` · ${span}-day block` : ""}</div>${late ? `<div class="sub past-finish">Runs past finish time</div>` : ""}</div>`;
+  const mark = q === "Completed" ? `<span class="bstat done">Done</span>` : q === "Quote" ? `<span class="bstat quote">Quote</span>` : "";
+  return `<div class="dchip ${QCLS[q]} t-${j.type} ${tone.cls} ${j.status === "In progress" ? "inprog" : ""} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-time="${esc(time)}" title="${esc(j.client)} – ${esc(j.description)}${est ? " · " + esc(est) : ""}${late ? " · Runs past finish time" : ""}${away ? " · " + away : ""} · ${esc(hold)}">${ipTop(j, "sm")}
+      <b>${esc(time)}</b> ${esc((j.address || "").split(",")[0])}${mark}<div class="sub"><span class="est" title="${esc(why)}">${esc(est)}</span>${esc(jobTypeText(j) || TYPES[j.type] || "")} · #${esc(jobNo(j))}${span > 1 ? ` · ${span}-day block` : ""}</div>${late ? `<div class="sub past-finish">Runs past finish time</div>` : ""}</div>`;
 }
 function inviteDisplayNow() {
   return window.HW_TODAY ? new Date(window.HW_TODAY + "T12:00:00+10:00") : new Date();
@@ -2587,8 +2612,10 @@ const ipTop = (j, cls = "") => j.status === "In progress" ? `<div class="ptop">$
 const mixedBadge = j => isMixed(j) ? ` <span class="qpill mixed" title="${esc(mixedKinds(j).map(k => TYPES[k] || k).join(" + "))} on one job - split it">Mixed work</span>` : "";
 function jobRow(j) {
   const q = queueOf(j), names = namesOf(j).map(label).join(", ");
-  return `<tr class="jr" data-id="${j.id}" draggable="true"><td><span class="qdot ${QCLS[q]}" title="${q}"></span></td>
-    <td class="jn">#${esc(jobNo(j))}${jobPhotosIcon(j)}</td><td><b>${esc(j.client || "")}</b><div class="sub">${esc(j.address || "-")}</div></td>
+  const tone = builderTone(builderNameOf(j));
+  const swatch = tone.cls ? `<span class="bswatch" aria-hidden="true"></span>` : "";
+  return `<tr class="jr ${QCLS[q]} ${tone.cls}" data-id="${j.id}" draggable="true"${tone.attr}><td><span class="qdot ${QCLS[q]}" title="${q}"></span></td>
+    <td class="jn">#${esc(jobNo(j))}${jobPhotosIcon(j)}</td><td>${swatch}<b>${esc(j.client || "")}</b><div class="sub">${esc(j.address || "-")}</div></td>
     <td>${esc(firstLine(j.description))}${mixedBadge(j)}<div class="sub">${esc(jobTypeText(j) || TYPES[j.type] || "")}${j.po ? " · PO " + esc(j.po) : ""}</div></td>
     <td>${esc(shortDate(j.date))}<div class="sub">${esc(j.time || "")}${j.durationHrs ? " · " + esc(j.durationHrs) + "h" : ""}</div></td>
     <td>${names ? esc(names) : `<span class="unal">Unallocated</span>`}</td>
@@ -2621,6 +2648,7 @@ function jobsView(all) {
     <div class="filters"><select id="fs"><option value="">All staff</option>${staff.map(s => `<option value="${esc(skey(s))}" ${ui.staffF === skey(s) ? "selected" : ""}>${esc(label(s.name))}</option>`).join("")}<option value="_none" ${ui.staffF === "_none" ? "selected" : ""}>Unallocated</option></select>
       <select id="ft">${jobCategorySelectHtml(ui.tradeSetup, ui.typeF, { blank: "All categories" })}</select>
       <span class="muted sub">Showing 2 weeks back to 4 weeks ahead, plus older jobs still open (unscheduled jobs: see Unscheduled)</span></div>
+    ${builderLegend(list)}
     <table class="jt"><thead><tr><th></th><th>Job #</th><th>Client / Site</th><th>Description</th><th>Scheduled</th><th>Staff</th><th>Status</th></tr></thead>
     <tbody>${groupByDate(list).map(([d, js]) => `<tr class="dayhdr"><td colspan="7">${esc(d ? dayLabel(d) : "Unscheduled")} <span class="cnt">${js.length}</span></td></tr>${js.map(jobRow).join("")}`).join("") || `<tr><td colspan="7" class="muted pad">No jobs in this queue for ${esc(orgSettings().name)}.</td></tr>`}</tbody></table>`;
 }
@@ -2631,13 +2659,19 @@ function unscheduledView(all) {
   const list = all.filter(j => !j.date && QUEUES.includes(queueOf(j)) && jobHasType(j, ui.typeF)
       && matchQ(j))
     .sort((a, b) => createdOf(b).localeCompare(createdOf(a)) || String(b.sm8JobNo || "").localeCompare(String(a.sm8JobNo || ""), undefined, { numeric: true }));
+  const row = j => {
+    const tone = builderTone(builderNameOf(j));
+    const swatch = tone.cls ? `<span class="bswatch" aria-hidden="true"></span>` : "";
+    return `<tr class="jr ${QCLS[queueOf(j)]} ${tone.cls}" data-id="${j.id}"${tone.attr}><td><span class="qdot ${QCLS[queueOf(j)]}"></span></td><td class="jn">#${esc(jobNo(j))}${jobPhotosIcon(j)}</td>
+      <td>${swatch}<b>${esc(j.client || "")}</b><div class="sub">${esc(j.address || "-")}</div></td><td>${esc(firstLine(j.description))}<div class="sub">${esc(jobTypeText(j) || TYPES[j.type] || "")}</div></td>
+      <td>${esc(j.po || "—")}</td><td>${createdOf(j) ? esc(shortDate(createdOf(j))) : "—"}</td>
+      <td><button type="button" class="sm-btn primary" data-sched="${j.id}">Schedule</button></td></tr>`;
+  };
   return `<div class="sm-head"><h1>Unscheduled jobs <span class="cnt">${list.length}</span></h1><button id="new" class="sm-btn primary">+ New Job</button></div>${searchBar()}
     <p class="sub muted">Open jobs with no booking date, newest first.${myCompanyId() === "heartwood" ? " Jobs created more than 3 months ago are not shown." : ""}</p>
+    ${builderLegend(list)}
     <table class="jt"><thead><tr><th></th><th>Job #</th><th>Client / Site</th><th>Description</th><th>PO</th><th>Created</th><th></th></tr></thead>
-    <tbody>${list.map(j => `<tr class="jr" data-id="${j.id}"><td><span class="qdot ${QCLS[queueOf(j)]}"></span></td><td class="jn">#${esc(jobNo(j))}${jobPhotosIcon(j)}</td>
-      <td><b>${esc(j.client || "")}</b><div class="sub">${esc(j.address || "-")}</div></td><td>${esc(firstLine(j.description))}<div class="sub">${esc(jobTypeText(j) || TYPES[j.type] || "")}</div></td>
-      <td>${esc(j.po || "—")}</td><td>${createdOf(j) ? esc(shortDate(createdOf(j))) : "—"}</td>
-      <td><button type="button" class="sm-btn primary" data-sched="${j.id}">Schedule</button></td></tr>`).join("") || `<tr><td colspan="7" class="muted pad">Nothing unscheduled – nice.</td></tr>`}</tbody></table>`;
+    <tbody>${list.map(row).join("") || `<tr><td colspan="7" class="muted pad">Nothing unscheduled – nice.</td></tr>`}</tbody></table>`;
 }
 // ---- Check Xero (Xero users only). Read-only: QUEUES {type:'check'} in xeroQueue; a Xero worker (not part of the app
 // server yet) searches Xero invoices with GET only and writes jobs/{id}.xeroCheck. A check that has not come back
@@ -2685,6 +2719,7 @@ function completedView(all) {
   const xc = canXero() && kind === "Completed"; ui.xcList = xc ? list : [];
   return `<div class="sm-head"><h1>${kind} jobs</h1>${xc && list.length ? `<button id="xcall" class="sm-btn xero" title="Read-only: looks each job up in Xero. Nothing is created or changed in Xero.">Check all in Xero (${list.length})</button>` : ""}</div>${searchBar()}${olderDoneHtml()}
     <div class="qtabs">${["Completed", "Unsuccessful"].map(k => `<button data-cq="${k}" class="${QCLS[k]} ${kind === k ? "on" : ""}"><span class="qdot ${QCLS[k]}"></span>${k} <span>${cnt(k)}</span></button>`).join("")}</div>
+    ${builderLegend(list)}
     <table class="jt"><thead><tr><th></th><th>Job #</th><th>Client / Site</th><th>Description</th><th>Scheduled</th><th>Staff</th><th>Status</th>${xc ? "<th>Xero</th>" : ""}</tr></thead>
     <tbody>${groupByDate(list).map(([d, js]) => `<tr class="dayhdr"><td colspan="${xc ? 8 : 7}">${esc(d ? dayLabel(d) : "No date")} <span class="cnt">${js.length}</span></td></tr>${js.map(j => xc ? jobRow(j).replace(/<\/tr>$/, `<td>${xcCell(j)}</td></tr>`) : jobRow(j)).join("")}`).join("") || `<tr><td colspan="7" class="muted pad">No ${kind.toLowerCase()} jobs</td></tr>`}</tbody></table>`;
 }
@@ -2724,6 +2759,7 @@ function dispatchView(all) {
         ${h === 6 && cellAway(r, dayD) ? `<div class="leave-chip">${esc(cellAway(r, dayD))}</div>` : ""}${(plans.get(r.key) || []).filter(slot => boardHour(slot) === h).map(slot => { const j = sched.find(x => x.id === slot.id); return j ? dispatchChip(j, slot) : ""; }).join("")}</div>`).join("")}`).join("")}</div>`;
   }
   const leaveBanner = plannerLeaveHtml(ui.leave || [], days, staff.map(s => ({ uid: s.uid || "", name: s.name })));
+  const visible = sched.filter(j => days.includes(j.date));
   return `<div class="sm-head"><h1>Dispatch Board</h1>
       <div class="seg"><button data-dv="day" class="${ui.dview === "day" ? "on" : ""}">Day</button><button data-dv="week" class="${ui.dview === "week" ? "on" : ""}">Week</button></div>
       <button class="sm-btn" data-wk="-1">‹</button><button class="sm-btn" data-wk="0">Today</button><button class="sm-btn" data-wk="1">›</button>
@@ -2731,6 +2767,7 @@ function dispatchView(all) {
       <button type="button" class="sm-btn route-open" id="optorder">Optimise order</button>
       <button id="new" class="sm-btn primary">+ New Job</button></div>
     ${leaveBanner}
+    ${builderLegend(visible)}
     <div class="dwrap"><div class="dboard"><p class="touchhint">Tap a job to open it. Press and hold, then drag it. Scrolling still works until the hold starts.</p><div class="dgrid-scroll">${grid}</div><p class="sub muted">Drag a job to another day, time or person (saved straight away). On the day board, the start snaps to 15 minutes. On the week board, a drop between jobs sets the start so that order stays. Completed and invoiced jobs stay put.</p></div>
       </div>`;
 }
@@ -5239,6 +5276,7 @@ function crewMapScreen() {
     <p id="crewmapstatus" class="crew-note" hidden></p>
     <button type="button" id="crewmapretry" class="sm-btn" hidden>Retry</button>
     <p class="crew-legend"><span class="crew-dot crew"></span> Clocked on <span class="crew-dot stale"></span> Stale ${SHOW_AFTER_CLOCK_OFF ? `<span class="crew-dot off"></span> Clocked off ` : ""}<span class="crew-dot job"></span> Today's job</p>
+    <div id="crewbleg"></div>
     <div id="crewlist"><p class="crew-note">Loading crew…</p></div>
   </div>`;
 }
@@ -5508,13 +5546,16 @@ function paintCrew() {
   }
   const model = crewMapModel({ locations: ui.crewLive || [], jobs: ui.crewJobs || [], today: todayStr(), now: new Date(), timeZone: companyTimeZone(orgSettings()) });
   list.innerHTML = crewListHtml(model, esc);
+  const bleg = document.getElementById("crewbleg");
+  if (bleg) bleg.innerHTML = builderLegend(ui.crewJobs || []);
   bindCrewMapRetry();
   bindDayRuns();
   ensureCrewMap(model);
   fillRainFlags(document.getElementById("crewlist"));
 }
-function crewIcon(L, color) {
-  return L.divIcon({ className: "crew-pin", html: `<span style="background:${color}"></span>`, iconSize: [18, 18], iconAnchor: [9, 9] });
+function crewJobIcon(L, color) {
+  const safe = /^#[0-9a-f]{6}$/i.test(color) ? color : "#6b7684";
+  return L.divIcon({ className: "crew-pin jobpin", html: `<span style="background:${safe}"></span>`, iconSize: [16, 16], iconAnchor: [8, 8] });
 }
 function crewPersonIcon(L, dot) {
   const kind = dot === "off" || dot === "stale" ? dot : "live";
@@ -5610,7 +5651,8 @@ async function ensureCrewMap(model) {
     if (j.lat == null || j.lng == null) continue;
     const nav = jobNavHref(j);
     const navTitle = jobNavTitle(j);
-    L.marker([j.lat, j.lng], { icon: crewIcon(L, "#b45309"), title: j.label })
+    const pin = colourFor(j.client, builderOpts());
+    L.marker([j.lat, j.lng], { icon: crewJobIcon(L, pin.edge), title: j.label })
       .bindPopup(`<b>${esc(j.label)}</b>${j.jobNo ? `<br>#${esc(j.jobNo)}` : ""}${j.client ? `<br>${esc(j.client)}` : ""}${j.time ? `<br>${esc(j.time)}` : ""}${j.address ? `<br>${esc(j.address)}` : ""}${nav ? `<br><a href="${esc(nav)}" target="_blank" rel="noopener"${navTitle ? ` title="${esc(navTitle)}"` : ""}>Get directions</a>` : ""}`)
       .addTo(ui.crewLayer);
     bounds.push([j.lat, j.lng]);
@@ -5979,7 +6021,8 @@ function homeRow(j) {
   const slot = ui.homePlan && ui.homePlan.get(j.id);
   const time = slot ? slot.time : (j.time || "--");
   const est = slot ? formatEstimate(slot.estHours) : "";
-  return `<div class="hrow" data-id="${j.id}"><div class="htime"><b>${esc(time || "--")}</b>${est ? `<small class="est">${esc(est)}</small>` : ""}</div>
+  const tone = builderTone(builderNameOf(j));
+  return `<div class="hrow ${QCLS[q]} ${tone.cls}" data-id="${j.id}"${tone.attr}><div class="htime"><b>${esc(time || "--")}</b>${est ? `<small class="est">${esc(est)}</small>` : ""}</div>
     <div class="hbody"><div class="hcl"><span class="qdot ${QCLS[q]}"></span>${esc(j.client || "")} <span class="jn">#${esc(jobNo(j))}</span>${jobPhotosIcon(j)}</div>
     <div class="sub">${esc(j.address || "-")}</div><div class="sub">${esc(firstLine(crewText(j.description)))}</div>
     <div class="sub">${names.length ? esc(names.map(label).join(", ")) : `<span class="unal">Unallocated</span>`}</div></div>
@@ -6053,6 +6096,7 @@ function homeBody(all, admin, btns) {
     ${swmsReminderHtml()}${locationNoticeHtml()}${admin ? attentionHtml(all) + homeCrewCard() : `<div class="hbtns opbtns"><button class="hbtn inc" data-inc=""><span class="ic">⚠</span>Report incident</button><button class="hbtn" data-go="swms"><span class="ic">📋</span>SWMS</button></div>`}
     <div class="hstats hidden">${stat(today.length, "Today", "q-wo")}${stat(ip, "In progress", "ip", admin ? "q-ip" : "")}${admin ? stat(ready, "Ready to invoice", "q-comp", "invoices") + stat(unal, "Unallocated", "q-uns", "dispatch") : stat(tomorrow.length, "Tomorrow", "q-quote")}</div>
     <div class="hbtns hidden"><button class="hbtn inc" data-inc=""><span class="ic">⚠</span>Report incident</button>${btns.map(([go, ic, n]) => `<button class="hbtn" data-go="${go}"><span class="ic">${ic}</span>${n}</button>`).join("")}</div>
+    ${builderLegend([...byPlan(today), ...byPlan(tomorrow)])}
     ${sec("Today", t0, byPlan(today))}${sec("Tomorrow", t1, byPlan(tomorrow))}${admin ? "" : myIncidentsHtml()}</div>`;
 }
 function homeView(all) {
@@ -6873,6 +6917,7 @@ function renderAdmin() {
   }
   donePill(); reimbPill();
   if (!me || me.role !== "admin") return;
+  ensureClientColours();
   if ((ui.view === "invoices" || ui.view === "cleanup") && me.role !== "admin") ui.view = "home";
   PUSH.settle();
   if (ui.view === "capacity" && !canSeeCapacity()) ui.view = "home";
@@ -8436,14 +8481,22 @@ function contactRow(c, x, i) {
     <div class="sub">${[x.mobile, x.phone, x.email].filter(Boolean).map(esc).join(" · ")}</div>${x.source ? `<div class="sub muted ct-src">${esc(x.source)}</div>` : ""}</div>
     <span class="ct-btns">${x.mobile || x.phone ? `<a class="sm-btn primary" href="${telHref(x.mobile || x.phone)}" title="Call">📞</a>` : ""}${x.email ? `<a class="sm-btn" href="mailto:${esc(x.email)}" title="Email">✉</a>` : ""}${isAdm() ? `<button class="sm-btn" data-ced="${esc(c.id)}:${i}" title="Edit">✎</button>` : ""}</span></div>`;
 }
+function clientColourControl(c) {
+  const paint = colourFor(c.name, { companyId: myCompanyId(), clients: [c] });
+  const swatch = `<i class="bswatch" style="background:${paint.edge}" aria-hidden="true"></i>`;
+  if (!isAdm()) return swatch;
+  const saved = readableEdge(c.color);
+  return `<span class="bcol-edit">${swatch}<label class="bcol-pick">Colour<input type="color" data-ccol="${esc(c.id)}" value="${saved || paint.edge}" aria-label="Colour for ${esc(c.name)}"></label>${saved ? `<button type="button" class="sm-btn" data-cclear="${esc(c.id)}">Automatic</button>` : `<span class="sub">Automatic</span>`}</span>`;
+}
 function clientsView() {
   if (!CLI) { loadClients().then(() => ui.view === "clients" && renderAdmin()); return `<div class="sm-head"><h1>Clients</h1></div><p class="pad muted">Loading…</p>`; }
   const q = (ui.cq2 || "").toLowerCase();
   const list = CLI.filter(c => !q || JSON.stringify(c).toLowerCase().includes(q)).sort((a, b) => (b.contacts || []).length - (a.contacts || []).length || a.name.localeCompare(b.name));
   return `<div class="sm-head"><h1>Clients</h1>${isAdm() ? `<span class="headbtns"><button class="sm-btn primary" data-cnew>＋ Add client</button></span>` : ""}</div>
+    ${isAdm() ? `<p class="sub muted pad">Each builder keeps one colour on the planner, the job list and the crew map. Automatic colours stay the same for that builder. Pick a colour to change it for this company.</p>` : ""}
     ${CLI_ERR ? `<p class="err pad">Clients not available: ${esc(CLI_ERR)}</p>` : ""}
     <div class="sbar"><span class="sbar-ic">🔍</span><input id="cq2" type="search" placeholder="Search client, name, phone…" value="${esc(ui.cq2 || "")}"></div>
-    <div class="clgrid">${list.map(c => `<div class="clcard"><div class="cl-h"><h3>${esc(c.name)}</h3>${isAdm() ? `<button class="sm-btn" data-ced="${esc(c.id)}:new">＋ Contact</button>` : ""}</div>
+    <div class="clgrid">${list.map(c => `<div class="clcard"><div class="cl-h"><h3>${clientColourControl(c)}${esc(c.name)}</h3>${isAdm() ? `<button class="sm-btn" data-ced="${esc(c.id)}:new">＋ Contact</button>` : ""}</div>
       ${c.office?.phone || c.office?.address ? `<div class="sub cl-off">${c.office.phone ? `<a href="${telHref(c.office.phone)}">☎ ${esc(c.office.phone)}</a> · ` : ""}${esc(c.office.address || "")}</div>` : ""}
       ${Object.entries(KIND).map(([k, t]) => { const xs = (c.contacts || []).map((x, i) => [x, i]).filter(([x]) => (x.kind || "admin") === k);
         return xs.length ? `<div class="cl-k">${t}</div>` + xs.map(([x, i]) => contactRow(c, x, i)).join("") : ""; }).join("") || `<p class="sub muted">No contacts yet</p>`}</div>`).join("") || `<p class="pad muted">No clients yet</p>`}</div>`;
@@ -8452,6 +8505,27 @@ function bindClients(A) {
   const qi = A.querySelector("#cq2"); if (qi) qi.oninput = () => { ui.cq2 = qi.value; const p = qi.selectionStart; renderAdmin(); const n = $("#cq2"); n.focus(); n.setSelectionRange(p, p); };
   A.querySelectorAll("[data-ced]").forEach(b => b.onclick = () => { const [id, i] = b.dataset.ced.split(":"); editContact(CLI.find(c => c.id === id), i === "new" ? -1 : +i); });
   const nb = A.querySelector("[data-cnew]"); if (nb) nb.onclick = () => openClientForm();
+  A.querySelectorAll("[data-ccol]").forEach(input => input.onchange = async () => {
+    const c = (CLI || []).find(x => x.id === input.dataset.ccol);
+    const edge = readableEdge(input.value);
+    if (!c || !edge || !isAdm()) return;
+    try {
+      await updateDoc(doc(db, "clients", c.id), { color: edge, updatedAt: serverTimestamp(), updatedBy: me.uid });
+      c.color = edge;
+      toast("Colour saved");
+      renderAdmin();
+    } catch (e) { toast("Not saved: " + (e.code || e.message)); }
+  });
+  A.querySelectorAll("[data-cclear]").forEach(btn => btn.onclick = async () => {
+    const c = (CLI || []).find(x => x.id === btn.dataset.cclear);
+    if (!c || !isAdm()) return;
+    try {
+      await updateDoc(doc(db, "clients", c.id), { color: deleteField(), updatedAt: serverTimestamp(), updatedBy: me.uid });
+      delete c.color;
+      toast("Using the automatic colour");
+      renderAdmin();
+    } catch (e) { toast("Not saved: " + (e.code || e.message)); }
+  });
 }
 function clientNamesNow() {
   const suggested = currentSuggestions().client;
@@ -9013,8 +9087,11 @@ function opCard(j) {
   const st = j.status === "In progress" ? "inprog" : j.status === "Done" ? "done" : "";
   const stop = ui.runStops && ui.runStops[j.id];
   const slot = slotFor(j);
-  return `<div class="mrow opj t-${esc(j.type || "other")}" data-id="${esc(j.id)}" role="button" tabindex="0" aria-label="${esc(type + " " + (p.line || p.full) + " " + phoneTime(slot.time || j.time))}">
+  const tone = builderTone(builderNameOf(j));
+  const done = j.status === "Done" || queueOf(j) === "Completed";
+  return `<div class="mrow opj t-${esc(j.type || "other")} ${tone.cls}${done ? " is-done" : ""}" data-id="${esc(j.id)}" role="button" tabindex="0" aria-label="${esc(type + " " + (p.line || p.full) + " " + phoneTime(slot.time || j.time))}"${tone.attr}>
     ${stop ? `<div class="run-stop">Stop ${stop}</div>` : ""}
+    ${done ? `<span class="bstat done">Done</span>` : ""}
     <div class="mtime"><b>${esc(phoneTime(slot.time || j.time))}</b><small class="est" title="${esc(slot.estSource === "quote" ? "Hours from the quote" : slot.estSource === "history" ? "Median clocked time for this kind of job" : "Default for this kind of job")}">${esc(formatEstimate(slot.estHours))}</small></div>
     <div class="mbody">${ipTop(j, "sm")}<div class="mcl"><span class="qdot ${QCLS[queueOf(j)]}"></span>${esc(type)}${jobPhotosIcon(j)}</div>
       <div class="maddr">${esc(p.line || p.full || "-")}</div>
@@ -9082,6 +9159,7 @@ function withRunOrder(list) {
 }
 function renderOperator() {
   noteFirstScreen();
+  if (me) ensureClientColours();
   closeInboxRoute();
   if (!ui.opTab || ui.opTab === "home") ui.opTab = "today";
   if ((!OP_SAFE.has(ui.opTab) || ui.opSel) && !featuresOn) {
@@ -9268,6 +9346,7 @@ function renderOperator() {
       ${COMP.prestartReminder(ui.prestartNotices)}
       ${locationNoticeHtml()}
       ${homeCrewCard()}
+      ${builderLegend(todayJobs)}
       <div class="mob-list">${todayJobs.map(opCard).join("") || `<p class="muted pad">Nothing booked for ${esc(orgSettings().name)}.</p>`}</div>
       ${opTabs("today")}</div>`);
     bindOp(mine);
@@ -9281,7 +9360,9 @@ function renderOperator() {
     ? `<div class="mob-bar"><div class="mob-title">Completed</div><div class="mob-sub">Last 30 days</div></div>`
     : `<div class="mob-intro"><div class="mob-kicker">Jobs</div><div class="mob-date">Upcoming</div>
         <h1 class="mob-hello">This week</h1><p class="mob-count">${upcomingN} job${upcomingN === 1 ? "" : "s"}</p>${opSeg("week")}</div>`;
+  const upcoming = groups.flatMap(([, js]) => js);
   paintApp(`<div class="mob">${adminBack()}${head}
+    ${builderLegend(upcoming)}
     ${groups.map(([g, js]) => `<div class="mob-sec mday">${esc(g)} <span>${js.length}</span></div>
       ${js.map(opCard).join("") || `<p class="muted pad">Nothing booked for ${esc(orgSettings().name)}.</p>`}`).join("") || `<p class="muted pad">${ui.opTab === "done" ? "No completed jobs in the last 30 days." : "Nothing booked for " + orgSettings().name + " this week."}</p>`}
     ${opTabs(ui.opTab)}</div>`);
@@ -9971,7 +10052,8 @@ function mobileDispatch(all) {
     const late = slot && slot.pastFinish;
     const locked = dragBlockReason(j);
     const span = blockDays(j);
-    return `<div class="mdc ${QCLS[queueOf(j)]} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""}" draggable="false" data-id="${j.id}" data-time="${esc(time)}">
+    const tone = builderTone(builderNameOf(j));
+    return `<div class="mdc ${QCLS[queueOf(j)]} ${tone.cls} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-time="${esc(time)}">
       <div class="mdc-top"><b class="mdc-time">${esc(time)}</b><span class="mdc-no">#${esc(jobNo(j))}</span><span class="pstack">${ipPill(j, "sm")}<span class="qpill ${QCLS[queueOf(j)]}">${esc(queueOf(j))}</span></span></div>
       <div class="mdc-cl">${esc(j.client || "")}</div>
       <a class="mdc-addr" href="${jobNavHref(j)}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>📍 ${esc(j.address || "-")}</a>
@@ -9997,6 +10079,7 @@ function mobileDispatch(all) {
         return `<button class="drop ${x === d ? "on" : ""} ${x === t0 ? "today" : ""}" data-mday="${x}" data-date="${x}"><small>${new Date(x + "T00:00:00Z").toLocaleDateString("en-AU", { weekday: "short", timeZone: "UTC" })}</small><b>${+x.slice(8)}</b><span class="${n ? "" : "zero"}">${n}</span></button>`; }).join("")}</div></div>
     <button type="button" class="route-open" id="optorder">Optimise order</button>
     ${plannerLeaveHtml(ui.leave || [], [d], staff.map(s => ({ uid: s.uid || "", name: s.name })))}
+    ${builderLegend(dayJobs)}
     ${groups.join("")}
     <p class="sub muted pad">Swipe left or right to change day. Press and hold a job, then drag it to another day or person. A drop between jobs sets the start so the order stays.</p></div>`;
 }

@@ -340,6 +340,14 @@ export function bindBoardDrag(root, api) {
     try { state.chip.setPointerCapture(ev.pointerId); } catch { /* the document listener still follows the pointer */ }
     const ghost = doc.createElement("div");
     ghost.className = "drag-ghost";
+    const chipStyle = state.chip.style;
+    const bcol = chipStyle && chipStyle.getPropertyValue ? chipStyle.getPropertyValue("--bcol").trim() : "";
+    const btint = chipStyle && chipStyle.getPropertyValue ? chipStyle.getPropertyValue("--btint").trim() : "";
+    if (/^#[0-9a-f]{6}$/i.test(bcol) && /^#[0-9a-f]{6}$/i.test(btint) && ghost.style && ghost.style.setProperty) {
+      ghost.classList.add("bcol");
+      ghost.style.setProperty("--bcol", bcol);
+      ghost.style.setProperty("--btint", btint);
+    }
     ghost.textContent = api.ghost(state.job) || "Job";
     doc.body.appendChild(ghost);
     moveGhost(ghost, ev.clientX, ev.clientY);
