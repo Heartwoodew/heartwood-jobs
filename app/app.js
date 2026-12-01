@@ -92,6 +92,11 @@ import {
   EXPLAINED_KEY, SHARE_TOGGLE_KEY, backgroundExplained, isNativeShell, nativeExplainHtml, nativePlugin, nativeSession,
   permissionFromPlugin, shareToggleHtml, shareToggleOn, writeFlag,
 } from "./features/native-location.js";
+import { EYE_REFRESH_MS, canOpenGodsEye, crewRoutePlans, godsEyeHtml, godsEyeModel, reassignPatch } from "./features/gods-eye.js";
+import {
+  INSPECT_OVERLAYS, cleanAccess, cleanPins, demIdentifyUrl, globeLink, inspectAccess, inspectHtml, jobSnapshotPlan,
+  lookupInspect, metresFromDem, profilePoints, siteCheckBody, slopeFromSamples, snapshotPdf,
+} from "./features/site-inspect.js";
 import {
   QLD_LAYERS, exportTileUrl, geocodeIsPrecise, identifyCard, identifyCardHtml, identifyUrl, jobLotLabel, jobMapsHref, jobNavHref, jobNavTitle, jobPlaceLabel, matchesHtml, parcelRingsLatLng,
   parcelUrl, qldGlobeHref, qldLayerBarHtml, qldLinksHtml, qldOfficeUser, qldPanelHtml, qldVerifiedPoint, readLayerFlags, resolveSite, savedPoint, searchQld, searchStatusText,
@@ -255,7 +260,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v200-background-location";
+let SHELL_VERSION = "callup-shell-v201-gods-eye";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -2566,7 +2571,7 @@ function queueOf(j) {
 const jobNo = j => j.sm8JobNo ? j.sm8JobNo : companyJobPrefix(orgSettings()) + "-" + String(j.id || "").slice(-4).toUpperCase();
 const firstLine = s => String(s || "").split(/\n|\. /)[0];
 const shortDate = s => s ? new Date(s + "T00:00:00Z").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "Unscheduled";
-const NAV = [["home", "⌂", "Home"], ["compliance", "🚐", "Compliance"], ["prestart", "☑", "Prestart"], ["take5", "✋", "Take 5s"], ["chat", "💬", "Team chat"], ["dispatch", "▦", "Dispatch Board"], ["capacity", "▦", "Capacity"], ["jobs", "☰", "Jobs"], ["unscheduled", "◷", "Unscheduled"], ["quotes", "✎", "Quotes"], ["completed", "✔", "Completed"], ["cleanup", "🧹", "Clean up old jobs"], ["crew", "⌖", "Crew map"], ["safety", "⚠", "Safety"], ["swms", "📋", "SWMS"], ["clients", "👤", "Clients"], ["subcontract", "⇄", "Subcontract"], ["staff", "👥", "Staff"], ["inbox", "✉", "Inbox"], ["forward", "📨", "Job email"],
+const NAV = [["home", "⌂", "Home"], ["compliance", "🚐", "Compliance"], ["prestart", "☑", "Prestart"], ["take5", "✋", "Take 5s"], ["chat", "💬", "Team chat"], ["dispatch", "▦", "Dispatch Board"], ["capacity", "▦", "Capacity"], ["jobs", "☰", "Jobs"], ["unscheduled", "◷", "Unscheduled"], ["quotes", "✎", "Quotes"], ["completed", "✔", "Completed"], ["cleanup", "🧹", "Clean up old jobs"], ["crew", "⌖", "Crew map"], ["eye", "◎", "God's eye"], ["safety", "⚠", "Safety"], ["swms", "📋", "SWMS"], ["clients", "👤", "Clients"], ["subcontract", "⇄", "Subcontract"], ["staff", "👥", "Staff"], ["inbox", "✉", "Inbox"], ["forward", "📨", "Job email"],
   ["invoices", "$", "Invoices"], ["reports", "📈", "Reports", 1], ["myjobs", "👷", "My jobs"], ["timesheet", "⏱", "Timesheet"], ["leave", "🌴", "Leave"], ["claims", "🧾", "Reimbursements"], ["reimb", "💵", "Receipt ledger", 0, 1], ["settings", "⚙", "Company"], ["master", "▣", "Master"]];
 ui.view = "home"; ui.queue = "All"; ui.dview = "week"; ui.wk = 0; ui.q = "";
 const PHONE = matchMedia("(max-width:760px)");
@@ -5878,6 +5883,311 @@ function confirmQldJob(id, address) {
     });
   }).catch(err => { console.warn("qld globe", err && (err.message || err)); });
 }
+function eyeDay() { return ui.eyeDay || todayStr(); }
+function godsEyeScreen() {
+  const model = ui.eyeModel || godsEyeModel({ day: eyeDay(), today: todayStr(), jobs: [], locations: [] });
+  return godsEyeHtml(model, { canReassign: canUpdateJobs(), staff });
+}
+function leaveGodsEye() {
+  ui.eyeUnsub?.(); ui.eyeJobUnsub?.(); ui.eyeDumpUnsub?.();
+  ui.eyeUnsub = ui.eyeJobUnsub = ui.eyeDumpUnsub = null;
+  if (ui.eyeTimer) clearInterval(ui.eyeTimer);
+  ui.eyeTimer = null;
+  if (ui.eyeMap) { try { ui.eyeMap.remove(); } catch { /* already gone */ } ui.eyeMap = null; }
+}
+function openGodsEye() {
+  if (!canOpenGodsEye(me)) return;
+  if (!ui.eyeSubsOn) {
+    ui.eyeSubsOn = true;
+    const companyId = myCompanyId();
+    const path = liveCollectionPath(companyId);
+    ui.eyeUnsub = onSnapshot(query(collection(db, ...path), where("companyId", "==", companyId), where("clockedOn", "==", true)), s => {
+      ui.eyeLive = s.docs.map(d => ({ id: d.id, ...d.data() }));
+      paintGodsEye();
+    }, () => { ui.eyeLive = []; paintGodsEye(); });
+    ui.eyeDumpUnsub = onSnapshot(collection(db, "companies", companyId, "dumpSites"), s => {
+      ui.eyeDumps = s.docs.map(d => ({ id: d.id, ...d.data() }));
+      paintGodsEye();
+    }, () => { ui.eyeDumps = []; });
+  }
+  watchEyeJobs();
+  if (!ui.eyeTimer) ui.eyeTimer = setInterval(() => { if (document.getElementById("eyemap")) paintGodsEye(); }, EYE_REFRESH_MS);
+  paintGodsEye();
+}
+function watchEyeJobs() {
+  const companyId = myCompanyId();
+  const day = eyeDay();
+  const key = companyId + "|" + day;
+  if (ui.eyeJobDay === key && ui.eyeJobUnsub) return;
+  ui.eyeJobUnsub?.();
+  ui.eyeJobDay = key;
+  ui.eyeJobUnsub = onSnapshot(query(collection(db, "jobs"), where("companyId", "==", companyId), where("date", "==", day)), s => {
+    ui.eyeJobs = s.docs.map(d => ({ id: d.id, ...d.data() }));
+    paintGodsEye();
+  }, () => paintGodsEye());
+}
+function eyeColour(job) {
+  try { return colourFor(job.client, builderOpts()).edge; } catch { return "#334e68"; }
+}
+async function paintGodsEye() {
+  const root = document.getElementById("eyemap");
+  if (!root || !canOpenGodsEye(me)) return;
+  const model = godsEyeModel({
+    day: eyeDay(), today: todayStr(), jobs: ui.eyeJobs || [], locations: ui.eyeLive || [],
+    dumps: ui.eyeDumps || [], now: new Date(), colourOf: eyeColour,
+    filters: ui.eyeFilters || { roads: false, layers: false },
+  });
+  ui.eyeModel = model;
+  const plans = model.filters.routes ? crewRoutePlans({
+    day: model.day, jobs: ui.eyeJobs || [], locations: ui.eyeLive || [], dumps: ui.eyeDumps || [],
+    base: null,
+  }) : [];
+  ui.eyePlans = plans;
+  const fresh = godsEyeHtml(model, { canReassign: canUpdateJobs(), staff });
+  const hold = document.createElement("div");
+  hold.innerHTML = fresh;
+  for (const sel of [".eye-counts", ".eye-crew", ".eye-jobs"]) {
+    const live = document.querySelector(sel);
+    const next = hold.querySelector(sel);
+    if (live && next) live.innerHTML = next.innerHTML;
+  }
+  bindGodsEye();
+  let L;
+  try { L = await loadLeaflet(); } catch { return; }
+  if (!document.getElementById("eyemap")) return;
+  if (!ui.eyeMap) {
+    ui.eyeMap = L.map(root);
+    ui.eyeOsm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(ui.eyeMap);
+    ui.eyeQld = {};
+    ui.eyeLayer = L.layerGroup().addTo(ui.eyeMap);
+    const slot = document.getElementById("eyelayers");
+    if (slot) slot.innerHTML = qldLayerBarHtml(readLayerFlags());
+    bindQldLayerToggles(root.closest(".eye-map-wrap"), readLayerFlags(), () => ({ map: ui.eyeMap, osm: ui.eyeOsm, store: ui.eyeQld }));
+  }
+  ui.eyeLayer.clearLayers();
+  const bounds = [];
+  const add = (lat, lng) => { if (lat != null && lng != null) bounds.push([lat, lng]); };
+  if (model.filters.crew) for (const person of model.crew) {
+    L.marker([person.lat, person.lng]).bindPopup(`<b>${esc(person.name)}</b><br>${esc(person.lastSeen)}<br>${esc(person.jobLabel)}`).addTo(ui.eyeLayer);
+    add(person.lat, person.lng);
+  }
+  if (model.filters.jobs) for (const pin of model.jobs) {
+    if (pin.lat == null) continue;
+    const marker = L.marker([pin.lat, pin.lng], { icon: crewJobIcon(L, pin.colour) });
+    marker.bindPopup(`<b>${esc(pin.label)}</b><br>${esc(pin.kind)}<br>${esc(pin.status)}${pin.nav ? `<br><a href="${esc(pin.nav)}" target="_blank" rel="noopener">Navigate</a>` : ""}`);
+    if (pin.kind) marker.bindTooltip(esc(pin.kind), { permanent: true, direction: "right", className: "job-type-tag" });
+    marker.on("click", () => showEyeJob(pin.id));
+    marker.addTo(ui.eyeLayer);
+    add(pin.lat, pin.lng);
+  }
+  if (model.filters.dumps) for (const site of model.dumps) {
+    L.circleMarker([site.lat, site.lng], { radius: 7, color: "#6b4f2a" }).bindPopup(esc(site.name)).addTo(ui.eyeLayer);
+    add(site.lat, site.lng);
+  }
+  if (model.filters.routes) for (const plan of plans) {
+    const draw = latlngs => { if (latlngs.length > 1) L.polyline(latlngs, { color: "#245", weight: 3 }).addTo(ui.eyeLayer); };
+    if (model.filters.roads && plan.line.length > 1) {
+      const proxy = payload => callCompanyFunction("routeProxy", payload);
+      fetchRoadLine(plan.line.map(([lat, lng]) => ({ lat, lng })), { proxy }).then(line => {
+        if (!ui.eyeLayer || !line) { draw(plan.line); return; }
+        L.polyline(line, { color: "#245", weight: 3 }).addTo(ui.eyeLayer);
+      }).catch(() => draw(plan.line));
+    } else draw(plan.line);
+    for (const tip of plan.tips || []) {
+      L.circleMarker([tip.lat, tip.lng], { radius: 6, color: "#0b6" }).bindPopup(esc(tip.name || "Tip")).addTo(ui.eyeLayer);
+    }
+  }
+  if (bounds.length) ui.eyeMap.fitBounds(bounds, { padding: [24, 24], maxZoom: 15 });
+  else ui.eyeMap.setView([-27.47, 153.03], 10);
+  setTimeout(() => ui.eyeMap && ui.eyeMap.invalidateSize(), 40);
+}
+function showEyeJob(id) {
+  const card = document.querySelector(`[data-eye-job="${id}"]`);
+  if (card) card.scrollIntoView({ block: "nearest" });
+}
+function bindGodsEye() {
+  const side = document.querySelector(".eye-side");
+  if (!side || side.dataset.bound === "1") return;
+  side.dataset.bound = "1";
+  side.onclick = ev => {
+    const shift = ev.target.closest("[data-eye-shift]");
+    if (shift) {
+      const step = +shift.dataset.eyeShift;
+      ui.eyeDay = step === 0 ? todayStr() : addDays(eyeDay(), step);
+      ui.eyeJobDay = "";
+      watchEyeJobs();
+      return;
+    }
+    const open = ev.target.closest("[data-eye-open]");
+    if (open) {
+      const job = (ui.eyeJobs || jobs || []).find(row => row.id === open.dataset.eyeOpen);
+      if (!job) return;
+      if (me.role === "admin" && !ui.myJobs) editJob(job);
+      else { ui.opSel = job.id; ui.opTab = "today"; renderOperator(); }
+      return;
+    }
+    const inspect = ev.target.closest("[data-inspect-job]");
+    if (inspect) { startInspect({ jobId: inspect.dataset.inspectJob }); return; }
+    if (ev.target.closest("[data-inspect-address]")) { startInspect({ address: "" }); }
+  };
+  side.onchange = ev => {
+    const filter = ev.target.closest("[data-eye-filter]");
+    if (filter) {
+      ui.eyeFilters = ui.eyeFilters || {};
+      ui.eyeFilters[filter.dataset.eyeFilter] = filter.checked;
+      paintGodsEye();
+      return;
+    }
+    const day = ev.target.id === "eyeday" ? ev.target : null;
+    if (day && day.value) { ui.eyeDay = day.value; ui.eyeJobDay = ""; watchEyeJobs(); return; }
+    const pick = ev.target.closest("[data-eye-reassign]");
+    if (!pick || !pick.value) return;
+    const job = (ui.eyeJobs || []).find(row => row.id === pick.dataset.eyeReassign);
+    const person = staff.find(row => row.uid === pick.value);
+    const patch = reassignPatch(job, person);
+    if (!patch) return;
+    saveJobQuickPatch(job, { querySelector() { return null; } }, { assigned: patch.assigned, assignedNames: patch.assignedNames });
+  };
+}
+function inspectScreen() {
+  const job = (jobs || ui.eyeJobs || []).find(row => row.id === ui.inspectJob) || null;
+  const access = inspectAccess(me, job);
+  return inspectHtml({
+    access, address: ui.inspectAddress || (job && job.address) || "",
+    summary: { ...(ui.inspectSummary || {}), client: job && job.client || "", globe: ui.inspectPoint ? globeLink(ui.inspectPoint.lat, ui.inspectPoint.lng) : "" },
+    slope: ui.inspectSlope || "", notes: ui.inspectNotes || "", accessNotes: ui.inspectAccess || {},
+  });
+}
+function startInspect({ jobId = "", address = "" } = {}) {
+  const job = (jobs || ui.eyeJobs || []).find(row => row.id === jobId) || null;
+  if (inspectAccess(me, jobId ? job : null) === "none" && !canOpenGodsEye(me)) return;
+  ui.inspectJob = jobId;
+  ui.inspectAddress = address || (job && job.address) || "";
+  ui.inspectSummary = {};
+  ui.inspectPoint = null;
+  if (me.role === "admin" && !ui.myJobs) { ui.view = "inspect"; renderAdmin(); }
+  else { ui.opTab = "inspect"; ui.opSel = null; renderOperator(); }
+}
+async function openInspect() {
+  const access = inspectAccess(me, (jobs || []).find(row => row.id === ui.inspectJob) || (ui.inspectJob ? { assigned: [], assignedNames: [] } : null));
+  if (access === "none" && !canOpenGodsEye(me)) return;
+  bindInspect();
+  let L;
+  try { L = await loadLeaflet(); } catch { return; }
+  const root = document.getElementById("inspectmap");
+  if (!root) return;
+  if (!ui.inspectMap) {
+    ui.inspectMap = L.map(root);
+    const imagery = QLD_LAYERS.find(layer => layer.id === "imagery");
+    if (imagery) L.tileLayer(imagery.tileUrl, { maxZoom: 19, attribution: imagery.attribution }).addTo(ui.inspectMap);
+    ui.inspectDraw = L.layerGroup().addTo(ui.inspectMap);
+    ui.inspectMap.on("click", ev => addInspectPoint(ev.latlng));
+  }
+  const address = ui.inspectAddress || "";
+  if (!address) { ui.inspectMap.setView([-27.47, 153.03], 12); return; }
+  const found = await lookupInspect(address, fetch);
+  const pin = found && (found.auto || (found.matches || [])[0]);
+  if (!pin) return;
+  ui.inspectPoint = { lat: pin.lat, lng: pin.lng };
+  ui.inspectSummary = { lotPlan: pin.lotPlan || "", locality: pin.locality || "", areaText: pin.areaText || "", client: (document.querySelector("#inspectform [name=client]") || {}).value || "" };
+  ui.inspectMap.setView([pin.lat, pin.lng], 18);
+  const cardUrl = identifyUrl(pin.lat, pin.lng);
+  if (cardUrl) {
+    try {
+      const json = await (await fetch(cardUrl)).json();
+      const card = identifyCard(json, pin.lat, pin.lng);
+      if (card) ui.inspectSummary = { ...ui.inspectSummary, lotPlan: card.lot && card.plan ? `Lot ${card.lot} on ${card.plan}` : card.lotPlan, areaText: card.areaText, locality: card.locality };
+    } catch { /* the map stays */ }
+  }
+  await drawInspectLot(L, pin);
+  await sampleInspectSlope();
+  const side = document.querySelector(".inspect-screen .eye-side");
+  if (side) {
+    const next = document.createElement("div");
+    next.innerHTML = inspectScreen();
+    const incoming = next.querySelector(".eye-side");
+    if (incoming) side.innerHTML = incoming.innerHTML;
+    bindInspect();
+  }
+}
+async function drawInspectLot(L, pin) {
+  if (!ui.inspectDraw || !pin.lotPlan) return;
+  const url = parcelUrl(pin.lotPlan);
+  if (!url) return;
+  try {
+    const json = await (await fetch(url)).json();
+    const rings = parcelRingsLatLng(json);
+    ui.inspectRings = rings;
+    for (const ring of rings) L.polygon(ring, { color: "#c47a12", weight: 2, fillOpacity: 0.15 }).addTo(ui.inspectDraw);
+  } catch { /* lot outline stays off */ }
+}
+async function sampleInspectSlope() {
+  const rings = ui.inspectRings || [];
+  const ring = rings[0] || [];
+  if (ring.length < 2) return;
+  const a = { lat: ring[0][0], lng: ring[0][1] };
+  const b = { lat: ring[Math.floor(ring.length / 2)][0], lng: ring[Math.floor(ring.length / 2)][1] };
+  const samples = [];
+  for (const point of profilePoints(a, b, 6)) {
+    try {
+      const json = await (await fetch(demIdentifyUrl(point.lat, point.lng))).json();
+      const metres = metresFromDem(json);
+      if (metres != null) samples.push({ ...point, metres });
+    } catch { /* skip a missed sample */ }
+  }
+  const slope = slopeFromSamples(samples);
+  ui.inspectSlope = slope ? slope.text : "";
+}
+function addInspectPoint(latlng) {
+  ui.inspectPins = ui.inspectPins || [];
+  if (inspectAccess(me, (jobs || []).find(row => row.id === ui.inspectJob) || null) !== "edit" && ui.inspectJob) return;
+  ui.inspectPins.push({ lat: latlng.lat, lng: latlng.lng, note: "Pin" });
+  if (ui.inspectDraw && window.L) window.L.circleMarker([latlng.lat, latlng.lng], { radius: 5 }).addTo(ui.inspectDraw);
+}
+function bindInspect() {
+  const form = document.getElementById("inspectform");
+  if (!form || form.dataset.bound === "1") return;
+  form.dataset.bound = "1";
+  const find = form.parentElement.querySelector("[data-inspect-find]");
+  if (find) find.onclick = () => { ui.inspectAddress = form.address.value; if (ui.inspectMap) { ui.inspectMap.remove(); ui.inspectMap = null; } openInspect(); };
+  const save = form.parentElement.querySelector("[data-inspect-save]");
+  if (save) save.onclick = () => saveSiteCheck(form);
+  const back = form.parentElement.querySelector("[data-inspect-back]");
+  if (back) back.onclick = () => {
+    if (ui.inspectMap) { ui.inspectMap.remove(); ui.inspectMap = null; }
+    if (me.role === "admin" && !ui.myJobs) { ui.view = "eye"; renderAdmin(); }
+    else { ui.opTab = "eye"; renderOperator(); }
+  };
+}
+async function saveSiteCheck(form) {
+  if (inspectAccess(me, (jobs || []).find(row => row.id === ui.inspectJob) || null) !== "edit" && !canOpenGodsEye(me)) return;
+  const access = cleanAccess({ gate: form.gate.value, truck: form.truck.value, overhead: form.overhead.value });
+  const pdf = snapshotPdf({
+    address: form.address.value, lotPlan: (ui.inspectSummary || {}).lotPlan, areaText: (ui.inspectSummary || {}).areaText,
+    slope: ui.inspectSlope, access, notes: form.notes.value, pins: cleanPins(ui.inspectPins || []),
+    measure: ui.inspectMeasure || "",
+  });
+  try {
+    if (ui.inspectJob) {
+      const plan = jobSnapshotPlan({ companyId: myCompanyId(), jobId: ui.inspectJob, uid: me.uid, name: me.name, pdf });
+      if (!plan.ok) { toast("Couldn't save the site check"); return; }
+      await uploadBytes(storageRef(storage, plan.path), pdf.bytes, { contentType: "application/pdf", customMetadata: plan.metadata });
+      await setDoc(doc(db, "jobs", ui.inspectJob, "documents", plan.id), { ...plan.firestore, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      toast("Site check saved on the job");
+      return;
+    }
+    const saved = siteCheckBody({
+      companyId: myCompanyId(), clientName: form.client.value || "Client", address: form.address.value,
+      lotPlan: (ui.inspectSummary || {}).lotPlan, areaText: (ui.inspectSummary || {}).areaText,
+      slope: ui.inspectSlope, access, notes: form.notes.value, pins: ui.inspectPins || [],
+      createdBy: me.uid, createdByName: me.name,
+    });
+    await setDoc(doc(db, "companies", myCompanyId(), "siteChecks", saved.id), { ...saved.body, createdAt: serverTimestamp() });
+    toast("Site check saved");
+  } catch (e) {
+    toast("Site check not saved");
+  }
+}
 function crewMapScreen() {
   const day = ui.crewDay || todayStr();
   const today = day === todayStr();
@@ -7657,6 +7967,8 @@ function renderAdmin() {
   if ($("#dlg").open) return;          // don't redraw under an open job card
   const force = ui.forceRender; ui.forceRender = false;
   if (ui.view === "crew" && !canSeeCrewMap(me)) ui.view = "home";
+  if ((ui.view === "eye" || ui.view === "inspect") && !canOpenGodsEye(me)) ui.view = "home";
+  if (ui.view === "eye" && !force && document.getElementById("eyemap")) { paintGodsEye(); return; }
   if (ui.view === "crew" && !force && document.getElementById("crewmap")) { paintCrew(); return; }
   const crewHere = canSeeCrewMap(me) && (ui.view === "crew" || ui.view === "home");
   if (!crewHere) leaveCrewScreen();
@@ -7677,7 +7989,7 @@ function renderAdmin() {
   const staffHtml = ui.view === "staff" ? staffPageHtml() : null;
   paintBrand();
   refreshAutofillLists();
-  paintApp(shell(staffHtml != null ? staffHtml : ui.view === "subcontract" ? subcontractView() : ui.view === "master" ? masterView() : ui.view === "cleanup" ? cleanupView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? safetyView() : ui.view === "swms" ? swmsView() : ui.view === "clients" ? clientsView() : ui.view === "inbox" ? inboxView(all) : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
+  paintApp(shell(staffHtml != null ? staffHtml : ui.view === "subcontract" ? subcontractView() : ui.view === "master" ? masterView() : ui.view === "cleanup" ? cleanupView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? safetyView() : ui.view === "swms" ? swmsView() : ui.view === "clients" ? clientsView() : ui.view === "inbox" ? inboxView(all) : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "eye" ? godsEyeScreen() : ui.view === "inspect" ? inspectScreen() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
   const A = $("#app"); inboxBadge(); bindTrialBanner(A); bindMasterReturn(A); fillRainFlags(A);
   CHAT.watch([...(jobs || []), ...(ui.undated || [])]);
   if (ui.view === "chat") CHAT.mount(A);
@@ -7699,6 +8011,8 @@ function renderAdmin() {
   if (ui.view === "master") bindMaster(A);
   if (ui.view === "cleanup") bindCleanup(A);
   if (!ui.holdSideWork && (ui.view === "crew" || (ui.view === "home" && homeCrewSlot(me) === "crew"))) openCrewScreen();
+  if (ui.view === "eye") openGodsEye();
+  if (ui.view === "inspect") openInspect();
   A.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { ui.navOpen = false;
     if (b.dataset.view === "myjobs") { ui.myJobs = true; ui.opSel = null; window.scrollTo(0, 0); return renderAdmin(); }
     if (b.dataset.view !== "compliance") COMP.abandon();
@@ -9843,6 +10157,7 @@ function bindOp(mine) {
   // A tab tap is a deliberate move: force the redraw, or an open Prestart/Compliance form keeps the screen (stuck until reload).
   $("#app").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { ui.opTab = b.dataset.tab; ui.forceRender = true; renderOperator(); window.scrollTo(0, 0); });
   $("#app").querySelectorAll("[data-go]").forEach(b => b.onclick = () => { if (b.dataset.go === "swms") return swmsOverlay(); ui.opTab = b.dataset.go === "inbox" && !canSeeInbox() ? "today" : b.dataset.go; renderOperator(); window.scrollTo(0, 0); });
+  $("#app").querySelectorAll("[data-inspect-job]").forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); startInspect({ jobId: b.dataset.inspectJob }); });
   $("#app").querySelectorAll("[data-ps-open]").forEach(b => b.onclick = () => {
     ui.prestartKind = b.dataset.psKind || "";
     tsOpenPrestart(b.dataset.psOpen || "");
@@ -10004,6 +10319,15 @@ function renderOperator() {
     bindOp(mine); bindSettings($("#app")); return;
   }
   if (ui.opTab === "settings") ui.opTab = "more";
+  if (ui.opTab === "eye" && canOpenGodsEye(me) && !ui.opSel) {
+    paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">God's eye</div><div class="mob-sub">${esc(eyeDay())}</div></div>
+      ${godsEyeScreen()}${opTabs("more")}</div>`);
+    bindOp(mine); openGodsEye(); return;
+  }
+  if (ui.opTab === "inspect" && !ui.opSel) {
+    paintApp(`<div class="mob">${adminBack()}${inspectScreen()}${opTabs("more")}</div>`);
+    bindOp(mine); openInspect(); return;
+  }
   if (ui.opTab === "crew" && canSeeCrewMap(me) && !ui.opSel) {
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Crew map</div><div class="mob-sub">Who is clocked on</div></div>
       <div class="pad">${crewMapScreen()}</div>${opTabs("more")}</div>`);
@@ -10018,6 +10342,7 @@ function renderOperator() {
   if (ui.opTab === "more") {
     const quoteBtn = canQuote() && me.role !== "admin" ? `<button type="button" class="mob-more" data-go="quotes"><b>Quotes</b><small>Guided pricing for supervisors</small></button>` : "";
     const crewBtn = canSeeCrewMap(me) ? `<button type="button" class="mob-more" data-go="crew"><b>Crew map</b><small>Who is clocked on right now</small></button>` : "";
+    const eyeBtn = canOpenGodsEye(me) ? `<button type="button" class="mob-more" data-go="eye"><b>God's eye</b><small>Today's jobs, crew and routes</small></button>` : "";
     const capBtn = canSeeCapacity() ? `<button type="button" class="mob-more" data-go="capacity"><b>Capacity</b><small>Who is free this week</small></button>` : "";
     const fleetBtn = COMP.canSee() ? `<button type="button" class="mob-more" data-go="fleet"><b>Compliance</b><small>Registration and COI status</small></button>` : "";
     const staffBtn = canInvite() ? `<button type="button" class="mob-more" data-go="staff"><b>Staff</b><small>Everyone with a login or an invite</small></button>` : "";
@@ -10026,6 +10351,7 @@ function renderOperator() {
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">More</div><div class="mob-sub">${esc(me.name || "")} · ${esc(orgSettings().name)}</div></div>
       <div class="mob-menu">
         ${crewBtn}
+        ${eyeBtn}
         <button type="button" class="mob-more" data-go="hours"><b>Hours</b><small>Clock on, or add hours manually</small></button>
         <button type="button" class="mob-more" data-go="leave"><b>Leave</b><small>Annual, sick, or other</small></button>
         <button type="button" class="mob-more" data-go="claims"><b>Reimbursements</b><small>Claim back fuel, parts, tip fees…</small></button>
@@ -10214,6 +10540,7 @@ function renderOpDetail(j) {
       <button type="button" class="mbtn mnote op-photo" id="emailph">${ICO.photos}<span>Add photos</span></button>
       <button type="button" class="mbtn outline" id="emailjob">Email job</button>
       <a class="mcard link mbtn outline" href="${jobNavHref(j)}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>${ICO.pin}<span>Get directions</span></a>
+      ${inspectAccess(me, j) !== "none" ? `<button type="button" class="mbtn outline" data-inspect-job="${esc(j.id)}">Site inspect</button>` : ""}
       <a class="mcard link mbtn outline" href="${jobMapsHref(j)}" target="_blank" rel="noopener">${ICO.pin}<span>Open in Google Maps</span></a>
     </div></div>`);
   rememberJob(j); bindMasterReturn($("#app")); $("#emailph").onclick = () => emailPhotos(j); $("#emailjob").onclick = () => { openJobEmail(j).catch(e => toast(e.message || "Couldn't open the email")); }; const startTake = $("#starttake5"); if (startTake) startTake.onclick = () => openTake5(j); wireJobReceipts(j); fillSupCard(j); watchJobPhotos(j); paintPhotoSlots();

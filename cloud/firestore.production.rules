@@ -3547,6 +3547,44 @@ service cloud.firestore {
       allow delete: if dumpWrite();
     }
 
+    // A pre-quote site check, or the notes behind a job's site-check PDF.
+    // Office only. No prices. Crew read the PDF on the job when it is marked crew.
+    match /companies/{companyId}/siteChecks/{checkId} {
+      function siteOffice() {
+        return signedIn() && hasProfile() && companyId == callerCompany() && companyOpen(companyId)
+          && profile().get("removedAt", null) == null
+          && (
+            profile().get("role", "") in ["admin", "manager", "supervisor"]
+            || (companyId == "heartwood" && isAdmin())
+            || platformOwner()
+          );
+      }
+      function siteShape(d) {
+        return checkId.matches('^s[a-z0-9]{8,24}$')
+          && d.keys().hasOnly(["companyId", "clientId", "clientName", "address", "lotPlan", "areaText", "slope", "accessGate", "accessTruck", "accessOverhead", "notes", "pinsText", "createdBy", "createdByName", "createdAt"])
+          && !d.keys().hasAny(["price", "amount", "quote", "invoice", "total", "gst"])
+          && d.companyId == companyId
+          && textMax(d.clientId, 80)
+          && textLen(d.clientName, 1, 80)
+          && textMax(d.address, 160)
+          && textMax(d.lotPlan, 40)
+          && textMax(d.areaText, 40)
+          && textMax(d.slope, 160)
+          && textMax(d.accessGate, 200)
+          && textMax(d.accessTruck, 200)
+          && textMax(d.accessOverhead, 200)
+          && textMax(d.notes, 500)
+          && textMax(d.pinsText, 500)
+          && d.createdBy == request.auth.uid
+          && textLen(d.createdByName, 1, 80)
+          && d.createdAt == request.time;
+      }
+
+      allow get, list: if siteOffice();
+      allow create: if siteOffice() && siteShape(docData());
+      allow update, delete: if false;
+    }
+
     // Phone errors. A signed-in member of this company may create one record.
     // Only an admin of this company may read. The client cannot update or delete.
     // No prices, tokens, or GPS. The phone truncates the text; these limits are the backstop.

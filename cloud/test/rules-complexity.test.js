@@ -51,14 +51,15 @@ test("production rules are a smaller scope tree than the file that 503s", () => 
   // clockOnReminders has no client match. Firestore denies it, and a deny match would widen the scope tree.
   // Job cleanup adds cleanupExports, jobCleanupLog and jobCleanupArchive.
   // dumpSites is the company tip-site list for best route.
-  assert.equal(after.matches, BEFORE.matches + 11);
+  // siteChecks is the pre-quote site inspect record.
+  assert.equal(after.matches, BEFORE.matches + 12);
   assert.equal(after.maxMatchNesting, BEFORE.maxMatchNesting);
   // Shared helpers live on the database match so each copy is compiled once.
   // 80 is still far under the 303-function ruleset that 503s the compiler.
   assert.ok(after.rootFunctions < 80, `database scope still has ${after.rootFunctions} functions`);
   // Requirements and clientErrors each see the shared helpers.
-  // Job cleanup adds three matches (download, log, archive). 7300 is still under a third of the 22879 ruleset that 503s.
-  assert.ok(after.scopeWeight < 7300, `scope weight ${after.scopeWeight}`);
+  // Job cleanup adds three matches (download, log, archive). siteChecks adds one. 7400 is still under a third of the 22879 ruleset that 503s.
+  assert.ok(after.scopeWeight < 7400, `scope weight ${after.scopeWeight}`);
   assert.ok(after.maxFunctionsVisible < 100, `widest scope sees ${after.maxFunctionsVisible}`);
   assert.ok(after.maxCallDepth < BEFORE.maxCallDepth);
   assert.ok(after.bytes < 245000, "rules source must stay under ~245000 bytes");
