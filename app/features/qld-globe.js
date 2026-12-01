@@ -565,6 +565,8 @@ export function qldPanelHtml({ office, job } = {}) {
     <button type="button" class="sm-btn" data-qld-tip>${point && point.tipLat != null ? "Clear tip / stockpile" : "Mark tip / stockpile"}</button>
     <button type="button" class="sm-btn" data-qld-measure>Measure</button>
     <button type="button" class="sm-btn" data-qld-sentinel>Latest Sentinel-2</button>
+    <button type="button" class="sm-btn" data-qld-3d>3D site</button>
+    <canvas class="qld-3d" data-qld-3d-view hidden width="480" height="280"></canvas>
     <p class="qld-tool" data-qld-tool></p>
     <p class="qld-rain" data-qld-rain></p>
     <img class="qld-sentinel" data-qld-sentinel-img alt="Latest Sentinel-2 preview" hidden>

@@ -92,6 +92,7 @@ import { formatMeasure } from "./features/site-measure.js";
 import { straightRuns } from "./features/site-routes.js";
 import { forecastUrl, rainCacheKey, rainHelpText, summariseForecast, RAIN_CACHE_MS, MET_CREDIT } from "./features/site-weather.js";
 import { lotBox, searchBody, pickScene, STAC_SEARCH, COPERNICUS_CREDIT } from "./features/site-satellite.js";
+import { terrainTile, tilePixel, drawTerrain, decodeTerrarium, TERRAIN_CREDIT } from "./features/site-terrain.js";
 import {
   clientErrorPayload, clientErrorScreen, clientErrorText, clientErrorWorthSending, clientErrorWriteDenied, clientErrorsHtml, createClientErrorGate,
 } from "./features/client-errors.js";
@@ -245,7 +246,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v194-site-weather";
+let SHELL_VERSION = "callup-shell-v195-site-3d";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -5371,6 +5372,41 @@ function bindSiteTools(form) {
       } catch {
         if (tool) tool.textContent = "Sentinel-2 is unavailable. The aerial photo is still there.";
       } finally { satBtn.disabled = false; }
+    };
+  }
+  const view3d = panel.querySelector("[data-qld-3d]");
+  if (view3d && view3d.dataset.bound !== "1") {
+    view3d.dataset.bound = "1";
+    view3d.onclick = () => {
+      const map = ui.jobSiteMap;
+      const canvas = panel.querySelector("[data-qld-3d-view]");
+      if (!map || !canvas) { if (tool) tool.textContent = "Check the address first, then open 3D."; return; }
+      const c = map.getCenter();
+      const tile = terrainTile(c.lat, c.lng, 12);
+      if (!tile) return;
+      view3d.disabled = true;
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        const sample = document.createElement("canvas");
+        sample.width = 64; sample.height = 64;
+        const sx = sample.getContext("2d");
+        sx.drawImage(img, 0, 0, 64, 64);
+        const pixels = sx.getImageData(0, 0, 64, 64).data;
+        canvas.hidden = false;
+        canvas.width = 480; canvas.height = 280;
+        const pin = tilePixel(c.lat, c.lng, tile);
+        const drawn = drawTerrain(canvas.getContext("2d"), pixels, 64, pin);
+        if (tool) tool.textContent = drawn && drawn.pinElev != null
+          ? `About ${Math.round(drawn.pinElev)} m at the pin. ${TERRAIN_CREDIT}`
+          : TERRAIN_CREDIT;
+        view3d.disabled = false;
+      };
+      img.onerror = () => {
+        if (tool) tool.textContent = "Terrain tiles are unavailable. The aerial map is unchanged.";
+        view3d.disabled = false;
+      };
+      img.src = tile.url;
     };
   }
   const rainEl = panel.querySelector("[data-qld-rain]");

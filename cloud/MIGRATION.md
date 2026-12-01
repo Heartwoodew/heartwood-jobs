@@ -1,3 +1,11 @@
+## 3D site on keyless terrain (v195)
+
+Not deployed. No rules change. No functions change. Nothing here writes to production.
+
+3D site on the aerial card loads one Terrarium elevation tile from AWS Open Data when the office taps it. It is not downloaded with the app shell. No Cesium ion key and no Google key. The flat aerial map stays as it is if the tile fails. Service worker for this change is `callup-shell-v195-site-3d`.
+
+Deploy hosting only, after v194. `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f`.
+
 ## Rain, Sentinel-2, measure and straight runs (v194)
 
 Not deployed. No rules change. No functions change. Nothing here writes to production.

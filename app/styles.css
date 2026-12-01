@@ -1519,4 +1519,5 @@ dialog.clientdlg .jf{padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 .aerial-thumb{margin:8px 0}
 .aerial-thumb img,.qld-sentinel{width:100%;max-width:280px;height:auto;border-radius:10px;border:1px solid var(--line)}
 .aerial-thumb figcaption,.qld-tool,.qld-rain{font-size:12px;color:var(--mut);margin:4px 0}
-.qld-sentinel[hidden]{display:none!important}
+.qld-sentinel[hidden],.qld-3d[hidden]{display:none!important}
+.qld-3d{width:100%;max-width:480px;height:auto;border-radius:10px;border:1px solid var(--line);background:#d9e2ea}

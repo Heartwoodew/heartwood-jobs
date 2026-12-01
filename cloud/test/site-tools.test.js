@@ -79,11 +79,11 @@ test("Sentinel search uses the lot box and the newest clear scene", () => {
   assert.match(imageryTileAt(-27.677817, 152.759898, 18), /LatestStateProgram_AllUsers\/ImageServer\/tile\/18\//);
 });
 
-test("the shell is v194 and the new tools are precached, not the tile hosts", () => {
+test("the shell is v195 and the new tools are precached, not the tile hosts", () => {
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
   const help = readFileSync(new URL("../../app/features/help.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v194-site-weather/);
+  assert.match(sw, /callup-shell-v195-site-3d/);
   for (const file of ["site-measure.js", "site-routes.js", "site-weather.js", "site-satellite.js"]) {
     assert.match(sw, new RegExp("features/" + file.replace(".", "\\.")));
   }
