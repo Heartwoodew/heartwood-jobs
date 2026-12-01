@@ -260,7 +260,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v201-gods-eye";
+let SHELL_VERSION = "callup-shell-v202-crew-date";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -5946,7 +5946,7 @@ async function paintGodsEye() {
   const fresh = godsEyeHtml(model, { canReassign: canUpdateJobs(), staff });
   const hold = document.createElement("div");
   hold.innerHTML = fresh;
-  for (const sel of [".eye-counts", ".eye-crew", ".eye-jobs"]) {
+  for (const sel of [".eye-head", ".eye-counts", ".eye-crew", ".eye-jobs"]) {
     const live = document.querySelector(sel);
     const next = hold.querySelector(sel);
     if (live && next) live.innerHTML = next.innerHTML;
@@ -6005,7 +6005,29 @@ function showEyeJob(id) {
   const card = document.querySelector(`[data-eye-job="${id}"]`);
   if (card) card.scrollIntoView({ block: "nearest" });
 }
+function applyEyeDay(next) {
+  ui.eyeDay = next || todayStr();
+  ui.eyeJobDay = "";
+  const input = document.getElementById("eyeday");
+  if (input) input.value = ui.eyeDay;
+  watchEyeJobs();
+}
+function bindEyeDay() {
+  const bar = document.querySelector(".eye-day");
+  if (!bar || bar.dataset.bound === "1") return;
+  bar.dataset.bound = "1";
+  bar.onclick = ev => {
+    const shift = ev.target.closest("[data-eye-shift]");
+    if (!shift) return;
+    const step = +shift.dataset.eyeShift;
+    applyEyeDay(step === 0 ? todayStr() : addDays(eyeDay(), step));
+  };
+  bar.onchange = ev => {
+    if (ev.target.id === "eyeday" && ev.target.value) applyEyeDay(ev.target.value);
+  };
+}
 function bindGodsEye() {
+  bindEyeDay();
   const side = document.querySelector(".eye-side");
   if (!side || side.dataset.bound === "1") return;
   side.dataset.bound = "1";
@@ -6013,9 +6035,7 @@ function bindGodsEye() {
     const shift = ev.target.closest("[data-eye-shift]");
     if (shift) {
       const step = +shift.dataset.eyeShift;
-      ui.eyeDay = step === 0 ? todayStr() : addDays(eyeDay(), step);
-      ui.eyeJobDay = "";
-      watchEyeJobs();
+      applyEyeDay(step === 0 ? todayStr() : addDays(eyeDay(), step));
       return;
     }
     const open = ev.target.closest("[data-eye-open]");
@@ -6039,7 +6059,7 @@ function bindGodsEye() {
       return;
     }
     const day = ev.target.id === "eyeday" ? ev.target : null;
-    if (day && day.value) { ui.eyeDay = day.value; ui.eyeJobDay = ""; watchEyeJobs(); return; }
+    if (day && day.value) { applyEyeDay(day.value); return; }
     const pick = ev.target.closest("[data-eye-reassign]");
     if (!pick || !pick.value) return;
     const job = (ui.eyeJobs || []).find(row => row.id === pick.dataset.eyeReassign);
@@ -6193,10 +6213,14 @@ function crewMapScreen() {
   const today = day === todayStr();
   return `<div class="crew-map-wrap">
     <div class="crew-day">
-      <button type="button" class="sm-btn" data-crew-shift="-1" aria-label="Previous day">‹</button>
-      <input type="date" id="crewday" value="${esc(day)}" aria-label="Map day">
-      <button type="button" class="sm-btn" data-crew-shift="1" aria-label="Next day">›</button>
-      <button type="button" class="sm-btn" data-crew-shift="0">Today</button>
+      <label class="crew-day-pick" for="crewday">Date
+        <input type="date" id="crewday" value="${esc(day)}" aria-label="Date for the crew map">
+      </label>
+      <div class="crew-day-nav">
+        <button type="button" class="sm-btn" data-crew-shift="-1">Previous</button>
+        <button type="button" class="sm-btn" data-crew-shift="0">Today</button>
+        <button type="button" class="sm-btn" data-crew-shift="1">Next</button>
+      </div>
     </div>
     <div class="crew-map-frame">
       <div id="crewmap" class="crew-map" role="region" aria-label="Live crew map"></div>
@@ -6210,7 +6234,7 @@ function crewMapScreen() {
     <p id="crewdaynote" class="crew-note"${today ? " hidden" : ""}>Crew dots are grey. They are today's last known positions, not this day's.</p>
     <p id="crewmapstatus" class="crew-note" hidden></p>
     <button type="button" id="crewmapretry" class="sm-btn" hidden>Retry</button>
-    <p class="crew-legend"><span class="crew-dot crew"></span> Clocked on <span class="crew-dot stale"></span> Stale ${SHOW_AFTER_CLOCK_OFF ? `<span class="crew-dot off"></span> Clocked off ` : ""}<span class="crew-dot job"></span> <span data-crew-jobword>${today ? "Today's job" : "Job this day"}</span></p>
+    <p class="crew-legend"><span class="crew-leg"><span class="crew-dot crew" aria-hidden="true"></span> Clocked on</span> <span class="crew-leg"><span class="crew-dot stale" aria-hidden="true"></span> Stale</span> ${SHOW_AFTER_CLOCK_OFF ? `<span class="crew-leg"><span class="crew-dot off" aria-hidden="true"></span> Clocked off</span> ` : ""}<span class="crew-leg"><span class="crew-dot job" aria-hidden="true"></span> <span data-crew-jobword>${today ? "Today's job" : "Job this day"}</span></span></p>
     <div id="crewbleg"></div>
     <div id="crewlist"><p class="crew-note">Loading crew…</p></div>
   </div>`;

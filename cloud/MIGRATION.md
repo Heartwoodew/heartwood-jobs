@@ -1,3 +1,13 @@
+## Crew map date control and legend (v202)
+
+The Home Crew card and the Crew map already had a date control, but on a narrow iPhone the native date field was squeezed off-screen (`input` is width 100% in a flex row, and the page hides horizontal overflow). God's eye had Previous / date / Next / Today in the sidebar, under a tall map on a phone. This change makes a labelled Date field, with Previous, Today and Next buttons, sit above the map on the Home Crew card, the Crew map, and God's eye. Changing the date still shows that day's jobs. Crew dots stay the current last-known positions (grey when you are not on today). There is no stored location history, so there is no trail for a past day. Prices stay off the map. Crew roles still cannot open the crew map or God's eye.
+
+The legend chips (Clocked on, Stale, Clocked off, Today's job) no longer collapse to empty ovals on iPhone Safari: each item is a non-shrinking chip, and the job mark stays a visible square.
+
+Service worker for this change is `callup-shell-v202-crew-date`.
+
+No rules change. No functions deploy. No index change. Hosting, from a fresh clone of the merge commit, so phones pick up `callup-shell-v202-crew-date`.
+
 ## God's eye and site inspect (v201)
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
