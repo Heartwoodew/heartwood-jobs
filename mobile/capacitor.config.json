@@ -1,0 +1,29 @@
+{
+  "appId": "com.callupapp.app",
+  "appName": "CallUp",
+  "webDir": "www",
+  "server": {
+    "url": "https://app.callupapp.com.au/app/",
+    "androidScheme": "https",
+    "cleartext": false,
+    "allowNavigation": [
+      "app.callupapp.com.au",
+      "jobs.heartwoodew.com",
+      "callupapp.web.app",
+      "callupapp.firebaseapp.com",
+      "heartwood-9f37f.firebaseapp.com",
+      "heartwood-9f37f.web.app",
+      "accounts.google.com",
+      "*.googleapis.com",
+      "*.gstatic.com"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#142033"
+  },
+  "ios": {
+    "backgroundColor": "#142033",
+    "contentInset": "automatic"
+  }
+}

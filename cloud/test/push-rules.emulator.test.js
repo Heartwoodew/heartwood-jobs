@@ -97,7 +97,7 @@ test("a prestart notice is only that operator's own company, and clients cannot 
 });
 
 test("a location reminder is readable only by that person in that company", async () => {
-  const body = "Please turn on location sharing — clock on in CallUp, allow location, and keep CallUp open on site.";
+  const body = "Please turn on location sharing — clock on in CallUp and allow location. The phone app keeps sharing while you're clocked on.";
   await env.withSecurityRulesDisabled(async ctx => {
     const d = ctx.firestore();
     await setDoc(doc(d, "users/bOp/locationNotices/current"), { companyId: "bravo", kind: "location-sharing", body, sentAtMs: 1 });

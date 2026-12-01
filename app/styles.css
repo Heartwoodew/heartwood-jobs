@@ -450,6 +450,8 @@ tr.mhead td{background:#eef2f7;font-size:13px;padding:6px 8px}
 .ts-break{display:flex;gap:8px}.ts-mini{flex:1;min-height:52px;font-size:17px;font-weight:700;border-radius:12px;border:1px solid #eadfd3;background:#fffdf9;color:#3b2a1a}
 .ts-live{margin:0;font-size:16px;font-weight:700}
 .ts-privacy{font-size:14px;line-height:1.4;color:#5c4e42;margin:0}
+.loc-explain{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}
+.loc-toggle{display:flex;gap:8px;align-items:flex-start;font-weight:700}
 .ts-consent{background:#fffbeb;border:1px solid #fcd34d;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
 .ts-consent p{margin:0;font-size:16px;line-height:1.4}
 .ts-add{width:100%;min-height:48px;margin:0 0 12px}

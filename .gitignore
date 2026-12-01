@@ -11,3 +11,9 @@ cloud/.firebase/
 # local symlinks to a shared install
 cloud/node_modules
 cloud/functions/node_modules
+mobile/node_modules/
+
+# Phone signing material. Never commit these.
+*.jks
+*.keystore
+**/keystore.properties

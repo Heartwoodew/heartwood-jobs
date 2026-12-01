@@ -5,7 +5,7 @@
 // is on (clockedOn false, clockedOffAt set). A lapsed update stays on the map and fades.
 
 export const LIVE_SHARE_TEXT = "Your location is shared with your managers only while you're clocked on.";
-export const GPS_REMIND_BODY = "Please turn on location sharing — clock on in CallUp, allow location, and keep CallUp open on site.";
+export const GPS_REMIND_BODY = "Please turn on location sharing — clock on in CallUp and allow location. The phone app keeps sharing while you're clocked on.";
 export const GPS_REMIND_SENT = "Reminder sent";
 export const GPS_REMIND_NONE = "No device registered — ask them to open CallUp";
 export const CREW_UNSHARED = "Clocked on, location not shared";
@@ -118,6 +118,7 @@ export function crewMapNotice(model) {
 export function shareIndicator({ clockedOn, sharing } = {}) {
   if (!clockedOn) return { visible: false, text: "", mode: "off" };
   if (sharing === "ask") return { visible: true, text: LIVE_SHARE_TEXT, mode: "ask" };
+  if (sharing === "paused") return { visible: true, text: "Location sharing paused", mode: "paused" };
   if (sharing === "gps") return { visible: true, text: "Location sharing on", mode: "on" };
   return { visible: true, text: "Location off", mode: "denied" };
 }

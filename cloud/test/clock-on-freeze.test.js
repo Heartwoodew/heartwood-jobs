@@ -57,7 +57,8 @@ test("SHARE_MIN_MS comes from live-location.js", () => {
 
 test("live sharing can never break a clock punch", () => {
   const start = fnBody("liveShareStart");
-  assert.match(start, /try \{\s*if \(firstFix\) considerShareFix\(firstFix\);\s*armShareWatch\(\);\s*\} catch/);
+  assert.match(start, /try \{[\s\S]*considerShareFix\(firstFix\)[\s\S]*armShareWatch\(\)[\s\S]*\} catch/);
+  assert.match(start, /syncNativeShare\(\)\.catch/);
   const punch = fnBody("tsPunch");
   assert.match(punch, /try \{ liveShareStart\(id, ws, fix\); \} catch/);
   // The shift id is kept before live sharing starts, so the machine question still follows a clock on.

@@ -59,7 +59,8 @@ test("the reminder sentence is the push, the banner, and the admin replies", () 
   assert.equal(REMIND_BODY, GPS_REMIND_BODY);
   assert.equal(REMIND_SENT, GPS_REMIND_SENT);
   assert.equal(REMIND_NO_DEVICE, GPS_REMIND_NONE);
-  assert.match(REMIND_BODY, /clock on in CallUp, allow location, and keep CallUp open on site/);
+  assert.match(REMIND_BODY, /clock on in CallUp and allow location/);
+  assert.match(REMIND_BODY, /phone app keeps sharing while you're clocked on/);
   const banner = locationRemindBannerHtml();
   assert.match(banner, /data-gps-open/);
   assert.match(banner, /Please turn on location sharing/);
@@ -258,8 +259,8 @@ test("the callable is wired, refuses tests, and the rules stay a read for the pe
   assert.match(emu, /match \/users\/\{uid\}\/locationNotices\/\{noticeId\}/);
   assert.match(rules, /allow create, update, delete: if false/);
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v199-qld-layers/);
+  assert.match(sw, /callup-shell-v200-background-location/);
   const migration = readFileSync(new URL("../MIGRATION.md", import.meta.url), "utf8");
   assert.match(migration, /remindLocationSharing/);
-  assert.match(migration, /callup-shell-v199-qld-layers/);  assert.match(migration, /Do not deploy from this branch/);
+  assert.match(migration, /callup-shell-v200-background-location/);  assert.match(migration, /Do not deploy from this branch/);
 });

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CallUp</string>
+    <string name="title_activity_main">CallUp</string>
+    <string name="package_name">com.callupapp.app</string>
+    <string name="custom_url_scheme">com.callupapp.app</string>
+</resources>
