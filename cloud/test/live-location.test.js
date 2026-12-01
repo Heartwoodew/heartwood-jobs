@@ -306,6 +306,12 @@ test("the crew map keeps the chip key and drops the colour sentence", () => {
   assert.match(screen, /Stale/);
   assert.match(screen, /Clocked off/);
   assert.match(screen, /Today's job/);
+  assert.match(screen, /crew-day-pick" for="crewday">Date/);
+  assert.match(screen, /id="crewday"/);
+  assert.match(screen, />Previous</);
+  assert.match(screen, />Today</);
+  assert.match(screen, />Next</);
+  assert.match(screen, /crew-leg/);
   assert.match(screen, /id="crewmap"/);
   assert.match(screen, /id="crewlist"/);
   const paused = app.slice(app.indexOf("function paintCrew("), app.indexOf("function crewJobIcon"));
@@ -320,7 +326,7 @@ test("the map library is not part of the offline shell", () => {
   const app = read("../../app/app.js");
   const css = read("../../app/styles.css");
 
-  assert.match(sw, /callup-shell-v201-gods-eye/);  assert.match(app, /releaseLiveDoc/);
+  assert.match(sw, /callup-shell-v202-crew-date/);  assert.match(app, /releaseLiveDoc/);
   assert.match(app, /clockOffLocationUpdate/);
   assert.match(app, /SHOW_AFTER_CLOCK_OFF/);
   assert.match(app, /p\.markerLabel/);
@@ -351,4 +357,26 @@ test("the map library is not part of the offline shell", () => {
   assert.match(app, /geocodeAddress\(/);
   assert.match(app, /cacheGeo\(job, hit\)/);
   assert.match(app, /resolveConfig\(\)/);
+});
+
+test("the crew date field is labelled and the legend chips cannot shrink away", () => {
+  const app = read("../../app/app.js");
+  const css = read("../../app/styles.css");
+  const screen = app.slice(app.indexOf("function crewMapScreen"), app.indexOf("function homeCrewCard"));
+  assert.match(screen, /<label class="crew-day-pick" for="crewday">Date/);
+  assert.match(screen, /aria-label="Date for the crew map"/);
+  assert.match(screen, /data-crew-shift="-1">Previous</);
+  assert.match(screen, /data-crew-shift="0">Today</);
+  assert.match(screen, /data-crew-shift="1">Next</);
+  assert.match(app, /homeCrewCard\(\)[\s\S]*crewMapScreen\(\)/);
+  assert.match(css, /\.crew-day\{display:flex;flex-wrap:wrap/);
+  assert.match(css, /\.crew-day-pick/);
+  assert.match(css, /\.crew-day input\[type="date"\]/);
+  assert.match(css, /\.crew-leg\{display:inline-flex/);
+  assert.match(css, /\.crew-dot\{flex:0 0 14px/);
+  assert.match(css, /min-width:14px;min-height:14px/);
+  assert.match(css, /\.crew-dot:before\{content:""/);
+  assert.match(css, /\.crew-dot\.job\{border-radius:3px;background:#b45309/);
+  assert.doesNotMatch(css, /\.crew-dot\.job\{border-radius:3px;background:#fff/);
+  assert.match(css, /\.crew-legend\{display:flex;flex-wrap:wrap/);
 });

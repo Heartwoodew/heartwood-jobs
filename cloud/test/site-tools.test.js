@@ -83,7 +83,7 @@ test("the shell is v199 and the new tools are precached, not the tile hosts", ()
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
   const help = readFileSync(new URL("../../app/features/help.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v201-gods-eye/);
+  assert.match(sw, /callup-shell-v202-crew-date/);
   for (const file of ["site-measure.js", "site-routes.js", "site-weather.js", "site-satellite.js"]) {
     assert.match(sw, new RegExp("features/" + file.replace(".", "\\.")));
   }

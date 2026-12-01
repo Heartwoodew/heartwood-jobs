@@ -188,10 +188,19 @@ export function godsEyeHtml(model, { canReassign = false, staff = [] } = {}) {
       ${canReassign ? `<label class="sub">Reassign <select data-eye-reassign="${esc(job.id)}"><option value="">Keep</option>${people}</select></label>` : ""}
     </article>`).join("");
   return `<div class="eye-screen">
+    <div class="eye-day">
+      <label class="eye-day-pick" for="eyeday">Date
+        <input id="eyeday" type="date" value="${esc(m.day || "")}" aria-label="Date for God's eye">
+      </label>
+      <div class="eye-day-nav">
+        <button type="button" data-eye-shift="-1">Previous</button>
+        <button type="button" data-eye-shift="0">Today</button>
+        <button type="button" data-eye-shift="1">Next</button>
+      </div>
+    </div>
     <div class="eye-map-wrap"><div id="eyemap" class="eye-map"></div><div id="eyelayers"></div></div>
     <aside class="eye-side">
       <div class="eye-head"><h1>God's eye</h1><p class="sub">${esc(m.day || "")}${m.isToday ? " · today" : ""}</p></div>
-      <div class="eye-day"><button type="button" data-eye-shift="-1">Previous</button><input id="eyeday" type="date" value="${esc(m.day || "")}"><button type="button" data-eye-shift="1">Next</button><button type="button" data-eye-shift="0">Today</button></div>
       <div class="eye-counts"><span>${m.counts.jobs || 0} jobs</span><span>${m.counts.done || 0} done</span><span>${m.counts.progress || 0} in progress</span><span>${m.counts.unassigned || 0} unassigned</span></div>
       <div class="eye-filters">
         ${box("crew", "Clocked-on crew")}
