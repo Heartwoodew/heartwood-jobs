@@ -373,7 +373,25 @@ export async function geocodeAddress(address, cfg, fetchImpl, sleep) {
   if (!arr || !arr[0] || arr[0].lat == null) return null;
   const lat = +arr[0].lat, lng = +arr[0].lon;
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  return { lat, lng, source: "nominatim" };
+  return {
+    lat, lng, source: "nominatim",
+    addresstype: String(arr[0].addresstype || arr[0].type || ""),
+    class: String(arr[0].class || ""),
+    place_rank: arr[0].place_rank == null ? null : +arr[0].place_rank,
+    precision: nominatimPrecision(arr[0]),
+  };
+}
+
+function nominatimPrecision(row) {
+  const kind = String((row && (row.addresstype || row.type || row.layer)) || "").toLowerCase();
+  const cls = String((row && row.class) || "").toLowerCase();
+  const rank = row && row.place_rank != null ? +row.place_rank : null;
+  const coarse = ["road", "street", "suburb", "city", "town", "village", "hamlet", "locality", "municipality", "county", "state", "neighbourhood", "quarter", "residential", "poi"];
+  if (coarse.includes(kind) || cls === "highway" || cls === "boundary") return "place";
+  if (cls === "place" && !["house", "building", "isolated_dwelling", "farm"].includes(kind)) return "place";
+  if (rank != null && rank < 27) return "place";
+  if (["house", "building", "address", "yes", "residential", "farm", "isolated_dwelling", "venue"].includes(kind) || (rank != null && rank >= 30)) return "point";
+  return "unknown";
 }
 
 async function geocodeOrs(query, cfg, fetchImpl) {
@@ -381,11 +399,13 @@ async function geocodeOrs(query, cfg, fetchImpl) {
   const res = await fetchImpl(url, { headers: { Accept: "application/json", Authorization: cfg.orsApiKey } });
   if (!res.ok) return null;
   const data = await res.json();
-  const coords = data && data.features && data.features[0] && data.features[0].geometry && data.features[0].geometry.coordinates;
+  const feature = data && data.features && data.features[0];
+  const coords = feature && feature.geometry && feature.geometry.coordinates;
   if (!coords) return null;
   const lng = +coords[0], lat = +coords[1];
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  return { lat, lng, source: "ors" };
+  const layer = String((feature.properties && feature.properties.layer) || "");
+  return { lat, lng, source: "ors", layer, precision: nominatimPrecision({ layer }) };
 }
 
 async function locateDepot(cfg, fetchImpl, sleep) {

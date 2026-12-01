@@ -9,7 +9,7 @@ import { ALEX_UID, resolveMembership } from "../../app/features/cloud-storage.js
 import {
   AMBIGUOUS_RECEIPT, DUMP_RECEIPT, DUMP_RECEIPT_FIELD, DUMP_RECEIPT_VALUE, MAILTO_URL_LIMIT,
   NOTES_TRIM_NOTE, PHOTO_BUDGET_BYTES, REIMBURSEMENT_RECEIPT,
-  buildJobEmail, emailDumpReceipts, emailSendPlan, emailSheetHtml, fitEdge, formatJobDate, mailtoHref, moneyText,
+  buildJobEmail, emailDumpReceipts, emailSendPlan, emailSheetHtml, fitEdge, formatJobDate, mailtoHref, mapsLink, moneyText,
   packEmailAttachments, parseEmailRecipients, photoBudget, photosZip, receiptEmailKind, selectEmailAttachments,
   suggestRecipient, unattachedFileNote, JOB_EMAIL_MAX_RECIPIENTS,
 } from "../../app/features/job-email.js";
@@ -342,5 +342,17 @@ test("addresses are checked, overflow files are named without a public storage l
   assert.match(fn, /Other mail app|jemmail/);
   assert.doesNotMatch(fn, /getDownloadURL|httpsCallable|functions\(/);
   assert.ok(app.split('id="emailjob"').length - 1 >= 2);
-  assert.match(sw, /callup-shell-v198-ors-proxy/);  assert.match(sw, /features\/job-email\.js/);
+  assert.match(sw, /callup-shell-v199-qld-layers/);  assert.match(sw, /features\/job-email\.js/);
+});
+
+test("a saved pin is the map link, and the address is only used when there is no pin", () => {
+  const job = {
+    id: "j1", address: "Lot 63 (54) Peony Lane, Suburb",
+    geo: { lat: -27.68, lng: 152.76, query: "Lot 63 (54) Peony Lane, Suburb", source: "manual" },
+  };
+  assert.equal(mapsLink(job.address, job), "https://www.google.com/maps/search/?api=1&query=-27.68,152.76");
+  assert.match(mapsLink("1 Creek Rd"), /query=/);
+  assert.match(mapsLink("1 Creek Rd"), /Creek/);
+  const stale = { ...job, address: "9 Other St" };
+  assert.match(mapsLink(stale.address, stale), /Other/);
 });

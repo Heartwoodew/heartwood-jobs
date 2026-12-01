@@ -16,7 +16,7 @@
 import { wasteTypeForJob } from "./dump-sites.js";
 import { isManualStart, normaliseTime } from "./dispatch-times.js";
 import { haversineMetres } from "./live-location.js";
-import { qldVerifiedPoint } from "./qld-globe.js";
+import { lotPlanText, qldVerifiedPoint, savedPoint } from "./qld-globe.js";
 
 export const ESTIMATE_KMH = 40;
 export const ESTIMATE_NOTE = "Straight-line estimate, not a road route. Minutes assume 40 km/h.";
@@ -83,12 +83,14 @@ export function stopFromJob(job) {
   if (!point) return null;
   const address = String(job.address || "").replace(/\s+/g, " ").trim();
   const bits = address.split(",").map(s => s.trim()).filter(Boolean);
+  const lot = lotPlanText(savedPoint(job) || qldVerifiedPoint(job));
   return {
     id: String(job.id),
     lat: point.lat,
     lng: point.lng,
     source: point.source,
-    label: bits[0] || address || String(job.client || "Job"),
+    lot,
+    label: [bits[0] || address || String(job.client || "Job"), lot].filter(Boolean).join(" · "),
     client: String(job.client || ""),
     kind: String(job.kind || ""),
     type: String(job.type || ""),

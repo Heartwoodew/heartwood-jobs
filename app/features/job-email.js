@@ -137,7 +137,14 @@ export function formatJobTime(time) {
   return `${h}:${m[2]} ${ap}`;
 }
 
-export function mapsLink(address) {
+export function mapsLink(address, job) {
+  const g = job && job.geo;
+  const addr = String((job && job.address) || address || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const query = g ? String(g.query || "").replace(/\s+/g, " ").trim().toLowerCase() : "";
+  const lat = g && +g.lat, lng = g && +g.lng;
+  if (g && addr && query === addr && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+    return `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+  }
   const text = String(address || "").replace(/\s+/g, " ").trim();
   if (!text) return "";
   return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(text);
@@ -274,7 +281,7 @@ export function buildJobEmail({
     `Client: ${publicText(job.client, showMoney) || "—"}`,
     `Site: ${publicText(address, showMoney) || "—"}`,
   ];
-  const map = mapsLink(address);
+  const map = mapsLink(address, job);
   if (map) lines.push(`Map: ${map}`);
   lines.push(`Scheduled: ${date}${time ? " · " + time : ""}`);
   lines.push(`Operators: ${operators || "Unallocated"}`);
