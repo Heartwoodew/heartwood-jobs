@@ -1,3 +1,11 @@
+## Queensland Globe layers and verified job pins (v193)
+
+Not deployed. No rules change. No functions change. No index change. Nothing here writes to production.
+
+Office users can turn on Queensland property boundaries, aerial imagery, contours and flood hazard on the crew map, and can check a job address against the public Queensland address and cadastre services. A single confident match is saved on the job when the office saves it. Crew do nothing new: Get directions, the dispatch address and the crew-map popup open Google Maps driving directions to that pin. An address Queensland cannot match keeps the old address search. Service worker for this change is `callup-shell-v193-qld-globe`.
+
+Deploy hosting only, from a fresh clone of the merge commit. `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v193-qld-globe`. No rules deploy. No functions deploy. No index deploy.
+
 ## Remove a person from the company (v192)
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
