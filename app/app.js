@@ -25,9 +25,9 @@ import {
 } from "./features/dispatch-drag.js";
 import { installRouteOrder, orderJobsForRun, runSheetId, geoPatch, geocodeAddress, resolveConfig, setRouteDepot } from "./features/route-order.js";
 import {
-  bestRouteHtml, canPlanRoute, decorateGaps, fetchRoadCosts, fetchRoadLine, jobsForRoute, placeTip, planDayRoute, stopFromJob, straightLeg,
+  bestRouteHtml, canPlanRoute, crewRoute, decorateGaps, fetchRoadCosts, fetchRoadLine, jobsForRoute, placeTip, planDayRoute, rankDumpSites, stopFromJob, straightLeg, wasteForGap,
 } from "./features/best-route.js";
-import { DUMP_NAME_HINTS, cleanDumpSite, dumpSiteFromDoc } from "./features/dump-sites.js";
+import { DUMP_NAME_HINTS, WASTE_TYPES, cleanDumpSite, dumpSiteFromDoc, importDumpSites, wasteLabel } from "./features/dump-sites.js";
 import {
   bindDescriptionPicker, collectSuggestions, descriptionPickerHtml, detailsFromClient, emailsFromRecipientDoc,
   inputAttrs, listsHtml, loadBook, matchClient, prefillPatch, pushRecentEmail, rememberBook, saveBook, unionEmails,
@@ -2803,12 +2803,19 @@ function dispatchDay() {
   if (PHONE.matches && ui.mday) return ui.mday;
   return addDays(todayStr(), ui.wk || 0);
 }
-function bindBestRoute(root) {
+function bindBestRoute(root, dateForMain) {
   if (!root || !canPlanRoute(me)) return;
-  const open = date => { openBestRoute(date || dispatchDay()); };
+  const fallback = () => (typeof dateForMain === "function" ? dateForMain() : dateForMain) || dispatchDay();
   const main = root.querySelector("#bestroute");
-  if (main) main.onclick = () => open(dispatchDay());
-  root.querySelectorAll("[data-best-day]").forEach(btn => { btn.onclick = ev => { ev.stopPropagation(); open(btn.dataset.bestDay); }; });
+  if (main && main.dataset.bound !== "1") {
+    main.dataset.bound = "1";
+    main.onclick = () => openBestRoute(fallback());
+  }
+  root.querySelectorAll("[data-best-day]").forEach(btn => {
+    if (btn.dataset.bound === "1") return;
+    btn.dataset.bound = "1";
+    btn.onclick = ev => { ev.stopPropagation(); openBestRoute(btn.dataset.bestDay); };
+  });
 }
 function closeBestRoute() {
   if (ui.bestMap) { try { ui.bestMap.remove(); } catch { /* already gone */ } ui.bestMap = null; }
@@ -2847,7 +2854,8 @@ async function loadDumpSites() {
 function openBestRoute(date) {
   if (!canPlanRoute(me)) return;
   closeBestRoute();
-  ui.best = { date, person: ui.staffF || "all", returnToBase: false, tips: [], busy: true, error: "" };
+  const locked = crewRoute(me);
+  ui.best = { date, person: locked ? (me.uid || "self") : (ui.staffF || "all"), locked, returnToBase: false, tips: [], busy: true, error: "" };
   const ov = document.createElement("div");
   ov.id = "bestov";
   ov.className = "route-ov";
@@ -2860,13 +2868,25 @@ function paintBestRoute() {
   if (!ov || !ui.best) return;
   const state = ui.best;
   const plan = state.plan || null;
-  const site = (ui.dumpSites || []).find(s => s.id === state.siteId) || (ui.dumpSites || [])[0] || null;
-  const gaps = plan && state.pay ? decorateGaps(plan, site, state.pay) : (plan && plan.gaps) || [];
+  const sites = ui.dumpSites || [];
+  const gapRows = (plan && state.pay ? decorateGaps(plan, sites.find(s => s.id === state.siteId) || sites[0], state.pay) : (plan && plan.gaps) || []).filter(g => !g.taken);
+  const chosen = gapRows.find(g => g.value === state.gapValue) || gapRows.find(g => g.best) || gapRows[0] || null;
+  if (chosen) state.gapValue = chosen.value;
+  const waste = wasteForGap(plan, chosen);
+  const ranked = rankDumpSites(sites, chosen, state.pay, waste);
+  if (!state.siteHeld || !ranked.sites.some(s => s.id === state.siteId)) {
+    state.siteId = (ranked.sites.find(s => s.best) || ranked.sites[0] || {}).id || "";
+  }
+  const siteNote = ranked.widened
+    ? `No site is marked for ${wasteLabel(waste) || "that load"}, so every site is listed.`
+    : (waste ? `Showing sites that take ${wasteLabel(waste)}.` : "");
+  const gaps = gapRows.map(g => ({ ...g, best: !!(chosen && g.value === chosen.value) }));
   ov.innerHTML = bestRouteHtml({
     date: state.date,
     dateLabel: dayLabel(state.date),
-    people: bestPeople(),
+    people: state.locked ? [] : bestPeople(),
     person: state.person,
+    locked: !!state.locked,
     returnToBase: state.returnToBase,
     hasBase: !!(plan && plan.hasBase) || !!String(orgSettings().address || "").trim(),
     baseHint: plan ? plan.baseHint : "",
@@ -2878,9 +2898,12 @@ function paintBestRoute() {
     gaps,
     skipped: state.skipped || [],
     siteId: state.siteId || "",
-    sites: ui.dumpSites || [],
+    ranked: ranked.sites,
+    siteNote,
+    sites,
     canEditSites: !!(me && me.role === "admin"),
     hints: DUMP_NAME_HINTS,
+    wasteTypes: WASTE_TYPES,
   });
   bindBestSheet(ov);
   if (!state.busy) drawBestMap(plan);
@@ -2893,7 +2916,11 @@ function bindBestSheet(ov) {
   const back = ov.querySelector("#bestreturn");
   if (back) back.onchange = () => { ui.best.returnToBase = back.checked; runBestRoute(); };
   const site = ov.querySelector("#bestsite");
-  if (site) site.onchange = () => { ui.best.siteId = site.value; paintBestRoute(); };
+  if (site) site.onchange = () => { ui.best.siteId = site.value; ui.best.siteHeld = true; paintBestRoute(); };
+  const gap = ov.querySelector("#bestgap");
+  if (gap) gap.onchange = () => { ui.best.gapValue = gap.value; ui.best.siteHeld = false; paintBestRoute(); };
+  const file = ov.querySelector("#dumpfile");
+  if (file) file.onchange = () => importDumpFile(file);
   const add = ov.querySelector("#besttip");
   if (add) add.onclick = () => addBestTip(ov);
   ov.querySelectorAll("[data-dump-remove]").forEach(btn => { btn.onclick = () => removeDumpSite(btn.dataset.dumpRemove); });
@@ -2932,7 +2959,11 @@ async function saveDumpSite(form) {
       if (hit) point = { lat: hit.lat, lng: hit.lng, source: "geocode" };
     } catch { /* shown below */ }
   }
-  const cleaned = cleanDumpSite({ name, address, ...(point || {}), companyId: myCompanyId(), source: point && point.source });
+  const accepts = [...form.querySelectorAll("[name=accepts]:checked")].map(box => box.value);
+  const cleaned = cleanDumpSite({
+    name, address, hours: form.hours ? form.hours.value : "", accepts,
+    ...(point || {}), companyId: myCompanyId(), source: point && point.source,
+  });
   if (!cleaned.ok) { ui.best.error = cleaned.reason; paintBestRoute(); return; }
   try {
     await setDoc(doc(db, "companies", myCompanyId(), "dumpSites", cleaned.id), {
@@ -2945,6 +2976,38 @@ async function saveDumpSite(form) {
     ui.best.error = String(e && e.code || "").includes("permission-denied")
       ? "Tip sites need the company rules deployed. Nothing was saved."
       : "Could not save that tip site.";
+    paintBestRoute();
+  }
+}
+async function importDumpFile(input) {
+  if (!me || me.role !== "admin") { toast("An admin imports tip sites."); return; }
+  const file = input.files && input.files[0];
+  if (!file) return;
+  let parsed = null;
+  try { parsed = JSON.parse(await file.text()); }
+  catch { ui.best.error = "That file is not JSON."; paintBestRoute(); return; }
+  const built = importDumpSites(parsed, myCompanyId());
+  if (!built.sites.length) { ui.best.error = built.reason || "No site in that file had a pin."; paintBestRoute(); return; }
+  let saved = 0;
+  try {
+    for (const site of built.sites) {
+      const id = site.id;
+      const data = { ...site };
+      delete data.id;
+      await setDoc(doc(db, "companies", myCompanyId(), "dumpSites", id), {
+        ...data, updatedBy: me.uid, updatedAt: serverTimestamp(),
+      });
+      saved += 1;
+    }
+    await loadDumpSites();
+    ui.best.siteHeld = false;
+    ui.best.error = built.skipped.length ? `${built.skipped.length} row${built.skipped.length === 1 ? "" : "s"} skipped.` : "";
+    toast(`Saved ${saved} tip site${saved === 1 ? "" : "s"}`);
+    runBestRoute();
+  } catch (e) {
+    ui.best.error = String(e && e.code || "").includes("permission-denied")
+      ? "Tip sites need the company rules deployed. Nothing was saved."
+      : "Could not import those tip sites.";
     paintBestRoute();
   }
 }
@@ -2974,8 +3037,13 @@ async function runBestRoute() {
   state.busy = true;
   state.error = "";
   paintBestRoute();
-  const all = [...(jobs || []), ...(ui.undated || [])];
-  const picked = jobsForRoute(all, state.date, bestPersonSpec(state.person));
+  const seen = new Map();
+  for (const job of [...(jobs || []), ...(ui.undated || []), ...(ui.crewJobs || [])]) {
+    if (job && job.id && !seen.has(job.id)) seen.set(job.id, job);
+  }
+  const all = [...seen.values()];
+  const spec = state.locked ? { mode: "one", uid: me.uid, name: me.name } : bestPersonSpec(state.person);
+  const picked = jobsForRoute(all, state.date, spec);
   const stops = [];
   const skipped = [];
   for (const job of picked) {
@@ -5572,6 +5640,7 @@ function crewMapScreen() {
       <p id="crewmapempty" class="crew-map-note" hidden></p>
     </div>
     ${qldLayerBarHtml()}
+    ${canPlanRoute(me) ? `<button type="button" class="sm-btn route-open" id="maproute">Best route</button>` : ""}
     <button type="button" class="sm-btn" id="dayruns">Show today's runs</button>
     <p class="sub">Runs are straight lines between pinned stops, not the road.</p>
     <p id="crewdaynote" class="crew-note"${today ? " hidden" : ""}>Crew dots are grey. They are today's last known positions, not this day's.</p>
@@ -5811,6 +5880,12 @@ function setCrewDay(next) {
   watchCrewJobs();
   paintCrew();
 }
+function bindMapRoute() {
+  const btn = document.getElementById("maproute");
+  if (!btn || btn.dataset.bound === "1" || !canPlanRoute(me)) return;
+  btn.dataset.bound = "1";
+  btn.onclick = () => openBestRoute(ui.crewDay || todayStr());
+}
 function bindCrewDay() {
   const bar = document.querySelector(".crew-day");
   if (!bar || bar.dataset.bound === "1") return;
@@ -5899,6 +5974,7 @@ function paintCrew() {
   bindCrewMapRetry();
   bindDayRuns();
   bindCrewDay();
+  bindMapRoute();
   ensureCrewMap(model);
   fillRainFlags(document.getElementById("crewlist"));
 }
@@ -9474,6 +9550,7 @@ function bindOp(mine) {
     r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openJob(r.dataset.id); } };
   });
   $("#app").querySelectorAll(".hrow[data-id]").forEach(r => r.onclick = () => openJob(r.dataset.id));
+  bindBestRoute($("#app"), () => todayStr());
   $("#app").querySelectorAll("[data-photo]").forEach(b => b.onclick = e => {
     e.stopPropagation();
     const j = (mine || []).find(x => x.id === b.dataset.photo);
@@ -9696,7 +9773,7 @@ function renderOperator() {
     const n = todayJobs.length;
     paintApp(`<div class="mob">${adminBack()}${bannerSlotHtml()}
       <div class="mob-intro"><div class="mob-kicker">Today · ${esc(orgSettings().name)}</div><div class="mob-date">${esc(longDate(t0))}</div>
-        <h1 class="mob-hello">${esc(greet())}, ${first}</h1><p class="mob-count">${n} job${n === 1 ? "" : "s"} today</p>${todaySheet ? `<p class="run-note">Approved driving order${todaySheet.returnToDepot ? " · back to the depot" : ""}</p>` : ""}${opSeg("today")}</div>
+        <h1 class="mob-hello">${esc(greet())}, ${first}</h1><p class="mob-count">${n} job${n === 1 ? "" : "s"} today</p>${todaySheet ? `<p class="run-note">Approved driving order${todaySheet.returnToDepot ? " · back to the depot" : ""}</p>` : ""}${canPlanRoute(me) ? `<button type="button" class="route-open" id="bestroute">Best route</button>` : ""}${opSeg("today")}</div>
       ${COMP.staffBannerHtml()}
       ${swmsReminderHtml()}
       ${COMP.prestartReminder(ui.prestartNotices)}
@@ -9709,8 +9786,8 @@ function renderOperator() {
     if (!ui.holdSideWork && homeCrewSlot(me) === "crew") openCrewScreen();
     return;
   }
-  const groups = ui.opTab === "done" ? groupByDate(doneL).map(([d, js]) => [d === t0 ? "Today · " + dayLabel(d) : dayLabel(d), js])
-    : groupByDate(withRunOrder(open.filter(j => j.date >= t1 && j.date <= wkEnd))).map(([d, js]) => [(d === t1 ? "Tomorrow · " : "") + dayLabel(d), js]);
+  const groups = ui.opTab === "done" ? groupByDate(doneL).map(([d, js]) => [d === t0 ? "Today · " + dayLabel(d) : dayLabel(d), js, ""])
+    : groupByDate(withRunOrder(open.filter(j => j.date >= t1 && j.date <= wkEnd))).map(([d, js]) => [(d === t1 ? "Tomorrow · " : "") + dayLabel(d), js, d]);
   const upcomingN = groups.reduce((n, [, js]) => n + js.length, 0);
   const head = ui.opTab === "done"
     ? `<div class="mob-bar"><div class="mob-title">Completed</div><div class="mob-sub">Last 30 days</div></div>`
@@ -9719,7 +9796,7 @@ function renderOperator() {
   const upcoming = groups.flatMap(([, js]) => js);
   paintApp(`<div class="mob">${adminBack()}${head}
     ${builderLegend(upcoming)}
-    ${groups.map(([g, js]) => `<div class="mob-sec mday">${esc(g)} <span>${js.length}</span></div>
+    ${groups.map(([g, js, d]) => `<div class="mob-sec mday">${esc(g)} <span>${js.length}</span>${d && canPlanRoute(me) ? `<button type="button" class="sm-btn best-day" data-best-day="${esc(d)}">Route</button>` : ""}</div>
       ${js.map(opCard).join("") || `<p class="muted pad">Nothing booked for ${esc(orgSettings().name)}.</p>`}`).join("") || `<p class="muted pad">${ui.opTab === "done" ? "No completed jobs in the last 30 days." : "Nothing booked for " + orgSettings().name + " this week."}</p>`}
     ${opTabs(ui.opTab)}</div>`);
   bindOp(mine);

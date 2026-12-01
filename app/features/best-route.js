@@ -13,6 +13,7 @@
 // straight-line estimate at 40 km/h and the map says so.
 // Nothing in this file reads or prints a price.
 
+import { wasteTypeForJob } from "./dump-sites.js";
 import { isManualStart, normaliseTime } from "./dispatch-times.js";
 import { haversineMetres } from "./live-location.js";
 import { qldVerifiedPoint } from "./qld-globe.js";
@@ -24,12 +25,23 @@ export const ORS_CREDIT = "© openrouteservice by HeiGIT · data © OpenStreetMa
 export const ROUTE_CHOICE = "Road times use OpenRouteService when a key is set. HeiGIT's Standard plan allows commercial use and the results are CC BY-SA 4.0. The public OSRM demo is not used here. With no key, or if OpenRouteService does not answer, the line and the times are a straight-line estimate.";
 export const MAPS_WAYPOINT_LIMIT = 9;
 
+const ROUTE_ROLES = new Set(["admin", "manager", "supervisor", "operator", "labourer"]);
 const OFFICE = new Set(["admin", "manager", "supervisor"]);
 
 export function canPlanRoute(me) {
   if (!me) return false;
   const role = String(me.staffRole || me.role || "");
-  return OFFICE.has(role);
+  const top = String(me.role || "");
+  return ROUTE_ROLES.has(role) || ROUTE_ROLES.has(top);
+}
+
+/** Crew plan only the jobs assigned to them. Office can choose All or one person. */
+export function crewRoute(me) {
+  if (!me) return false;
+  const top = String(me.role || "");
+  if (OFFICE.has(top)) return false;
+  const role = String(me.staffRole || top);
+  return role === "operator" || role === "labourer";
 }
 
 function norm(value) {
@@ -79,6 +91,8 @@ export function stopFromJob(job) {
     label: bits[0] || address || String(job.client || "Job"),
     client: String(job.client || ""),
     kind: String(job.kind || ""),
+    type: String(job.type || ""),
+    types: Array.isArray(job.types) ? job.types.map(item => String(item || "")) : [],
     time: normaliseTime(job.time),
     timed: isManualStart(job),
     address,
@@ -562,6 +576,38 @@ export function planDayRoute({
   };
 }
 
+const WASTE_OK = new Set(["spoil", "clean-fill", "green", "concrete", "mixed"]);
+
+export function wasteForGap(plan, gap) {
+  if (!plan || !gap) return "";
+  const stop = (plan.sequence || []).find(row => row && row.role === "job" && row.id === gap.afterId);
+  return wasteTypeForJob(stop || {});
+}
+
+/** Rank sites by the extra drive for one gap. A set accepts list hides sites that do not take that load. */
+export function rankDumpSites(sites, gap, cost, waste) {
+  const list = (sites || []).slice();
+  const wanted = WASTE_OK.has(waste) ? waste : "";
+  const filtered = wanted
+    ? list.filter(site => !site.accepts || !site.accepts.length || site.accepts.includes(wanted))
+    : list;
+  const widened = !!(wanted && !filtered.length && list.length);
+  const used = filtered.length ? filtered : list;
+  const rows = used.map(site => {
+    const add = gap && cost ? addedDrive(gap.afterId, site.id, gap.beforeId || null, cost) : null;
+    return {
+      ...site,
+      minutes: add ? roundMin(add.seconds) : null,
+      km: add ? round1(add.metres) : null,
+      seconds: add ? add.seconds : Infinity,
+      best: false,
+    };
+  });
+  rows.sort((a, b) => (a.seconds - b.seconds) || String(a.name || "").localeCompare(String(b.name || "")));
+  if (rows[0] && Number.isFinite(rows[0].seconds)) rows[0].best = true;
+  return { sites: rows, waste: wanted, widened };
+}
+
 export function decorateGaps(plan, site, cost) {
   const rows = (plan && plan.gaps) || [];
   const best = site && plan ? chooseTipGap(plan.orderIds, site.id, cost) : null;
@@ -616,7 +662,7 @@ export function bestRouteHtml(view) {
       <p class="route-note">A driving path for this day. Nothing on the jobs is changed.</p></div></div>
     <div class="route-pick">
       <p class="route-kicker">${esc(v.dateLabel || v.date || "")}</p>
-      <label>Who<select id="bestwho">${people.map(p => `<option value="${esc(p.id)}"${p.id === v.person ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
+      ${v.locked ? `<p class="route-note">Your jobs for this day.</p>` : `<label>Who<select id="bestwho">${people.map(p => `<option value="${esc(p.id)}"${p.id === v.person ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>`}
       <label class="ck route-return"><input type="checkbox" id="bestreturn"${v.returnToBase ? " checked" : ""}${v.hasBase ? "" : " disabled"}> Finish at the base</label>
     </div>`;
   if (v.baseHint) html += `<p class="route-warn">${esc(v.baseHint)}</p>`;
@@ -664,7 +710,16 @@ export function bestRouteHtml(view) {
     html += `<p class="route-note">No tip sites yet.${v.canEditSites ? "" : " An admin can add one."}</p>`;
   } else if (plan && plan.orderIds && plan.orderIds.length) {
     const free = (v.gaps || plan.gaps || []).filter(g => !g.taken);
-    html += `<label>Site<select id="bestsite">${sites.map(s => `<option value="${esc(s.id)}"${s.id === v.siteId ? " selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
+    const choices = v.ranked && v.ranked.length ? v.ranked : sites;
+    html += `<p class="route-note">Suggested from the extra drive for this gap.</p>`;
+    if (v.siteNote) html += `<p class="route-note">${esc(v.siteNote)}</p>`;
+    html += `<label>Site<select id="bestsite">${choices.map(s => {
+      const extra = s.minutes != null ? ` · adds ${formatDrive(s.minutes)} · ${formatKm(s.km)}` : "";
+      const hours = s.hours ? ` · ${s.hours}` : "";
+      const mark = s.best ? " · best" : "";
+      const selected = s.id === v.siteId || (!v.siteId && s.best);
+      return `<option value="${esc(s.id)}"${selected ? " selected" : ""}>${esc((s.name || "Site") + extra + hours + mark)}</option>`;
+    }).join("")}</select></label>
       <label>Where<select id="bestgap">${free.map(g => `<option value="${esc(g.value)}"${g.best ? " selected" : ""}>${esc(g.label)}</option>`).join("")}</select></label>
       <button type="button" class="sm-btn" id="besttip">Add tip-off</button>`;
   }
@@ -674,7 +729,12 @@ export function bestRouteHtml(view) {
       <label>Name<input name="name" list="dumpnames" required maxlength="80"></label>
       <datalist id="dumpnames">${(v.hints || []).map(n => `<option value="${esc(n)}"></option>`).join("")}</datalist>
       <label>Address<input name="address" required maxlength="160"></label>
+      <fieldset class="best-accepts"><legend>Accepts</legend>
+        ${(v.wasteTypes || []).map(row => `<label class="ck"><input type="checkbox" name="accepts" value="${esc(row.id)}"> ${esc(row.label)}</label>`).join("")}
+      </fieldset>
+      <label>Opening hours<input name="hours" maxlength="80" placeholder="Mon–Fri 6:30–17:00"></label>
       <button type="submit" class="sm-btn">Check address and save</button>
+      <label>Import a JSON list<input type="file" id="dumpfile" accept="application/json,.json"></label>
     </form>`;
     if (sites.length) {
       html += `<ul class="best-sitelist">${sites.map(s => `<li><span>${esc(s.name)}</span> <button type="button" class="sm-btn" data-dump-remove="${esc(s.id)}">Remove</button></li>`).join("")}</ul>`;

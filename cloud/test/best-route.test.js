@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  ESTIMATE_NOTE, ORS_CREDIT, ROUTE_CHOICE, bestRouteHtml, canPlanRoute, chooseTipGap, decorateGaps,
+  ESTIMATE_NOTE, ORS_CREDIT, ROUTE_CHOICE, bestRouteHtml, canPlanRoute, chooseTipGap, crewRoute, decorateGaps, rankDumpSites, wasteForGap,
   endTipGap, fetchRoadCosts, googleMapsDirUrl, jobsForRoute, placeTip, planDayRoute, routePoint, stopFromJob, straightLeg,
 } from "../../app/features/best-route.js";
-import { DUMP_NAME_HINTS, cleanDumpSite, seedDumpSites } from "../../app/features/dump-sites.js";
+import { DUMP_NAME_HINTS, cleanDumpSite, importDumpSites, seedDumpSites, wasteTypeForJob } from "../../app/features/dump-sites.js";
 import { crewDayNote, crewMapModel, jobKindLabel } from "../../app/features/live-location.js";
 
 const geo = (lat, lng, source = "nominatim") => ({ lat, lng, query: "", source });
@@ -193,7 +193,7 @@ test("the route panel has no prices, numbers the stops, and offers Google Maps",
     base: { lat: -27.62, lng: 152.9, address: "208-220 Holdsworth Rd, Chuwar QLD 4306" },
     estimate: true,
   });
-  const html = bestRouteHtml({
+  const panel = {
     date: "2026-12-01",
     dateLabel: "Tue 1 Dec",
     people: [{ id: "all", name: "All" }, { id: "pat", name: "Pat" }],
@@ -207,7 +207,8 @@ test("the route panel has no prices, numbers the stops, and offers Google Maps",
     gaps: plan.gaps,
     canEditSites: true,
     hints: DUMP_NAME_HINTS,
-  });
+  };
+  const html = bestRouteHtml(panel);
   assert.match(html, /Best route/);
   assert.match(html, /1 ·/);
   assert.match(html, /Not on route: 9 Bare St/);
@@ -220,12 +221,20 @@ test("the route panel has no prices, numbers the stops, and offers Google Maps",
   assert.equal(canPlanRoute({ role: "admin" }), true);
   assert.equal(canPlanRoute({ role: "supervisor" }), true);
   assert.equal(canPlanRoute({ role: "manager" }), true);
-  assert.equal(canPlanRoute({ role: "operator" }), false);
-  assert.equal(canPlanRoute({ role: "labourer" }), false);
+  assert.equal(canPlanRoute({ role: "operator" }), true);
+  assert.equal(canPlanRoute({ role: "labourer" }), true);
   assert.equal(canPlanRoute(null), false);
+  assert.equal(crewRoute({ role: "operator" }), true);
+  assert.equal(crewRoute({ role: "labourer" }), true);
+  assert.equal(crewRoute({ role: "admin", staffRole: "operator" }), false);
+  const crewHtml = bestRouteHtml({ ...panel, locked: true, people: [{ id: "all", name: "All" }, { id: "sam", name: "Sam" }] });
+  assert.match(crewHtml, /Your jobs for this day/);
+  assert.match(crewHtml, /Open in Google Maps/);
+  assert.doesNotMatch(crewHtml, /id="bestwho"|All|Sam/);
+  assert.doesNotMatch(crewHtml, /\$|tip fee|price|GST/i);
 });
 
-test("tip sites are not seeded, reject money fields, and the rules let an admin write and a supervisor read", () => {
+test("tip sites are not seeded, reject money, and crew can read them while only an admin writes", () => {
   assert.deepEqual(seedDumpSites(), []);
   assert.ok(DUMP_NAME_HINTS.includes("Veolia Wattleglen"));
   assert.ok(DUMP_NAME_HINTS.includes("Remondis"));
@@ -243,7 +252,58 @@ test("tip sites are not seeded, reject money fields, and the rules let an admin 
   assert.match(block, /"supervisor"/);
   assert.match(block, /profile\(\)\.get\("role", ""\) == "admin"/);
   assert.match(block, /tipFee/);
-  assert.doesNotMatch(block.slice(0, 1800), /"operator"|"labourer"/);
+  assert.match(block, /"operator", "labourer"/);
+  assert.match(block, /clean-fill/);
+  const write = block.slice(block.indexOf("function dumpWrite"), block.indexOf("allow get"));
+  assert.match(write, /== "admin"/);
+  assert.doesNotMatch(write, /"operator"|"labourer"/);
+});
+
+test("the closest dump site is suggested, and a spoil job hides a concrete-only site", () => {
+  assert.equal(wasteTypeForJob({ type: "clean", kind: "Site clean" }), "");
+  assert.equal(wasteTypeForJob({ type: "spoil", kind: "Spoil removal" }), "spoil");
+  assert.equal(wasteTypeForJob({ type: "cc-floor", kind: "Floor sawing" }), "concrete");
+  const stops = [
+    { id: "a", lat: -27.6, lng: 153, label: "A", role: "job", type: "spoil", kind: "Spoil removal" },
+    { id: "b", lat: -27.5, lng: 153, label: "B", role: "job", type: "clean", kind: "Site clean" },
+  ];
+  const plan = planDayRoute({ stops, base: null, estimate: true });
+  const gap = plan.gaps.find(row => row.afterId === "a");
+  assert.ok(gap);
+  assert.equal(wasteForGap(plan, gap), "spoil");
+  const near = { id: "dNearSite01", name: "Near", lat: -27.55, lng: 153, accepts: ["spoil"], hours: "Mon–Fri 6:30–17:00" };
+  const far = { id: "dFarSite001", name: "Far", lat: -27.2, lng: 153, accepts: ["spoil", "mixed"], hours: "" };
+  const concrete = { id: "dConcSite01", name: "Concrete only", lat: -27.54, lng: 153, accepts: ["concrete"], hours: "" };
+  const cost = (a, b) => straightLeg(
+    [stops[0], stops[1], near, far, concrete].find(row => row.id === String(a).split("@")[0]),
+    [stops[0], stops[1], near, far, concrete].find(row => row.id === String(b).split("@")[0]),
+  );
+  const ranked = rankDumpSites([far, concrete, near], gap, cost, "spoil");
+  assert.deepEqual(ranked.sites.map(row => row.name), ["Near", "Far"]);
+  assert.equal(ranked.sites[0].best, true);
+  assert.ok(ranked.sites[0].minutes <= ranked.sites[1].minutes);
+  assert.equal(ranked.widened, false);
+  const none = rankDumpSites([concrete], gap, cost, "spoil");
+  assert.equal(none.widened, true);
+  assert.equal(none.sites[0].name, "Concrete only");
+  const imported = importDumpSites([
+    { id: "dSeedSite01", name: "Remondis", address: "1 Tip Rd", lat: -27.6, lng: 152.8, accepts: ["spoil", "nope"], hours: "Mon–Fri 7–4" },
+    { name: "No pin" },
+    { name: "Priced", address: "2 Tip Rd", lat: -27.6, lng: 152.8, tipFee: 12 },
+  ], "heartwood");
+  assert.equal(imported.sites.length, 1);
+  assert.deepEqual(imported.sites[0].accepts, ["spoil"]);
+  assert.equal(imported.sites[0].hours, "Mon–Fri 7–4");
+  assert.equal(imported.skipped.length, 2);
+  const shown = bestRouteHtml({
+    plan, estimate: true, hasBase: false, sites: ranked.sites, ranked: ranked.sites, siteId: ranked.sites[0].id,
+    gaps: plan.gaps, siteNote: "Showing sites that take Spoil.",
+  });
+  assert.match(shown, /Near · adds/);
+  assert.match(shown, /best/);
+  assert.match(shown, /Mon–Fri 6:30–17:00/);
+  assert.match(shown, /Far · adds/);
+  assert.doesNotMatch(shown, /\$|tip fee|price/i);
 });
 
 test("the home map day keeps builder job pins, short type labels, and hides other people's jobs from crew", () => {
@@ -284,6 +344,9 @@ test("the shell is callup-shell-v197-best-route and the dispatch board grows the
   assert.match(sw, /features\/best-route\.js/);
   assert.match(sw, /features\/dump-sites\.js/);
   assert.match(app, /id="bestroute">Best route/);
+  assert.match(app, /id="maproute">Best route/);
+  const today = app.slice(app.indexOf('ui.opTab === "today"'), app.indexOf('opTabs("today")'));
+  assert.match(today, /id="bestroute">Best route/);
   assert.match(app, /data-best-day/);
   assert.match(app, /id="crewday"/);
   assert.match(app, /job-type-tag/);

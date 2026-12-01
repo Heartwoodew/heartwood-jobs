@@ -3510,13 +3510,15 @@ service cloud.firestore {
               : "heartwood";
           }
 
-    // Tip / dump sites for the dispatch best-route view. A name, an address and a pin.
-    // Admins write. Supervisors and managers read. Crew cannot. No prices.
+    // Tip / dump sites for Best route. A name, an address and a pin.
+    // Anyone in the company can read them, including crew. Admins write. No prices.
     match /companies/{companyId}/dumpSites/{siteId} {
       function dumpShape(d) {
         return siteId.matches('^d[A-Za-z0-9]{6,20}$')
-          && d.keys().hasOnly(["companyId", "name", "address", "lat", "lng", "source", "query", "updatedAt", "updatedBy"])
+          && d.keys().hasOnly(["companyId", "name", "address", "lat", "lng", "source", "query", "updatedAt", "updatedBy", "accepts", "hours"])
           && !d.keys().hasAny(["price", "fee", "tipFee", "tipFees", "amount", "cost", "rate", "rates", "totalEx", "gst", "totalInc", "tonnes"])
+          && (!("accepts" in d) || (d.accepts is list && d.accepts.size() <= 5 && d.accepts.hasOnly(["spoil", "clean-fill", "green", "concrete", "mixed"])))
+          && (!("hours" in d) || textMax(d.hours, 80))
           && d.companyId == companyId
           && textLen(d.name, 1, 80)
           && textLen(d.address, 1, 160)
@@ -3530,7 +3532,7 @@ service cloud.firestore {
       function dumpRead() {
         return signedIn() && hasProfile() && companyId == callerCompany() && companyOpen(companyId)
           && profile().get("removedAt", null) == null
-          && profile().get("role", "") in ["admin", "manager", "supervisor"];
+          && profile().get("role", "") in ["admin", "manager", "supervisor", "operator", "labourer"];
       }
       function dumpWrite() {
         return dumpRead() && (
