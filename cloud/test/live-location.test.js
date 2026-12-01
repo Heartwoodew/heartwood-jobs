@@ -308,7 +308,7 @@ test("the crew map keeps the chip key and drops the colour sentence", () => {
   assert.match(screen, /Today's job/);
   assert.match(screen, /id="crewmap"/);
   assert.match(screen, /id="crewlist"/);
-  const paused = app.slice(app.indexOf("function paintCrew("), app.indexOf("function crewIcon"));
+  const paused = app.slice(app.indexOf("function paintCrew("), app.indexOf("function crewJobIcon"));
   assert.match(paused, /A paused company cannot see or share locations/);
   assert.match(paused, /status\.hidden = false/);
   const css = read("../../app/styles.css");
@@ -320,7 +320,7 @@ test("the map library is not part of the offline shell", () => {
   const app = read("../../app/app.js");
   const css = read("../../app/styles.css");
 
-  assert.match(sw, /callup-shell-v195-site-3d/);  assert.match(app, /releaseLiveDoc/);
+  assert.match(sw, /callup-shell-v196-builder-colours/);  assert.match(app, /releaseLiveDoc/);
   assert.match(app, /clockOffLocationUpdate/);
   assert.match(app, /SHOW_AFTER_CLOCK_OFF/);
   assert.match(app, /p\.markerLabel/);

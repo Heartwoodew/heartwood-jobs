@@ -1472,11 +1472,20 @@ service cloud.firestore {
     // document. Heartwood supervisors are not isWorker(), so they still cannot read clients. Widening it, or
     // scoping it by companyId, needs a decision (legacy Heartwood clients may have no companyId).
     match /clients/{cid} {
+      // Optional builder colour. Absent, or exactly #rrggbb. A delete does not read the new document.
+      function clientColourOk() {
+        return request.method == "delete"
+          || !docData().keys().hasAny(["color"])
+          || (docData().color is string && docData().color.matches("^#[0-9A-Fa-f]{6}$"));
+      }
       allow read: if isWorker() && notOtherCompany();
       allow get: if companyStaff() && docCompany(prevData()) == callerCompany();
-      allow list: if companyOffice() && prevData().companyId == callerCompany();
-      allow write: if isAdmin();
-      allow create, update: if companyOffice() && docData().companyId == callerCompany();
+      // A non-Heartwood company's own crew can list that company's clients (name, contacts, colour).
+      // The query has to filter companyId, so another company's clients are not included.
+      // Heartwood crew still use the read above. Heartwood supervisors are not companyStaff and are not isWorker.
+      allow list: if companyStaff() && prevData().companyId == callerCompany();
+      allow write: if isAdmin() && clientColourOk();
+      allow create, update: if companyOffice() && docData().companyId == callerCompany() && clientColourOk();
     }
 // BEGIN INBOX IMPORT RULES
     match /inbox/{id} {
