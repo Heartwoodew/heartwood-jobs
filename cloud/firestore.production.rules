@@ -3510,6 +3510,43 @@ service cloud.firestore {
               : "heartwood";
           }
 
+    // Tip / dump sites for Best route. A name, an address and a pin.
+    // Anyone in the company can read them, including crew. Admins write. No prices.
+    match /companies/{companyId}/dumpSites/{siteId} {
+      function dumpShape(d) {
+        return siteId.matches('^d[A-Za-z0-9]{6,20}$')
+          && d.keys().hasOnly(["companyId", "name", "address", "lat", "lng", "source", "query", "updatedAt", "updatedBy", "accepts", "hours"])
+          && !d.keys().hasAny(["price", "fee", "tipFee", "tipFees", "amount", "cost", "rate", "rates", "totalEx", "gst", "totalInc", "tonnes"])
+          && (!("accepts" in d) || (d.accepts is list && d.accepts.size() <= 5 && d.accepts.hasOnly(["spoil", "clean-fill", "green", "concrete", "mixed"])))
+          && (!("hours" in d) || textMax(d.hours, 80))
+          && d.companyId == companyId
+          && textLen(d.name, 1, 80)
+          && textLen(d.address, 1, 160)
+          && d.lat is number && d.lat >= -90 && d.lat <= 90
+          && d.lng is number && d.lng >= -180 && d.lng <= 180
+          && d.source in ["qld-globe", "geocode"]
+          && textLen(d.query, 1, 160)
+          && d.updatedBy == request.auth.uid
+          && d.updatedAt == request.time;
+      }
+      function dumpRead() {
+        return signedIn() && hasProfile() && companyId == callerCompany() && companyOpen(companyId)
+          && profile().get("removedAt", null) == null
+          && profile().get("role", "") in ["admin", "manager", "supervisor", "operator", "labourer"];
+      }
+      function dumpWrite() {
+        return dumpRead() && (
+          profile().get("role", "") == "admin"
+          || (companyId == "heartwood" && isAdmin())
+          || platformOwner()
+        );
+      }
+
+      allow get, list: if dumpRead();
+      allow create, update: if dumpWrite() && dumpShape(docData());
+      allow delete: if dumpWrite();
+    }
+
     // Phone errors. A signed-in member of this company may create one record.
     // Only an admin of this company may read. The client cannot update or delete.
     // No prices, tokens, or GPS. The phone truncates the text; these limits are the backstop.

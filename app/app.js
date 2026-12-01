@@ -25,6 +25,10 @@ import {
 } from "./features/dispatch-drag.js";
 import { installRouteOrder, orderJobsForRun, runSheetId, geoPatch, geocodeAddress, resolveConfig, setRouteDepot } from "./features/route-order.js";
 import {
+  bestRouteHtml, canPlanRoute, crewRoute, decorateGaps, fetchRoadCosts, fetchRoadLine, jobsForRoute, placeTip, planDayRoute, rankDumpSites, stopFromJob, straightLeg, wasteForGap,
+} from "./features/best-route.js";
+import { DUMP_NAME_HINTS, WASTE_TYPES, cleanDumpSite, dumpSiteFromDoc, importDumpSites, wasteLabel } from "./features/dump-sites.js";
+import {
   bindDescriptionPicker, collectSuggestions, descriptionPickerHtml, detailsFromClient, emailsFromRecipientDoc,
   inputAttrs, listsHtml, loadBook, matchClient, prefillPatch, pushRecentEmail, rememberBook, saveBook, unionEmails,
 } from "./features/autofill.js";
@@ -66,7 +70,7 @@ import {
 import { pickDashboardBanner } from "./features/dashboard-banners.js";
 import { PO_BY_HAND, PO_LOOKUP_AUTOMATIC, agoText, healthItems, healthLineHtml, hoursExportState, poLookupState, xeroCheckState, xeroSendState } from "./features/queue-health.js";
 import {
-  addTitle, bindTradeSearch, companyTradesDoc, defaultJobCategory, jobCategorySelectHtml, jobTypeMap, normalizeTrade, readTradeList, removeTitle, renameTitle, resolveCompanySetup,
+  addTitle, bindTradeSearch, companyTradesDoc, defaultJobCategory, jobCategorySelectHtml, jobTypeMap, normalizeTrade, readTradeList, removeTitle, renameTitle, resolveCompanySetup, typeInfo,
   sanitizeSkills, sanitizeTitles, sanitizeTradeList, setTitleLevel, skillsEditorHtml,
   titlesAfterTradeChange, titlesEditorHtml, tradeLabel, quotePack,
 } from "./features/trades.js";
@@ -81,7 +85,7 @@ import {
 } from "./features/timesheet.js";
 import {
   LIVE_SHARE_TEXT, SHARE_FIX_WAIT_MS, SHARE_MIN_MS, SHOW_AFTER_CLOCK_OFF, canSeeCrewMap, clockOffLocationUpdate,
-  companySharesLocation, companyTimeZone, crewListHtml, crewMapModel,
+  companySharesLocation, companyTimeZone, crewDayNote, crewListHtml, crewMapModel,
   crewMapNotice, crewPinNote, homeCrewSlot, jobPoint, liveCollectionPath, liveLocationBody, locationRemindBannerHtml, mapFailureStatus, shareIndicator, shouldSendPosition,
 } from "./features/live-location.js";
 import {
@@ -247,7 +251,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v196-builder-colours";
+let SHELL_VERSION = "callup-shell-v197-best-route";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -2748,7 +2752,7 @@ function dispatchView(all) {
   }).join("");
   let grid;
   if (ui.dview === "week") {
-    grid = `<div class="dgrid" style="grid-template-columns:150px repeat(7,minmax(0,1fr))"><div class="dh"></div>${days.map(d => `<div class="dh ${d === t0 ? "today" : ""}">${shortDate(d)}</div>`).join("")}
+    grid = `<div class="dgrid" style="grid-template-columns:150px repeat(7,minmax(0,1fr))"><div class="dh"></div>${days.map(d => `<div class="dh ${d === t0 ? "today" : ""}">${shortDate(d)}${canPlanRoute(me) ? `<button type="button" class="sm-btn best-day" data-best-day="${d}">Route</button>` : ""}</div>`).join("")}
       ${rows.map(r => `<div class="dname">${esc(r.name)}</div>${days.map(d => { const away = cellAway(r, d); return `<div class="dcell drop ${d === t0 ? "today" : ""}" data-date="${d}" data-staff="${esc(r.key)}">
         ${away ? `<div class="leave-chip">${esc(away)}</div>` : ""}${orderedChips(r, d)}</div>`; }).join("")}`).join("")}</div>`;
   } else {
@@ -2765,11 +2769,367 @@ function dispatchView(all) {
       <button class="sm-btn" data-wk="-1">‹</button><button class="sm-btn" data-wk="0">Today</button><button class="sm-btn" data-wk="1">›</button>
       <span class="drange">${ui.dview === "week" ? shortDate(days[0]) + " – " + shortDate(days[6]) : dayLabel(dayD)}</span>
       <button type="button" class="sm-btn route-open" id="optorder">Optimise order</button>
+      ${canPlanRoute(me) && ui.dview === "day" ? `<button type="button" class="sm-btn route-open" id="bestroute">Best route</button>` : ""}
       <button id="new" class="sm-btn primary">+ New Job</button></div>
     ${leaveBanner}
     ${builderLegend(visible)}
     <div class="dwrap"><div class="dboard"><p class="touchhint">Tap a job to open it. Press and hold, then drag it. Scrolling still works until the hold starts.</p><div class="dgrid-scroll">${grid}</div><p class="sub muted">Drag a job to another day, time or person (saved straight away). On the day board, the start snaps to 15 minutes. On the week board, a drop between jobs sets the start so that order stays. Completed and invoiced jobs stay put.</p></div>
       </div>`;
+}
+function bestPersonSpec(id) {
+  if (!id || id === "all") return { mode: "all" };
+  if (id === "_none") return { mode: "none" };
+  const person = staff.find(s => skey(s) === id);
+  if (!person) return { mode: "all" };
+  return { mode: "one", uid: person.uid || "", name: person.name || "" };
+}
+function bestPeople() {
+  const rows = [{ id: "all", name: "All" }];
+  for (const s of staff) rows.push({ id: skey(s), name: label(s.name) });
+  rows.push({ id: "_none", name: "Unallocated" });
+  return rows;
+}
+function bestKind(job) {
+  const ids = Array.isArray(job.types) && job.types.length ? job.types : [job.type || ""];
+  const labels = [];
+  for (const id of ids) {
+    const info = typeInfo(id);
+    const text = (info && info.label) || TYPES[id] || "";
+    if (text && !labels.includes(text)) labels.push(text);
+  }
+  return labels.join(", ");
+}
+function dispatchDay() {
+  if (PHONE.matches && ui.mday) return ui.mday;
+  return addDays(todayStr(), ui.wk || 0);
+}
+function bindBestRoute(root, dateForMain) {
+  if (!root || !canPlanRoute(me)) return;
+  const fallback = () => (typeof dateForMain === "function" ? dateForMain() : dateForMain) || dispatchDay();
+  const main = root.querySelector("#bestroute");
+  if (main && main.dataset.bound !== "1") {
+    main.dataset.bound = "1";
+    main.onclick = () => openBestRoute(fallback());
+  }
+  root.querySelectorAll("[data-best-day]").forEach(btn => {
+    if (btn.dataset.bound === "1") return;
+    btn.dataset.bound = "1";
+    btn.onclick = ev => { ev.stopPropagation(); openBestRoute(btn.dataset.bestDay); };
+  });
+}
+function closeBestRoute() {
+  if (ui.bestMap) { try { ui.bestMap.remove(); } catch { /* already gone */ } ui.bestMap = null; }
+  const ov = document.getElementById("bestov");
+  if (ov) ov.remove();
+}
+async function locateBase(address) {
+  const key = String(address || "").replace(/\s+/g, " ").trim().toLowerCase();
+  ui.baseGeo = ui.baseGeo || {};
+  if (ui.baseGeo[key]) return ui.baseGeo[key];
+  try {
+    const found = await searchQld(address, qldFetch);
+    const match = found && found.auto;
+    if (match && Number.isFinite(+match.lat) && Number.isFinite(+match.lng)) {
+      const hit = { lat: +match.lat, lng: +match.lng, source: "qld-globe", address };
+      ui.baseGeo[key] = hit;
+      return hit;
+    }
+  } catch { /* fall through to the stored geocoder */ }
+  try {
+    const hit = await geocodeAddress(address, resolveConfig(), globalThis.fetch.bind(globalThis), ms => new Promise(r => setTimeout(r, ms)));
+    if (!hit) return null;
+    const point = { lat: hit.lat, lng: hit.lng, source: hit.source || "geocode", address };
+    ui.baseGeo[key] = point;
+    return point;
+  } catch { return null; }
+}
+async function loadDumpSites() {
+  if (!canPlanRoute(me)) return [];
+  try {
+    const snap = await getDocs(collection(db, "companies", myCompanyId(), "dumpSites"));
+    ui.dumpSites = snap.docs.map(d => dumpSiteFromDoc(d.id, d.data())).filter(Boolean);
+  } catch { ui.dumpSites = ui.dumpSites || []; }
+  return ui.dumpSites || [];
+}
+function openBestRoute(date) {
+  if (!canPlanRoute(me)) return;
+  closeBestRoute();
+  const locked = crewRoute(me);
+  ui.best = { date, person: locked ? (me.uid || "self") : (ui.staffF || "all"), locked, returnToBase: false, tips: [], busy: true, error: "" };
+  const ov = document.createElement("div");
+  ov.id = "bestov";
+  ov.className = "route-ov";
+  document.body.appendChild(ov);
+  paintBestRoute();
+  loadDumpSites().then(() => runBestRoute()).catch(() => runBestRoute());
+}
+function paintBestRoute() {
+  const ov = document.getElementById("bestov");
+  if (!ov || !ui.best) return;
+  const state = ui.best;
+  const plan = state.plan || null;
+  const sites = ui.dumpSites || [];
+  const gapRows = (plan && state.pay ? decorateGaps(plan, sites.find(s => s.id === state.siteId) || sites[0], state.pay) : (plan && plan.gaps) || []).filter(g => !g.taken);
+  const chosen = gapRows.find(g => g.value === state.gapValue) || gapRows.find(g => g.best) || gapRows[0] || null;
+  if (chosen) state.gapValue = chosen.value;
+  const waste = wasteForGap(plan, chosen);
+  const ranked = rankDumpSites(sites, chosen, state.pay, waste);
+  if (!state.siteHeld || !ranked.sites.some(s => s.id === state.siteId)) {
+    state.siteId = (ranked.sites.find(s => s.best) || ranked.sites[0] || {}).id || "";
+  }
+  const siteNote = ranked.widened
+    ? `No site is marked for ${wasteLabel(waste) || "that load"}, so every site is listed.`
+    : (waste ? `Showing sites that take ${wasteLabel(waste)}.` : "");
+  const gaps = gapRows.map(g => ({ ...g, best: !!(chosen && g.value === chosen.value) }));
+  ov.innerHTML = bestRouteHtml({
+    date: state.date,
+    dateLabel: dayLabel(state.date),
+    people: state.locked ? [] : bestPeople(),
+    person: state.person,
+    locked: !!state.locked,
+    returnToBase: state.returnToBase,
+    hasBase: !!(plan && plan.hasBase) || !!String(orgSettings().address || "").trim(),
+    baseHint: plan ? plan.baseHint : "",
+    busy: state.busy,
+    error: state.error || "",
+    estimate: !!(state.plan && state.estimate !== false),
+    lineEstimate: !!state.lineEstimate,
+    plan,
+    gaps,
+    skipped: state.skipped || [],
+    siteId: state.siteId || "",
+    ranked: ranked.sites,
+    siteNote,
+    sites,
+    canEditSites: !!(me && me.role === "admin"),
+    hints: DUMP_NAME_HINTS,
+    wasteTypes: WASTE_TYPES,
+  });
+  bindBestSheet(ov);
+  if (!state.busy) drawBestMap(plan);
+}
+function bindBestSheet(ov) {
+  const close = ov.querySelector("#bestx");
+  if (close) close.onclick = () => closeBestRoute();
+  const who = ov.querySelector("#bestwho");
+  if (who) who.onchange = () => { ui.best.person = who.value; ui.best.tips = []; runBestRoute(); };
+  const back = ov.querySelector("#bestreturn");
+  if (back) back.onchange = () => { ui.best.returnToBase = back.checked; runBestRoute(); };
+  const site = ov.querySelector("#bestsite");
+  if (site) site.onchange = () => { ui.best.siteId = site.value; ui.best.siteHeld = true; paintBestRoute(); };
+  const gap = ov.querySelector("#bestgap");
+  if (gap) gap.onchange = () => { ui.best.gapValue = gap.value; ui.best.siteHeld = false; paintBestRoute(); };
+  const file = ov.querySelector("#dumpfile");
+  if (file) file.onchange = () => importDumpFile(file);
+  const add = ov.querySelector("#besttip");
+  if (add) add.onclick = () => addBestTip(ov);
+  ov.querySelectorAll("[data-dump-remove]").forEach(btn => { btn.onclick = () => removeDumpSite(btn.dataset.dumpRemove); });
+  const form = ov.querySelector("#bestnewsite");
+  if (form) form.onsubmit = ev => { ev.preventDefault(); saveDumpSite(form); };
+}
+function addBestTip(ov) {
+  const plan = ui.best && ui.best.plan;
+  if (!plan) return;
+  const siteId = (ov.querySelector("#bestsite") || {}).value;
+  const site = (ui.dumpSites || []).find(s => s.id === siteId);
+  const raw = (ov.querySelector("#bestgap") || {}).value || "";
+  const gap = raw === "end"
+    ? { end: true, afterId: plan.orderIds[plan.orderIds.length - 1] }
+    : (plan.gaps || []).find(g => g.value === raw);
+  const placed = placeTip(ui.best.tips || [], plan.orderIds, site, gap);
+  if (!placed.ok) { ui.best.error = placed.reason; paintBestRoute(); return; }
+  ui.best.tips = placed.tips;
+  ui.best.error = "";
+  runBestRoute();
+}
+async function saveDumpSite(form) {
+  if (!me || me.role !== "admin") { toast("An admin adds tip sites."); return; }
+  const name = form.name.value;
+  const address = form.address.value;
+  ui.best.error = "";
+  paintBestRoute();
+  let point = null;
+  try {
+    const found = await searchQld(address, qldFetch);
+    if (found && found.auto) point = { lat: found.auto.lat, lng: found.auto.lng, source: "qld-globe" };
+  } catch { /* try the geocoder */ }
+  if (!point) {
+    try {
+      const hit = await geocodeAddress(address, resolveConfig(), globalThis.fetch.bind(globalThis), ms => new Promise(r => setTimeout(r, ms)));
+      if (hit) point = { lat: hit.lat, lng: hit.lng, source: "geocode" };
+    } catch { /* shown below */ }
+  }
+  const accepts = [...form.querySelectorAll("[name=accepts]:checked")].map(box => box.value);
+  const cleaned = cleanDumpSite({
+    name, address, hours: form.hours ? form.hours.value : "", accepts,
+    ...(point || {}), companyId: myCompanyId(), source: point && point.source,
+  });
+  if (!cleaned.ok) { ui.best.error = cleaned.reason; paintBestRoute(); return; }
+  try {
+    await setDoc(doc(db, "companies", myCompanyId(), "dumpSites", cleaned.id), {
+      ...cleaned.data, updatedBy: me.uid, updatedAt: serverTimestamp(),
+    });
+    await loadDumpSites();
+    toast("Tip site saved");
+    runBestRoute();
+  } catch (e) {
+    ui.best.error = String(e && e.code || "").includes("permission-denied")
+      ? "Tip sites need the company rules deployed. Nothing was saved."
+      : "Could not save that tip site.";
+    paintBestRoute();
+  }
+}
+async function importDumpFile(input) {
+  if (!me || me.role !== "admin") { toast("An admin imports tip sites."); return; }
+  const file = input.files && input.files[0];
+  if (!file) return;
+  let parsed = null;
+  try { parsed = JSON.parse(await file.text()); }
+  catch { ui.best.error = "That file is not JSON."; paintBestRoute(); return; }
+  const built = importDumpSites(parsed, myCompanyId());
+  if (!built.sites.length) { ui.best.error = built.reason || "No site in that file had a pin."; paintBestRoute(); return; }
+  let saved = 0;
+  try {
+    for (const site of built.sites) {
+      const id = site.id;
+      const data = { ...site };
+      delete data.id;
+      await setDoc(doc(db, "companies", myCompanyId(), "dumpSites", id), {
+        ...data, updatedBy: me.uid, updatedAt: serverTimestamp(),
+      });
+      saved += 1;
+    }
+    await loadDumpSites();
+    ui.best.siteHeld = false;
+    ui.best.error = built.skipped.length ? `${built.skipped.length} row${built.skipped.length === 1 ? "" : "s"} skipped.` : "";
+    toast(`Saved ${saved} tip site${saved === 1 ? "" : "s"}`);
+    runBestRoute();
+  } catch (e) {
+    ui.best.error = String(e && e.code || "").includes("permission-denied")
+      ? "Tip sites need the company rules deployed. Nothing was saved."
+      : "Could not import those tip sites.";
+    paintBestRoute();
+  }
+}
+async function removeDumpSite(id) {
+  if (!me || me.role !== "admin" || !id) return;
+  try {
+    await deleteDoc(doc(db, "companies", myCompanyId(), "dumpSites", id));
+    ui.best.tips = (ui.best.tips || []).filter(t => t.siteId !== id);
+    await loadDumpSites();
+    runBestRoute();
+  } catch (e) {
+    ui.best.error = String(e && e.code || "").includes("permission-denied")
+      ? "Tip sites need the company rules deployed. Nothing was removed."
+      : "Could not remove that tip site.";
+    paintBestRoute();
+  }
+}
+function rootStopId(id) {
+  const text = String(id || "");
+  const at = text.lastIndexOf("@");
+  return at > 0 ? text.slice(0, at) : text;
+}
+async function runBestRoute() {
+  if (!ui.best || !canPlanRoute(me)) return;
+  const token = (ui.bestToken = (ui.bestToken || 0) + 1);
+  const state = ui.best;
+  state.busy = true;
+  state.error = "";
+  paintBestRoute();
+  const seen = new Map();
+  for (const job of [...(jobs || []), ...(ui.undated || []), ...(ui.crewJobs || [])]) {
+    if (job && job.id && !seen.has(job.id)) seen.set(job.id, job);
+  }
+  const all = [...seen.values()];
+  const spec = state.locked ? { mode: "one", uid: me.uid, name: me.name } : bestPersonSpec(state.person);
+  const picked = jobsForRoute(all, state.date, spec);
+  const stops = [];
+  const skipped = [];
+  for (const job of picked) {
+    const stop = stopFromJob({ ...job, kind: bestKind(job) });
+    if (stop) stops.push(stop);
+    else skipped.push({ id: job.id, label: String(job.address || job.client || "Job").split(",")[0] });
+  }
+  const address = String(orgSettings().address || "").trim();
+  const baseHit = address ? await locateBase(address) : null;
+  if (token !== ui.bestToken) return;
+  const base = baseHit ? { ...baseHit, address } : null;
+  const sites = ui.dumpSites || [];
+  const tips = state.tips || [];
+  const points = [];
+  const ids = [];
+  if (base) { points.push(base); ids.push("base"); }
+  for (const stop of stops) { points.push(stop); ids.push(stop.id); }
+  for (const site of sites) { points.push(site); ids.push(site.id); }
+  let road = { estimate: true, cost: null, source: "straight-line" };
+  try { road = await fetchRoadCosts(points, ids); }
+  catch { road = { estimate: true, cost: null, source: "straight-line" }; }
+  if (token !== ui.bestToken) return;
+  const pay = (a, b) => road.cost ? road.cost(rootStopId(a), rootStopId(b)) : null;
+  let line = null;
+  state.estimate = road.estimate !== false;
+  state.lineEstimate = false;
+  const draft = planDayRoute({ stops, base, returnToBase: state.returnToBase && !!base, tips, cost: road.cost ? pay : null, estimate: state.estimate });
+  if (!state.estimate && draft.sequence.length > 1) {
+    line = await fetchRoadLine(draft.sequence);
+    if (token !== ui.bestToken) return;
+    if (!line) state.lineEstimate = true;
+  }
+  state.plan = line ? planDayRoute({ stops, base, returnToBase: state.returnToBase && !!base, tips, cost: road.cost ? pay : null, estimate: state.estimate, line }) : draft;
+  const pool = [...(base ? [{ ...base, id: "base" }] : []), ...stops, ...tips, ...sites];
+  state.pay = road.cost ? pay : (a, b) => straightLeg(pool.find(p => p.id === rootStopId(a)), pool.find(p => p.id === rootStopId(b)));
+  state.skipped = skipped;
+  state.busy = false;
+  state.siteId = state.siteId || (sites[0] && sites[0].id) || "";
+  paintBestRoute();
+}
+function bestNumIcon(L, n, color) {
+  const safe = /^#[0-9a-f]{6}$/i.test(color) ? color : "#334e68";
+  return L.divIcon({ className: "best-num", html: `<span style="background:${safe}">${n}</span>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+}
+function bestTipIcon(L) {
+  return L.divIcon({ className: "tip-pin", html: "<span></span>", iconSize: [18, 18], iconAnchor: [9, 9] });
+}
+function bestBaseIcon(L) {
+  return L.divIcon({ className: "best-base", html: "<span>B</span>", iconSize: [22, 22], iconAnchor: [11, 11] });
+}
+async function drawBestMap(plan) {
+  const el = document.getElementById("bestmap");
+  if (!el || !plan || !plan.line || plan.line.length < 1) return;
+  const token = (ui.bestMapToken = (ui.bestMapToken || 0) + 1);
+  let L;
+  try { L = await loadLeaflet(); }
+  catch { return; }
+  if (token !== ui.bestMapToken || !el.isConnected) return;
+  if (ui.bestMap) { try { ui.bestMap.remove(); } catch { /* gone */ } ui.bestMap = null; }
+  const map = L.map(el);
+  ui.bestMap = map;
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  }).addTo(map);
+  const estimate = ui.best && ui.best.estimate;
+  if (plan.line.length > 1) {
+    L.polyline(plan.line, { color: estimate ? "#8a5a2b" : "#1f2933", weight: 4, dashArray: estimate ? "7 7" : null }).addTo(map);
+  }
+  const bounds = [];
+  for (const stop of plan.sequence || []) {
+    if (!Number.isFinite(+stop.lat) || !Number.isFinite(+stop.lng)) continue;
+    const at = [stop.lat, stop.lng];
+    bounds.push(at);
+    if (stop.role === "tip") {
+      L.marker(at, { icon: bestTipIcon(L), title: "Tip " + (stop.label || "") }).addTo(map);
+    } else if (stop.role === "base") {
+      L.marker(at, { icon: bestBaseIcon(L), title: "Base" }).addTo(map);
+    } else {
+      const pin = colourFor(stop.client, builderOpts());
+      L.marker(at, { icon: bestNumIcon(L, stop.n, pin.edge), title: stop.label || "" }).addTo(map);
+    }
+  }
+  if (bounds.length > 1) map.fitBounds(bounds, { padding: [28, 28], maxZoom: 14 });
+  else if (bounds.length === 1) map.setView(bounds[0], 14);
+  setTimeout(() => { if (ui.bestMap === map) map.invalidateSize(); }, 60);
 }
 // Floating "Done today" card (dispatch board + job list). Today = Brisbane date of completedAt (fallback: job date when
 // there is no completion stamp). Live via the Done-jobs snapshot. Collapsed state remembered on this device.
@@ -4940,6 +5300,7 @@ function leaveCrewScreen() {
   destroyCrewMap();
   ui.crewUnsub?.(); ui.crewJobUnsub?.();
   ui.crewUnsub = ui.crewJobUnsub = null;
+  ui.crewJobDay = "";
   ui.crewSubsOn = false;
   ui.crewGeoTried = null;
   ui.crewGeoGen = (ui.crewGeoGen || 0) + 1;
@@ -5265,17 +5626,27 @@ function confirmQldJob(id, address) {
   }).catch(err => { console.warn("qld globe", err && (err.message || err)); });
 }
 function crewMapScreen() {
+  const day = ui.crewDay || todayStr();
+  const today = day === todayStr();
   return `<div class="crew-map-wrap">
+    <div class="crew-day">
+      <button type="button" class="sm-btn" data-crew-shift="-1" aria-label="Previous day">‹</button>
+      <input type="date" id="crewday" value="${esc(day)}" aria-label="Map day">
+      <button type="button" class="sm-btn" data-crew-shift="1" aria-label="Next day">›</button>
+      <button type="button" class="sm-btn" data-crew-shift="0">Today</button>
+    </div>
     <div class="crew-map-frame">
       <div id="crewmap" class="crew-map" role="region" aria-label="Live crew map"></div>
       <p id="crewmapempty" class="crew-map-note" hidden></p>
     </div>
     ${qldLayerBarHtml()}
+    ${canPlanRoute(me) ? `<button type="button" class="sm-btn route-open" id="maproute">Best route</button>` : ""}
     <button type="button" class="sm-btn" id="dayruns">Show today's runs</button>
     <p class="sub">Runs are straight lines between pinned stops, not the road.</p>
+    <p id="crewdaynote" class="crew-note"${today ? " hidden" : ""}>Crew dots are grey. They are today's last known positions, not this day's.</p>
     <p id="crewmapstatus" class="crew-note" hidden></p>
     <button type="button" id="crewmapretry" class="sm-btn" hidden>Retry</button>
-    <p class="crew-legend"><span class="crew-dot crew"></span> Clocked on <span class="crew-dot stale"></span> Stale ${SHOW_AFTER_CLOCK_OFF ? `<span class="crew-dot off"></span> Clocked off ` : ""}<span class="crew-dot job"></span> Today's job</p>
+    <p class="crew-legend"><span class="crew-dot crew"></span> Clocked on <span class="crew-dot stale"></span> Stale ${SHOW_AFTER_CLOCK_OFF ? `<span class="crew-dot off"></span> Clocked off ` : ""}<span class="crew-dot job"></span> <span data-crew-jobword>${today ? "Today's job" : "Job this day"}</span></p>
     <div id="crewbleg"></div>
     <div id="crewlist"><p class="crew-note">Loading crew…</p></div>
   </div>`;
@@ -5478,12 +5849,55 @@ function openCrewScreen() {
       ui.crewErr = "";
       paintCrew();
     }, e => { ui.crewErr = e.code || "permission-denied"; paintCrew(); });
-    ui.crewJobUnsub = onSnapshot(query(collection(db, "jobs"), where("companyId", "==", companyId), where("date", "==", todayStr())), s => {
-      ui.crewJobs = s.docs.map(d => ({ id: d.id, ...d.data() }));
-      paintCrew();
-    }, () => { paintCrew(); });
+    watchCrewJobs();
   }
   paintCrew();
+}
+function watchCrewJobs() {
+  if (!canSeeCrewMap(me)) return;
+  const companyId = myCompanyId();
+  const day = ui.crewDay || todayStr();
+  const key = companyId + "|" + day;
+  if (ui.crewJobDay === key && ui.crewJobUnsub) return;
+  ui.crewJobUnsub?.();
+  ui.crewJobDay = key;
+  ui.crewJobUnsub = onSnapshot(query(collection(db, "jobs"), where("companyId", "==", companyId), where("date", "==", day)), s => {
+    ui.crewJobs = s.docs.map(d => ({ id: d.id, ...d.data() }));
+    paintCrew();
+  }, () => { paintCrew(); });
+}
+function setCrewDay(next) {
+  ui.crewDay = next || todayStr();
+  const input = document.getElementById("crewday");
+  if (input) input.value = ui.crewDay;
+  const note = document.getElementById("crewdaynote");
+  if (note) note.hidden = ui.crewDay === todayStr();
+  const legend = document.querySelector(".crew-legend");
+  if (legend) {
+    const job = legend.querySelector("[data-crew-jobword]");
+    if (job) job.textContent = ui.crewDay === todayStr() ? "Today's job" : "Job this day";
+  }
+  watchCrewJobs();
+  paintCrew();
+}
+function bindMapRoute() {
+  const btn = document.getElementById("maproute");
+  if (!btn || btn.dataset.bound === "1" || !canPlanRoute(me)) return;
+  btn.dataset.bound = "1";
+  btn.onclick = () => openBestRoute(ui.crewDay || todayStr());
+}
+function bindCrewDay() {
+  const bar = document.querySelector(".crew-day");
+  if (!bar || bar.dataset.bound === "1") return;
+  bar.dataset.bound = "1";
+  bar.querySelectorAll("[data-crew-shift]").forEach(btn => {
+    btn.onclick = () => {
+      const step = +btn.dataset.crewShift;
+      setCrewDay(step === 0 ? todayStr() : addDays(ui.crewDay || todayStr(), step));
+    };
+  });
+  const input = bar.querySelector("#crewday");
+  if (input) input.onchange = () => { if (input.value) setCrewDay(input.value); };
 }
 function paintCrewMapStatus(model, failure) {
   const status = document.getElementById("crewmapstatus");
@@ -5544,12 +5958,23 @@ function paintCrew() {
     if (ui.crewLayer) ui.crewLayer.clearLayers();
     return;
   }
-  const model = crewMapModel({ locations: ui.crewLive || [], jobs: ui.crewJobs || [], today: todayStr(), now: new Date(), timeZone: companyTimeZone(orgSettings()) });
+  const model = crewMapModel({
+    locations: ui.crewLive || [], jobs: ui.crewJobs || [], today: todayStr(), day: ui.crewDay || todayStr(),
+    now: new Date(), timeZone: companyTimeZone(orgSettings()), viewer: me,
+    kindLookup: id => { const info = typeInfo(id); return (info && info.label) || TYPES[id] || ""; },
+  });
   list.innerHTML = crewListHtml(model, esc);
+  const dayNote = document.getElementById("crewdaynote");
+  if (dayNote) {
+    dayNote.hidden = model.liveDay !== false;
+    dayNote.textContent = crewDayNote(model);
+  }
   const bleg = document.getElementById("crewbleg");
   if (bleg) bleg.innerHTML = builderLegend(ui.crewJobs || []);
   bindCrewMapRetry();
   bindDayRuns();
+  bindCrewDay();
+  bindMapRoute();
   ensureCrewMap(model);
   fillRainFlags(document.getElementById("crewlist"));
 }
@@ -5557,9 +5982,9 @@ function crewJobIcon(L, color) {
   const safe = /^#[0-9a-f]{6}$/i.test(color) ? color : "#6b7684";
   return L.divIcon({ className: "crew-pin jobpin", html: `<span style="background:${safe}"></span>`, iconSize: [16, 16], iconAnchor: [8, 8] });
 }
-function crewPersonIcon(L, dot) {
+function crewPersonIcon(L, dot, muted) {
   const kind = dot === "off" || dot === "stale" ? dot : "live";
-  return L.divIcon({ className: "crew-pin", html: `<span class="${kind}"></span>`, iconSize: [18, 18], iconAnchor: [9, 9] });
+  return L.divIcon({ className: "crew-pin" + (muted ? " muted" : ""), html: `<span class="${kind}"></span>`, iconSize: [18, 18], iconAnchor: [9, 9] });
 }
 const LEAFLET_CSS = ["vendor/leaflet/leaflet.css", "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"];
 const LEAFLET_JS = ["vendor/leaflet/leaflet.js", "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"];
@@ -5623,7 +6048,11 @@ async function ensureCrewMap(model) {
     bindQldLayerToggles(el.closest(".crew-map-wrap"), ui.qldOn, () => ({ map: ui.crewMap, osm: ui.crewOsm, store: ui.crewQld }));
     watchQldIdentify(ui.crewMap, ui.qldOn);
     let tilesOk = false;
-    const crewNow = () => crewMapModel({ locations: ui.crewLive || [], jobs: ui.crewJobs || [], today: todayStr(), now: new Date(), timeZone: companyTimeZone(orgSettings()) });
+    const crewNow = () => crewMapModel({
+      locations: ui.crewLive || [], jobs: ui.crewJobs || [], today: todayStr(), day: ui.crewDay || todayStr(),
+      now: new Date(), timeZone: companyTimeZone(orgSettings()), viewer: me,
+      kindLookup: id => { const info = typeInfo(id); return (info && info.label) || TYPES[id] || ""; },
+    });
     tiles.on("tileload", () => {
       const was = ui.crewTilesFailed;
       tilesOk = true;
@@ -5642,9 +6071,10 @@ async function ensureCrewMap(model) {
   for (const p of model.people) {
     if (p.sharing !== "gps" || p.lat == null) continue;
     const jobs = p.jobs.map(j => esc(j.label)).filter(Boolean).join(", ");
-    L.marker([p.lat, p.lng], { icon: crewPersonIcon(L, p.dot), title: p.markerLabel || p.name })
-      .bindPopup(`<b>${esc(p.markerLabel || p.name)}</b>${p.accuracy != null ? `<br>±${p.accuracy} m` : ""}${jobs ? `<br>${jobs}` : ""}`)
-      .addTo(ui.crewLayer);
+    const marker = L.marker([p.lat, p.lng], { icon: crewPersonIcon(L, p.dot, p.muted), title: p.markerLabel || p.name, opacity: p.muted ? 0.45 : 1 });
+    marker.bindPopup(`<b>${esc(p.markerLabel || p.name)}</b>${p.muted ? "<br>Today's last known position, not this day." : ""}${p.accuracy != null ? `<br>±${p.accuracy} m` : ""}${jobs ? `<br>${jobs}` : ""}`);
+    if (p.muted) marker.setOpacity(0.45);
+    marker.addTo(ui.crewLayer);
     bounds.push([p.lat, p.lng]);
   }
   for (const j of model.jobs || []) {
@@ -5652,14 +6082,15 @@ async function ensureCrewMap(model) {
     const nav = jobNavHref(j);
     const navTitle = jobNavTitle(j);
     const pin = colourFor(j.client, builderOpts());
-    L.marker([j.lat, j.lng], { icon: crewJobIcon(L, pin.edge), title: j.label })
-      .bindPopup(`<b>${esc(j.label)}</b>${j.jobNo ? `<br>#${esc(j.jobNo)}` : ""}${j.client ? `<br>${esc(j.client)}` : ""}${j.time ? `<br>${esc(j.time)}` : ""}${j.address ? `<br>${esc(j.address)}` : ""}${nav ? `<br><a href="${esc(nav)}" target="_blank" rel="noopener"${navTitle ? ` title="${esc(navTitle)}"` : ""}>Get directions</a>` : ""}`)
-      .addTo(ui.crewLayer);
+    const marker = L.marker([j.lat, j.lng], { icon: crewJobIcon(L, pin.edge), title: j.kind || j.label });
+    marker.bindPopup(`<b>${esc(j.label)}</b>${j.kind ? `<br>${esc(j.kind)}` : ""}${j.jobNo ? `<br>#${esc(j.jobNo)}` : ""}${j.client ? `<br>${esc(j.client)}` : ""}${j.time ? `<br>${esc(j.time)}` : ""}${j.address ? `<br>${esc(j.address)}` : ""}${nav ? `<br><a href="${esc(nav)}" target="_blank" rel="noopener"${navTitle ? ` title="${esc(navTitle)}"` : ""}>Get directions</a>` : ""}`);
+    if (j.kind) marker.bindTooltip(esc(j.kind), { permanent: true, direction: "right", offset: [10, 0], className: "job-type-tag", opacity: 1 });
+    marker.addTo(ui.crewLayer);
     bounds.push([j.lat, j.lng]);
   }
   const key = bounds.map(b => b.map(n => Number(n).toFixed(5)).join(",")).sort().join("|");
   if (!bounds.length) ui.crewMap.setView([-27.47, 153.03], 10);
-  else if (key !== ui.crewFitKey) ui.crewMap.fitBounds(bounds, { padding: [28, 28], maxZoom: 15 });
+  else if (key !== ui.crewFitKey) ui.crewMap.fitBounds(bounds, { padding: [36, 72], maxZoom: 15 });
   ui.crewFitKey = key;
   setTimeout(() => { if (ui.crewMap) ui.crewMap.invalidateSize(); }, 50);
   if (token !== ui.crewMapToken) return;
@@ -6977,6 +7408,7 @@ function renderAdmin() {
     ui.navCol[g] = !ui.navCol[g]; try { localStorage.setItem("hwNavCol", JSON.stringify(ui.navCol)); } catch {} ui.forceRender = true; renderAdmin(); });
   if (ui.view === "dispatch" && PHONE.matches) bindMobileDispatch(A, [...jobs, ...(ui.undated || [])]);
   if ($("#optorder")) $("#optorder").onclick = () => ROUTE.open({ date: (PHONE.matches && ui.mday) || todayStr() });
+  bindBestRoute(A);
   A.querySelectorAll("[data-cq]").forEach(b => b.onclick = () => { ui.cq = b.dataset.cq; renderAdmin(); });
   if (ui.view === "completed" && canXero()) { bindXc(A, ui.xcList); if ($("#xcall")) $("#xcall").onclick = () => { const l = ui.xcList.filter(j => !j.xeroCheckPending || (xeroCheckState(j) || {}).stalled);
     if (l.length && confirm(`Check ${l.length} completed job${l.length === 1 ? "" : "s"} in Xero?\n\nRead-only: nothing is created or changed in Xero.`)) checkXero(l); }; }
@@ -9118,6 +9550,7 @@ function bindOp(mine) {
     r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openJob(r.dataset.id); } };
   });
   $("#app").querySelectorAll(".hrow[data-id]").forEach(r => r.onclick = () => openJob(r.dataset.id));
+  bindBestRoute($("#app"), () => todayStr());
   $("#app").querySelectorAll("[data-photo]").forEach(b => b.onclick = e => {
     e.stopPropagation();
     const j = (mine || []).find(x => x.id === b.dataset.photo);
@@ -9340,7 +9773,7 @@ function renderOperator() {
     const n = todayJobs.length;
     paintApp(`<div class="mob">${adminBack()}${bannerSlotHtml()}
       <div class="mob-intro"><div class="mob-kicker">Today · ${esc(orgSettings().name)}</div><div class="mob-date">${esc(longDate(t0))}</div>
-        <h1 class="mob-hello">${esc(greet())}, ${first}</h1><p class="mob-count">${n} job${n === 1 ? "" : "s"} today</p>${todaySheet ? `<p class="run-note">Approved driving order${todaySheet.returnToDepot ? " · back to the depot" : ""}</p>` : ""}${opSeg("today")}</div>
+        <h1 class="mob-hello">${esc(greet())}, ${first}</h1><p class="mob-count">${n} job${n === 1 ? "" : "s"} today</p>${todaySheet ? `<p class="run-note">Approved driving order${todaySheet.returnToDepot ? " · back to the depot" : ""}</p>` : ""}${canPlanRoute(me) ? `<button type="button" class="route-open" id="bestroute">Best route</button>` : ""}${opSeg("today")}</div>
       ${COMP.staffBannerHtml()}
       ${swmsReminderHtml()}
       ${COMP.prestartReminder(ui.prestartNotices)}
@@ -9353,8 +9786,8 @@ function renderOperator() {
     if (!ui.holdSideWork && homeCrewSlot(me) === "crew") openCrewScreen();
     return;
   }
-  const groups = ui.opTab === "done" ? groupByDate(doneL).map(([d, js]) => [d === t0 ? "Today · " + dayLabel(d) : dayLabel(d), js])
-    : groupByDate(withRunOrder(open.filter(j => j.date >= t1 && j.date <= wkEnd))).map(([d, js]) => [(d === t1 ? "Tomorrow · " : "") + dayLabel(d), js]);
+  const groups = ui.opTab === "done" ? groupByDate(doneL).map(([d, js]) => [d === t0 ? "Today · " + dayLabel(d) : dayLabel(d), js, ""])
+    : groupByDate(withRunOrder(open.filter(j => j.date >= t1 && j.date <= wkEnd))).map(([d, js]) => [(d === t1 ? "Tomorrow · " : "") + dayLabel(d), js, d]);
   const upcomingN = groups.reduce((n, [, js]) => n + js.length, 0);
   const head = ui.opTab === "done"
     ? `<div class="mob-bar"><div class="mob-title">Completed</div><div class="mob-sub">Last 30 days</div></div>`
@@ -9363,7 +9796,7 @@ function renderOperator() {
   const upcoming = groups.flatMap(([, js]) => js);
   paintApp(`<div class="mob">${adminBack()}${head}
     ${builderLegend(upcoming)}
-    ${groups.map(([g, js]) => `<div class="mob-sec mday">${esc(g)} <span>${js.length}</span></div>
+    ${groups.map(([g, js, d]) => `<div class="mob-sec mday">${esc(g)} <span>${js.length}</span>${d && canPlanRoute(me) ? `<button type="button" class="sm-btn best-day" data-best-day="${esc(d)}">Route</button>` : ""}</div>
       ${js.map(opCard).join("") || `<p class="muted pad">Nothing booked for ${esc(orgSettings().name)}.</p>`}`).join("") || `<p class="muted pad">${ui.opTab === "done" ? "No completed jobs in the last 30 days." : "Nothing booked for " + orgSettings().name + " this week."}</p>`}
     ${opTabs(ui.opTab)}</div>`);
   bindOp(mine);
@@ -10078,6 +10511,7 @@ function mobileDispatch(all) {
       <div class="mstrip">${strip.map(x => { const n = sched.filter(j => j.date === x).length;
         return `<button class="drop ${x === d ? "on" : ""} ${x === t0 ? "today" : ""}" data-mday="${x}" data-date="${x}"><small>${new Date(x + "T00:00:00Z").toLocaleDateString("en-AU", { weekday: "short", timeZone: "UTC" })}</small><b>${+x.slice(8)}</b><span class="${n ? "" : "zero"}">${n}</span></button>`; }).join("")}</div></div>
     <button type="button" class="route-open" id="optorder">Optimise order</button>
+    ${canPlanRoute(me) ? `<button type="button" class="route-open" id="bestroute">Best route</button>` : ""}
     ${plannerLeaveHtml(ui.leave || [], [d], staff.map(s => ({ uid: s.uid || "", name: s.name })))}
     ${builderLegend(dayJobs)}
     ${groups.join("")}

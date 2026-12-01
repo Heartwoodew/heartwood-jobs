@@ -50,7 +50,8 @@ test("production rules are a smaller scope tree than the file that 503s", () => 
   // partners is the one subcontract collection (links, offers and prices).
   // clockOnReminders has no client match. Firestore denies it, and a deny match would widen the scope tree.
   // Job cleanup adds cleanupExports, jobCleanupLog and jobCleanupArchive.
-  assert.equal(after.matches, BEFORE.matches + 10);
+  // dumpSites is the company tip-site list for best route.
+  assert.equal(after.matches, BEFORE.matches + 11);
   assert.equal(after.maxMatchNesting, BEFORE.maxMatchNesting);
   // Shared helpers live on the database match so each copy is compiled once.
   // 80 is still far under the 303-function ruleset that 503s the compiler.
