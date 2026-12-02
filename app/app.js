@@ -23,6 +23,7 @@ import {
 import {
   LONG_PRESS_MS, bindBoardDrag, blockDays, canEditJobDate, dragBlockReason, dragGhostText, dropFromCell, planDispatchDrop,
 } from "./features/dispatch-drag.js";
+import { completionNoteText } from "./features/completed-note.js";
 import { installRouteOrder, orderJobsForRun, runSheetId, geoPatch, geocodeAddress, resolveConfig, setRouteDepot } from "./features/route-order.js";
 import {
   bestRouteHtml, canPlanRoute, crewRoute, decorateGaps, fetchRoadCosts, fetchRoadLine, jobsForRoute, placeTip, planDayRoute, rankDumpSites, stopFromJob, straightLeg, wasteForGap,
@@ -260,7 +261,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v202-crew-date";
+let SHELL_VERSION = "callup-shell-v203-completed-note";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -1452,9 +1453,14 @@ function dispatchChip(j, slot) {
   const tone = builderTone(builderNameOf(j));
   const why = slot && slot.estSource === "quote" ? "Hours from the quote" : slot && slot.estSource === "history" ? "Median clocked time for this kind of job" : "Default for this kind of job";
   const hold = locked === "invoiced" ? "Invoiced jobs can't be moved" : locked === "completed" ? "Completed jobs can't be moved" : "Drag to another day, time or person";
-  const mark = q === "Completed" ? `<span class="bstat done">Done</span>` : q === "Quote" ? `<span class="bstat quote">Quote</span>` : "";
-  return `<div class="dchip ${QCLS[q]} t-${j.type} ${tone.cls} ${j.status === "In progress" ? "inprog" : ""} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-time="${esc(time)}" title="${esc(j.client)} – ${esc(j.description)}${est ? " · " + esc(est) : ""}${late ? " · Runs past finish time" : ""}${away ? " · " + away : ""} · ${esc(hold)}">${ipTop(j, "sm")}
-      <b>${esc(time)}</b> ${esc((j.address || "").split(",")[0])}${mark}<div class="sub"><span class="est" title="${esc(why)}">${esc(est)}</span>${esc(jobTypeText(j) || TYPES[j.type] || "")} · #${esc(jobNo(j))}${span > 1 ? ` · ${span}-day block` : ""}</div>${late ? `<div class="sub past-finish">Runs past finish time</div>` : ""}</div>`;
+  const finished = q === "Completed";
+  // Same money gate as the rest of the app. Crew cannot open this board; a note still drops prices unless canSeeMoney().
+  const note = finished ? completionNoteText(j, { showMoney: canSeeMoney() }) : "";
+  const mark = finished ? "" : q === "Quote" ? `<span class="bstat quote">Quote</span>` : "";
+  const doneTop = finished ? `<div class="ptop"><span class="bstat done qpill completed">✔ Completed</span></div>` : "";
+  const noteHtml = note ? `<div class="dnote" title="${esc(note)}">${esc(note)}</div>` : "";
+  return `<div class="dchip ${QCLS[q]} t-${j.type} ${tone.cls} ${finished ? "completed" : ""} ${j.status === "In progress" ? "inprog" : ""} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-time="${esc(time)}" title="${esc(j.client)} – ${esc(j.description)}${est ? " · " + esc(est) : ""}${note ? " · " + esc(note) : ""}${late ? " · Runs past finish time" : ""}${away ? " · " + away : ""} · ${esc(hold)}">${doneTop}${ipTop(j, "sm")}
+      <b>${esc(time)}</b> ${esc((j.address || "").split(",")[0])}${mark}${noteHtml}<div class="sub"><span class="est" title="${esc(why)}">${esc(est)}</span>${esc(jobTypeText(j) || TYPES[j.type] || "")} · #${esc(jobNo(j))}${span > 1 ? ` · ${span}-day block` : ""}</div>${late ? `<div class="sub past-finish">Runs past finish time</div>` : ""}</div>`;
 }
 function inviteDisplayNow() {
   return window.HW_TODAY ? new Date(window.HW_TODAY + "T12:00:00+10:00") : new Date();

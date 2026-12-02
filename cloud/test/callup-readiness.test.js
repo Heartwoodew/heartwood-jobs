@@ -30,7 +30,7 @@ test("app address: Heartwood stays on jobs.heartwoodew.com, others use the CallU
   assert.equal(billingOrigin(HEARTWOOD_APP_ORIGIN, "heartwood"), HEARTWOOD_APP_ORIGIN);
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
 
-  assert.match(sw, /callup-shell-v202-crew-date/);});
+  assert.match(sw, /callup-shell-v203-completed-note/);});
 
 test("Resend invites: off by default, Heartwood held, test recipients only when allow-listed", async () => {
   const off = planInviteDelivery(bravoInvite(), inviteEmailConfig({}));

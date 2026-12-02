@@ -1599,3 +1599,9 @@ body.operator .mrow.opj.bcol .mdesc,body.operator .mrow.opj.bcol .mtime small{co
 .bcol-pick{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--sm-mut,#6b7684);font-weight:600}
 .bcol-pick input[type="color"]{width:36px;height:28px;padding:0;border:1px solid var(--sm-line,#e3e6ea);background:#fff;cursor:pointer}
 .cl-h h3{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+/* Completed jobs on the dispatch board: a clear badge, a muted card, and a two-line finish note. */
+.dchip.completed,.dchip.bcol.completed,.dchip.q-comp.completed{background:#e4e9ee;color:#3e4c5a}
+.dchip.completed:not(.bcol){border-left-color:#8b98a6}
+.dchip.completed b{color:#3e4c5a;font-weight:650}
+.dchip .qpill.completed{background:#5c6b7a;color:#fff;font-size:11px;font-weight:800;padding:1px 6px;letter-spacing:.02em;margin-left:0}
+.dchip .dnote{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;margin:2px 0 1px;font-size:11px;line-height:1.35;max-height:2.7em;color:#4b5563;white-space:normal}
