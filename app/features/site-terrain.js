@@ -10,6 +10,8 @@ export const QLD_DEM_EXPORT = "https://spatial-img.information.qld.gov.au/arcgis
 export const DEM_SIZE = 128;
 export const DEM_SPAN_M = 160;
 export const FALLBACK_ZOOM = 15;
+// Set this to false to skip the Queensland DEM and draw Terrarium only.
+export const USE_QLD_DEM = true;
 export const ZOOM_MIN = 0.45;
 export const ZOOM_MAX = 8;
 export const DEM_TIMEOUT_MS = 12000;
@@ -350,6 +352,23 @@ export async function loadQldGrid(lat, lng, fetchImpl, opts = {}) {
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+/**
+ * The 3D surface. USE_QLD_DEM (or opts.useQldDem) picks the source.
+ * Queensland is tried first when the switch is on. Terrarium is the
+ * other source, and the fallback when Queensland does not answer.
+ */
+export async function loadSiteElevation(lat, lng, fetchImpl, opts = {}) {
+  const useQld = opts.useQldDem != null ? !!opts.useQldDem : USE_QLD_DEM;
+  if (useQld) {
+    const grid = await loadQldGrid(lat, lng, fetchImpl, opts);
+    if (grid) return grid;
+  }
+  const grid = await loadTerrariumGrid(lat, lng);
+  if (!grid) return null;
+  if (useQld) grid.credit = "Detailed Queensland elevation was unavailable. " + (grid.credit || TERRAIN_CREDIT);
+  return grid;
 }
 
 export function loadTerrariumGrid(lat, lng) {

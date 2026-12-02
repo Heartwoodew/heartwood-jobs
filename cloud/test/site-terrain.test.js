@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  DEM_SIZE, DEM_SPAN_M, FALLBACK_ZOOM, QLD_DEM_EXPORT, TERRAIN_CREDIT, ZOOM_MAX, ZOOM_MIN,
+  DEM_SIZE, DEM_SPAN_M, FALLBACK_ZOOM, QLD_DEM_EXPORT, TERRAIN_CREDIT, USE_QLD_DEM, ZOOM_MAX, ZOOM_MIN,
   applyPointers, buildHeightGrid, clearDemCache, contourInterval, contourLines, decodeTerrarium,
   defaultView, demCacheKey, demCredit, demExportUrl, elevationAt, frameView, gridFromRgba,
-  gridSpacingM, loadQldGrid, metresSize, orbitView, panView, parseDemTiff, projectPoint,
+  gridSpacingM, loadQldGrid, loadSiteElevation, metresSize, orbitView, panView, parseDemTiff, projectPoint,
   siteSpan, terrainTile, tileBounds, tilePixel, wheelZoom, zoomView,
 } from "../../app/features/site-terrain.js";
 import { qldPanelHtml } from "../../app/features/qld-globe.js";
@@ -222,6 +222,23 @@ test("loadQldGrid caches a good grid and gives up on a stall", async () => {
   assert.ok(Date.now() - t0 < 400);
 });
 
+test("USE_QLD_DEM is the switch, on by default, and off skips the Queensland request", async () => {
+  assert.equal(USE_QLD_DEM, true);
+  clearDemCache();
+  let calls = 0;
+  const skipped = await loadSiteElevation(-27.41, 153.01, () => { calls++; return { ok: false }; }, { useQldDem: false, timeoutMs: 200 });
+  assert.equal(calls, 0);
+  assert.equal(skipped, null);
+  clearDemCache();
+  const buf = encodeTiff({
+    width: 2, height: 2, values: [11, 12, 13, 14],
+    west: 152.1, north: -27.4, scaleX: 0.001, scaleY: 0.001,
+  });
+  const grid = await loadSiteElevation(-27.4005, 152.1005, async () => ({ ok: true, arrayBuffer: async () => buf }), { useQldDem: true, timeoutMs: 1000 });
+  assert.equal(grid.source, "qlddem");
+  assert.match(grid.credit, /Queensland DEM/);
+});
+
 test("zoom, pan, pinch and tilt stay inside their limits", () => {
   const home = defaultView();
   assert.equal(panView(home, 12, -4).panX, 12);
@@ -310,9 +327,17 @@ test("the 3D control stays on the office panel and the shell does not cache the 
   assert.match(sw, /callup-shell-v208-3d-site/);
   assert.match(sw, /features\/site-terrain\.js/);
   assert.doesNotMatch(sw, /elevation-tiles|cesium|maptiler|spatial-img/i);
-  assert.match(app, /loadQldGrid/);
+  assert.match(app, /loadSiteElevation/);
   assert.match(app, /mountSiteView/);
   assert.match(app, /data-qld-3d/);
+  assert.match(src, /export const USE_QLD_DEM = true/);
+  const edit = app.slice(app.indexOf("function editJob"), app.indexOf("function jobTabList"));
+  const siteHead = edit.indexOf("<h4>Site</h4>");
+  assert.ok(siteHead > 0 && edit.indexOf("qldPanelHtml") > siteHead);
+  assert.match(app, /t === "site" && P\.site/);
+  const crew = app.slice(app.indexOf("function renderOpDetail"), app.indexOf("const logEntry"));
+  assert.match(crew, /data-jtab="site"/);
+  assert.doesNotMatch(crew, /data-qld-3d/);
   assert.doesNotMatch(app, /cesium|maptiler|Cesium\.Ion/i);
   assert.match(src, /passive:\s*false/);
   assert.match(src, /preventDefault/);

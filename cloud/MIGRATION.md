@@ -2,13 +2,90 @@
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
 
-The office 3D site button draws a shaded surface instead of a sparse wireframe. It asks the public Queensland DEM (the same QldDem service site inspect already uses) for one 128 by 128 float grid, about 160 m across the pin, so the samples are about 1.3 m and come from the 1 m LiDAR where the State holds it. The request has no API key, waits at most 12 seconds, and is reused for the same pin. If that grid does not come back, one AWS Open Data Terrarium tile is the fallback, and if that fails too the aerial map stays as it is and the panel says terrain is unavailable.
+On an existing job the office 3D site control sits on the Site tab, in the same panel as Weather onsite. A new job still shows that panel on the form, because that form has no tabs. Crew keep their Site tab for the map, the rain line and the access note, and do not get the 3D tools.
 
-Drag pans, the wheel and a pinch zoom, and a right-drag or a two-finger drag rotates and tilts. Rotate, tilt and Reset view buttons are there for a phone. A height slider exaggerates the vertical, and contour lines can be turned off. The job pin, the tip or stockpile marker, and the lot outline stay on the surface. Crew still do not get this panel. No prices.
+The button draws a shaded surface instead of a sparse wireframe. It asks the public Queensland DEM (the same QldDem service site inspect already uses) for one 128 by 128 float grid, about 160 m across the pin, so the samples are about 1.4 m and come from the 1 m LiDAR where the State holds it. The request has no API key, waits at most 12 seconds, and is reused for the same pin. `USE_QLD_DEM` in `app/features/site-terrain.js` is the switch. It defaults to on. Set it to false and the view uses one AWS Open Data Terrarium tile instead. If the Queensland grid does not come back while the switch is on, that Terrarium tile is the fallback, and if that fails too the aerial map stays as it is and the panel says terrain is unavailable.
+
+Drag pans, the wheel and a pinch zoom, and a right-drag or a two-finger drag rotates and tilts. Rotate, tilt and Reset view buttons are there for a phone. A height slider exaggerates the vertical, and contour lines can be turned off. The job pin, the tip or stockpile marker, and the lot outline stay on the surface. No prices.
 
 Service worker for this change is `callup-shell-v208-3d-site`.
 
 No rules change. No functions deploy. No index change.
+
+## Weather onsite label (v207)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+The job site tools button that loads the latest scene is labelled Weather onsite. The preview alt text and the status lines that titled that tool Sentinel-2 use the same label. The Copernicus credit on a loaded scene is unchanged. The scene request is unchanged.
+
+On an existing job, the office job card puts that panel on a Site tab, next to Details and Photos. The address, the verified note and Get directions stay on the job. A new job still shows the panel on the form, because that form has no tabs. The crew job screen has the same Site tab for the map they already had, the rain line and the access note. Crew do not get the office tools. Get directions stays on the job actions.
+
+Service worker for this change is `callup-shell-v207-weather-onsite`.
+
+No rules change. No functions deploy. No index change.
+
+## Queensland Globe auto-verify (v206)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production. `cloud/scripts/refuse-live-deploy.js` still refuses `firebase deploy` from `cloud/`. Do not edit that guard.
+
+Saving a job always searches Queensland Globe. A confident match (one point at 90 or above with nothing else at 85 or above, one lot-on-plan, or one lot on that street and locality, including "Lot 57 Peony Lane" with no suburb) is stored on `geo` with source `qld-globe`. The typed `address` is left as entered. The official label and lot/plan show on the office badge and the crew "Verified by QLD Globe" line. A Nominatim house pin can still sit on the crew map, and it is not called verified.
+
+`qldGlobeVerify` is the v2 Firestore trigger on `jobs/{jobId}` in `australia-southeast1`. It runs when the address is new or changed and the job has no pin for that address. It writes only `geo`, `geoCheckedAt` and `geoStatus` (`verified`, `several`, `not-found`, `suburb-only`). It does not overwrite a manual pin or a `qld-globe` pin for the same address, and it skips TEST and demo companies. A suburb-only address such as "Springfield Lakes QLD 4300" is marked `suburb-only` and is not pinned.
+
+Service worker for this change is `callup-shell-v206-qld-verify`.
+
+No rules change. Office can already patch `geo`.
+
+Deploy, after review, from a fresh clone of the merge commit. Do not deploy rules.
+
+1. Functions. Copy `cloud/functions` (it includes `shared/qld-globe.js`) into a fresh isolated functions folder, run `npm ci` there, and deploy only the new function: `firebase deploy --only functions:qldGlobeVerify --project heartwood-9f37f`. Do not deploy from `cloud/` with `cloud/firebase.json`.
+2. Hosting. `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v206-qld-verify`.
+3. Rules. No change. Do not deploy Firestore rules.
+4. Backfill. Dry run first and read the list: `node tools/backfill-qld-geo.mjs --project heartwood-9f37f`. It writes nothing. Only then, with a backup path: `node tools/backfill-qld-geo.mjs --project heartwood-9f37f --apply --backup /path/qld-geo-backup.json`.
+
+## Restore photos without a stamp (v205)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+Company admins and the company owner get Restore photos (no stamp) on the job Photos tab. Crew, supervisors and managers do not. The chosen files are checked as real JPEG, PNG or WebP, then uploaded as they are: no stamp, no resize and no EXIF rewrite. The Storage path and metadata match a normal job photo, including expiresAfter from the job's existing expiry (a completed job keeps completion date plus 3 months, not today's date). photosEmailedCount is not increased and the email prompt is not shown. One diary line records the restore. Existing photo objects are not replaced. A photo that cannot be shown names itself on a red tile, and Download cloud copy leaves that photo out.
+
+Service worker for this change is `callup-shell-v205-photo-restore`.
+
+No rules change. Storage already allows an admin to create `tenants/{tenantId}/jobs/{jobId}/photos/{file}` with job-photo metadata, and expiresAfter is an extra metadata field the rules do not reject. No functions deploy. No index change.
+
+## Site clean dumped weight (v204)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent.
+
+A site clean shows the weight tipped from the dump receipts on that job: `Dumped: X.XX t from N receipts`, with each receipt's weight under it. A receipt whose weight could not be read is marked `weight not read`. The total is `job.dumpedWeight` (`tonnes`, `receiptCount`, `unreadCount`, `updatedAt`, and a line per receipt). That field is weight, not money. Assigned crew can read it. Receipt dollar amounts stay on the receipt. Crew still cannot read someone else's receipt. Nothing is copied into `jobMoney`.
+
+`dumpWeightOnReceipt` runs when a receipt is written. There is no image OCR in this repo. It reads net weight from docket text already stored on the receipt (`ocrText`, `text`, `rawText`, or `extracted`), including gross minus tare, and converts kg to tonnes. If that text has no net weight, it uses the tonnes entered with the photo. It stores `weightTonnes`, `weightSource: "receipt"`, and `confidence` on the receipt. An admin can type or correct the weight (`weightSource: "manual"`); that correction is kept. A receipt flagged duplicate (`duplicate`, `flaggedDuplicate`, `status: "duplicate"`, or `duplicateOf`) is ignored. A Veolia receipt whose amount is $1 is a test and is ignored. Other receipts, such as a Bunnings docket with no weight, are not dump receipts.
+
+Service worker for this change is `callup-shell-v204-dump-weight`.
+
+Rules change is only `cloud/firestore.production.rules`. A client cannot write `dumpedWeight`. An admin can update only the weight fields on a receipt in their own company. Do not publish `cloud/emulator/firestore.rules`.
+
+No new index. Receipts for a job are loaded with `where("jobId", "==", jobId)`, which already has a single-field index.
+
+After review, and only when the owner says so, in this order:
+
+1. Cloud Functions. Deploy only `dumpWeightOnReceipt` (region `australia-southeast1`). Do not deploy the rest of this branch.
+
+```
+firebase deploy --only functions:dumpWeightOnReceipt --project heartwood-9f37f
+```
+
+2. Firestore rules. Copy `cloud/firestore.production.rules` at the merge commit into a fresh isolated `firestore-deploy/rules/firestore.rules` with a `firebase.json` that points only at it. Dry run first:
+
+```
+firebase deploy --only firestore:rules --dry-run --project heartwood-9f37f --config firebase.json
+```
+
+When the dry run is clean, run the same command without `--dry-run`.
+
+3. Hosting, from a fresh clone of the merge commit, so phones pick up `callup-shell-v204-dump-weight`.
+
+No index deploy. No Storage rules deploy.
 
 ## Completed note on the dispatch week board (v203)
 

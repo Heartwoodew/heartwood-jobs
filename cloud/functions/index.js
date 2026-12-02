@@ -53,6 +53,11 @@
  * veoliaReimbursementGuard deletes a reimbursement created from a Veolia receipt.
  * Veolia dump fees are on the company account and are never paid back to staff.
  *
+ * dumpWeightOnReceipt reads the net weight on a dump receipt (tonnes, or kg
+ * converted to tonnes) and stores weightTonnes, weightSource and confidence.
+ * On a site clean it writes job.dumpedWeight. That field is weight, not money.
+ * $1 Veolia test receipts and flagged duplicates are left out of the total.
+ *
  * deleteCompanyAccount is the platform-owner callable that deletes one CallUp company.
  * It refuses Heartwood and the caller's own company. When the company has a Stripe
  * subscription id, it cancels that subscription (invoice_now false, prorate false)
@@ -90,6 +95,12 @@
  * <company>-<token>@inbound.callupapp.com.au. It verifies the Svix signature,
  * matches the sender to that company's saved supervisors, and stores a draft.
  * It does not send email. DNS is not changed here. Do not deploy it from this branch.
+ *
+ * qldGlobeVerify checks a job address with Queensland Globe when the address is
+ * new or changed and the job has no pin for that address. It writes geo,
+ * geoCheckedAt and geoStatus only. A manual pin or a qld-globe pin for the same
+ * address is left alone. TEST and demo companies are skipped. It does not write
+ * the diary log and does not send a notification. Do not deploy from this branch.
  */
 import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onCall, onRequest, HttpsError } from "firebase-functions/v2/https";
@@ -151,6 +162,7 @@ import {
 import { deleteCompanyAccountData } from "./owner-company.js";
 import { deletionErrorMessage } from "./billing/owner-company.js";
 import { applyVeoliaReceiptWrite, applyVeoliaReimbursementCreate } from "./receipt-reimburse.js";
+import { applyDumpWeightChange } from "./dump-weight.js";
 import { handleInboundWebhook, saveInboundDecision } from "./inbound-email.js";
 import { createBuilderStore } from "./builder-store.js";
 import { deliverSupportTicket, notifyPatch, SUPPORT_OWNER_UID } from "./support-ticket.js";
@@ -161,6 +173,7 @@ export { pauseRetentionSweep } from "./pause-retention.js";
 // public read-only page. recurrenceOnSave and recurrenceSweep add visits for 60 days.
 export { sendCustomerQuote, publicQuotePage } from "./quote-public.js";
 export { recurrenceOnSave, recurrenceSweep } from "./recurrence-fn.js";
+export { qldGlobeVerify } from "./qld-verify.js";
 export { sendCertificateEmail } from "./certificate-email.js";
 export {
   createConnectCode,
@@ -1086,6 +1099,43 @@ export const cleanupOldJobs = onCall(
     });
     if (!result.ok) throw new HttpsError(result.code || "failed-precondition", result.reason || "cleanup-refused", result.blocked ? { blocked: result.blocked } : undefined);
     return result;
+  },
+);
+
+export const dumpWeightOnReceipt = onDocumentWritten(
+  { document: "receipts/{rid}", region: "australia-southeast1" },
+  async (event) => {
+    if (process.env.NODE_TEST_CONTEXT) return;
+    const beforeSnap = event.data?.before;
+    const afterSnap = event.data?.after;
+    const before = beforeSnap && beforeSnap.exists ? (beforeSnap.data() || null) : null;
+    const after = afterSnap && afterSnap.exists ? (afterSnap.data() || null) : null;
+    if (!before && !after) return;
+    ensureAdmin();
+    const db = getFirestore();
+    const receiptId = event.params.rid;
+    await applyDumpWeightChange({
+      receiptId,
+      before,
+      after,
+      now: new Date().toISOString(),
+      loadJob: async (jobId) => {
+        const snap = await db.collection("jobs").doc(String(jobId)).get();
+        return snap.exists ? { id: snap.id, ...(snap.data() || {}) } : null;
+      },
+      loadReceipts: async (jobId) => {
+        const snap = await db.collection("receipts").where("jobId", "==", jobId).get();
+        return snap.docs.map(row => ({ id: row.id, ...(row.data() || {}) }));
+      },
+      saveReceipt: async (id, patch) => {
+        await db.collection("receipts").doc(String(id)).update(patch);
+      },
+      saveJob: async (jobId, weight) => {
+        const ref = db.collection("jobs").doc(String(jobId));
+        if (!weight) await ref.update({ dumpedWeight: FieldValue.delete() });
+        else await ref.set({ dumpedWeight: weight }, { merge: true });
+      },
+    });
   },
 );
 
