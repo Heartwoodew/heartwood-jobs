@@ -97,7 +97,7 @@ function world(extra = {}) {
   const photos = extra.photos || [{
     path: "tenants/heartwood/jobs/job1/photos/pSite01",
     contentType: "image/jpeg",
-    size: 3,
+    size: 80,
     customMetadata: { purpose: "job-photo" },
   }, {
     path: "tenants/heartwood/jobs/job1/photos/pReceipt",
@@ -429,10 +429,10 @@ test("twenty emails an hour are allowed, and the next one is not sent", async ()
 
 test("files over 20 MB are named as CallUp links, not public storage urls", async () => {
   const { deps, calls } = world({
-    budget: 10,
+    budget: 100,
     photos: [
-      { path: "tenants/heartwood/jobs/job1/photos/small", contentType: "image/jpeg", size: 8, customMetadata: { purpose: "job-photo" } },
-      { path: "tenants/heartwood/jobs/job1/photos/wide", contentType: "image/jpeg", size: 12, customMetadata: { purpose: "job-photo" }, fileName: "Wide shot.jpg" },
+      { path: "tenants/heartwood/jobs/job1/photos/small", contentType: "image/jpeg", size: 80, customMetadata: { purpose: "job-photo" } },
+      { path: "tenants/heartwood/jobs/job1/photos/wide", contentType: "image/jpeg", size: 120, customMetadata: { purpose: "job-photo" }, fileName: "Wide shot.jpg" },
     ],
     receipts: [],
   });
@@ -513,7 +513,7 @@ test("sixteen job photos that fit the budget are all attached as base64 Resend c
   for (let i = 1; i <= 16; i++) {
     const id = `p${String(i).padStart(2, "0")}`;
     const path = `tenants/heartwood/jobs/job1/photos/${id}`;
-    const bytes = Buffer.from(`photo-${id}-${"x".repeat(20)}`);
+    const bytes = Buffer.from(`photo-${id}-${"x".repeat(60)}`);
     files.push({
       path,
       contentType: "image/jpeg",
@@ -623,15 +623,15 @@ test("when the budget is tight, receipts are attached before extra photos", asyn
   const photos = [{
     path: "tenants/heartwood/jobs/job1/photos/pSite01",
     contentType: "image/jpeg",
-    size: 8,
+    size: 80,
     customMetadata: { purpose: "job-photo" },
   }, {
     path: "tenants/heartwood/jobs/job1/photos/pSite02",
     contentType: "image/jpeg",
-    size: 8,
+    size: 80,
     customMetadata: { purpose: "job-photo" },
   }];
-  const { deps, calls } = world({ photos, receipts: [dump, personal], budget: 12 });
+  const { deps, calls } = world({ photos, receipts: [dump, personal], budget: 90 });
   const result = await sendJobEmail({ callerUid: ALEX_UID, jobId: "job1", to: "jo@orbit.example" }, deps);
   assert.equal(result.ok, true);
   const payload = payloadOf(calls);
@@ -711,13 +711,13 @@ test("a missing photo is named in the email and counted, and is not a link", asy
     photos: [{
       path: "tenants/heartwood/jobs/job1/photos/kept",
       contentType: "image/jpeg",
-      size: 4,
+      size: 80,
       customMetadata: { purpose: "job-photo" },
       fileName: "Kept.jpg",
     }, {
       path: "tenants/heartwood/jobs/job1/photos/gone",
       contentType: "image/jpeg",
-      size: 4,
+      size: 80,
       customMetadata: { purpose: "job-photo" },
       fileName: "Gone.jpg",
     }],

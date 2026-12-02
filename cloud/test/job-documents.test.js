@@ -147,7 +147,7 @@ test("production and emulator document rules match, and the shell cache includes
   assert.match(storageProd.toString(), /purpose == "job-document"/);
   assert.match(storageProd.toString(), /25 \* 1024 \* 1024/);
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v211-qld-lot-fix/);  assert.match(sw, /features\/job-documents\.js/);
+  assert.match(sw, /callup-shell-v212-photo-restore-verify/);  assert.match(sw, /features\/job-documents\.js/);
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
   assert.match(app, /data-job-docs/);
   assert.match(app, /uploadBytesResumable/);

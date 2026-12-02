@@ -166,7 +166,9 @@ export function listedJobPhoto({ membership, job, path, contentType, customMetad
   if (meta.purpose && meta.purpose !== "job-photo") return deny("not-allowed");
   const type = String(contentType ?? "").trim().toLowerCase();
   if (!JOB_PHOTO_MIMES.includes(type)) return deny("mime-not-allowed");
-  if (size === 0) return deny("empty-file");
+  // A JPEG, PNG, WebP or GIF is at least 64 bytes. A 9-byte image/jpeg is the
+  // text "undefined" left by a bad uploadBytesResumable call, so it stays hidden.
+  if (typeof size === "number" && (!Number.isFinite(size) || size < 64)) return deny("empty-file");
   const storedExpiry = typeof meta.expiresAfter === "string" && /^\d{4}-\d{2}-\d{2}$/.test(meta.expiresAfter) ? meta.expiresAfter : null;
   return {
     ok: true,

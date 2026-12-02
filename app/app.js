@@ -167,8 +167,9 @@ let photoBytesVerdict = () => ({ ok: true, type: "", kind: "image" });
 let canRestorePhotos = () => false;
 let planPhotoRestore = () => ({ ok: false, reason: "loading", uploads: [] });
 let restoreLogText = (n, name) => `Photos restored (${Number(n) || 0}) by ${name || "admin"}`;
-let freshPhotoId = () => "";
-let restoreImageKind = () => "";
+let prepareRestoredFile = async () => null;
+let restoreOutcomeToast = () => "Couldn't restore those photos. Existing photos were left as they are.";
+let restoreFailLabel = row => (row && row.name) || "photo";
 let decidePhotoEmail = () => ({ send: false });
 let mountDocuments = () => {};
 let unmountDocuments = () => {};
@@ -271,7 +272,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v211-qld-lot-fix";
+let SHELL_VERSION = "callup-shell-v212-photo-restore-verify";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -341,7 +342,7 @@ function loadFeaturePack() {
     ({ buildJobEmail, compressImageBlob, deviceCanShareFiles, emailSendPlan, emailSheetHtml, jpegName, mailtoHref, parseEmailRecipients, photoBudget, photosZip, selectEmailAttachments, shareText, suggestRecipient, uniqueNames } = jobEmail);
     ({ buildJobGallery, stampExpiresAfter, galleryExportPhotos, photoSlotHtml, lightboxHtml, photoFailureText, photoErrorCode, photoBytesVerdict } = gallery);
     ({ decidePhotoEmail, readFileKind } = capture);
-    ({ canRestorePhotos, planPhotoRestore, restoreLogText, freshPhotoId, restoreImageKind } = photoRestore);
+    ({ canRestorePhotos, planPhotoRestore, restoreLogText, prepareRestoredFile, restoreOutcomeToast, restoreFailLabel } = photoRestore);
     ({ mountDocuments, unmountDocuments, openDocumentBlob, canManageDocuments, flushDocumentQueue, sharedQueue } = documents);
     ({ installChatApp } = chatUi);
     ({ installPush } = push);
@@ -3338,6 +3339,11 @@ async function replayIncident(data) {
 // stored photos stay stored and only the failed ones are offered for email.
 const PHOTO_STALL_MS = 45000;
 function uploadJobPhoto(target, file, onProgress) {
+  // Firebase JS 10.14.1 uploadBytesResumable writes the 9-byte text "undefined"
+  // (content type image/jpeg) when data is not a same-realm Blob. A real photo is never under 64 bytes.
+  if (typeof Blob !== "function" || !(file instanceof Blob) || !(file.size >= 64)) {
+    return Promise.reject(Object.assign(new Error("photo-file-missing"), { code: "photo-file-missing" }));
+  }
   return new Promise((resolve, reject) => {
     const task = uploadBytesResumable(storageRef(storage, target.path), file, { contentType: target.contentType, customMetadata: target.metadata });
     let timer = null, settled = false;
@@ -3529,6 +3535,7 @@ function paintPhotoSlots() {
       error: row?.error || "",
       emailedCount: Number(findJob(id)?.photosEmailedCount) || 0,
       photos, retentionText: row?.gallery?.retentionText || "",
+      unreadableNote: row?.gallery?.unreadableNote || "",
     });
     el.dataset.settled = row && row.status && row.status !== "loading" ? "1" : "";
     el.querySelectorAll("button.pth[data-photo-path]").forEach(b => b.onclick = ev => {
@@ -11193,18 +11200,6 @@ async function stampPhoto(f, j, info, max) {
     return b ? new File([b], `job${jobNo(j)}_${f.name.replace(/\.[^.]+$/, "")}.jpg`, { type: "image/jpeg" }) : f;
   } catch { return f; }       // a format the browser can't decode: send the original unstamped
 }
-function newRestoreId(taken) {
-  try {
-    const bytes = new Uint8Array(16);
-    crypto.getRandomValues(bytes);
-    const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
-    let body = "";
-    for (const n of bytes) body += alphabet[n % alphabet.length];
-    return freshPhotoId(body, taken);
-  } catch {
-    return "";
-  }
-}
 function takenPhotoNames(j) {
   const names = new Set();
   const photos = (j && ui.photoLists[j.id] && ui.photoLists[j.id].gallery && ui.photoLists[j.id].gallery.photos) || [];
@@ -11214,25 +11209,33 @@ function takenPhotoNames(j) {
   }
   return names;
 }
-// Original bytes only. A name already on the job is skipped, so nothing already stored is replaced.
-async function uploadRestoredPhotos(j, accepted) {
+// Original bytes only. The name is the file's SHA-256, so a second restore finds the same object.
+// getMetadata skips it when the stored size matches. A different size is overwritten.
+async function uploadRestoredPhotos(j, accepted, alreadyFailed = []) {
   if (!j || !j.id || ui.myJobs || !canRestorePhotos(me, ui.companyRecord)) return { ok: false, reason: "not-admin" };
   if (!deviceOnline()) {
     toast("No signal. Nothing was restored.");
     return { ok: false, reason: "offline" };
   }
   const existing = takenPhotoNames(j);
-  const used = new Set(existing);
   const files = [];
   const bodies = [];
-  for (const row of accepted) {
-    const id = newRestoreId(used);
-    if (!id || !row || !row.file || !row.file.size) continue;
-    used.add(id);
-    files.push({ name: row.file.name || id, type: row.kind, size: row.file.size, photoId: id });
-    bodies.push(row.file);
+  const failed = (Array.isArray(alreadyFailed) ? alreadyFailed : []).map(row => (
+    row && typeof row === "object" ? { name: row.name, detail: row.detail } : { name: row }
+  ));
+  for (const row of accepted || []) {
+    const id = row && row.photoId;
+    const file = row && row.file;
+    if (!id || !(file instanceof Blob) || !(file.size >= 64)) {
+      failed.push({ name: (row && row.name) || (file && file.name) || "photo", detail: "file could not be read as a JPEG, PNG or WebP" });
+      continue;
+    }
+    // The size check below decides skip versus overwrite. A gallery name must not block that.
+    existing.delete(id);
+    files.push({ name: row.name || file.name || id, type: row.kind, size: file.size, photoId: id });
+    bodies.push(file);
   }
-  const plan = planPhotoRestore({
+  const plan = files.length ? planPhotoRestore({
     membership: cloudMembership(),
     job: j,
     files,
@@ -11240,40 +11243,55 @@ async function uploadRestoredPhotos(j, accepted) {
     reservedNames: existing,
     actor: me,
     company: ui.companyRecord,
-  });
+  }) : { ok: false, reason: "none", uploads: [], skipped: [] };
   if (!plan.ok) {
-    const why = plan.reason === "missing-anchor"
-      ? "These photos were not restored. This job has no completion or activity date to keep."
-      : plan.reason === "not-admin"
-        ? "Only a company admin can restore photos."
-        : "Couldn't restore those photos.";
-    toast(why);
-    return plan;
+    if (plan.reason === "missing-anchor" || plan.reason === "not-admin") {
+      const why = plan.reason === "missing-anchor"
+        ? "These photos were not restored. This job has no completion or activity date to keep."
+        : "Only a company admin can restore photos.";
+      const labels = failed.map(restoreFailLabel).filter(Boolean);
+      toast(labels.length ? `${why} Could not restore ${labels.join(", ")}.` : why);
+      return plan;
+    }
+    for (const s of plan.skipped || []) if (s && s.reason !== "exists") failed.push({ name: s.name || "photo" });
+    const skipped = (plan.skipped || []).filter(s => s && s.reason === "exists").length;
+    toast(restoreOutcomeToast({ uploaded: 0, failed, skipped }));
+    return { ok: false, uploaded: [], skipped, failed, reason: plan.reason };
   }
   const uploaded = [];
-  let skipped = (plan.skipped || []).length;
+  let skipped = (plan.skipped || []).filter(s => s && s.reason === "exists").length;
+  for (const s of plan.skipped || []) if (s && s.reason !== "exists") failed.push({ name: s.name || "photo" });
   for (const target of plan.uploads || []) {
     const file = bodies[target.sourceIndex];
-    if (!file) { skipped += 1; continue; }
+    if (!(file instanceof Blob)) { failed.push({ name: "photo" }); continue; }
     try {
       const item = storageRef(storage, target.path);
+      let meta = null;
       try {
-        await getMetadata(item);
-        skipped += 1;
-        continue;
+        meta = await getMetadata(item);
       } catch (e) {
         if (storageErrorCode(e) !== "storage/object-not-found") throw e;
       }
+      if (meta && Number(meta.size) === file.size) {
+        skipped += 1;
+        continue;
+      }
       await uploadJobPhoto(target, file);
+      const saved = await getMetadata(item);
+      if (Number(saved.size) !== file.size) {
+        failed.push({ name: file.name || "photo", detail: `saved ${Number(saved.size)} bytes` });
+        continue;
+      }
       uploaded.push(target);
     } catch (e) {
       console.warn("photo restore", storageErrorCode(e));
-      skipped += 1;
+      failed.push({ name: file.name || "photo" });
     }
   }
+  const outcome = restoreOutcomeToast({ uploaded: uploaded.length, failed, skipped });
   if (!uploaded.length) {
-    toast("Couldn't restore those photos. Existing photos were left as they are.");
-    return { ok: false, uploaded, skipped };
+    toast(outcome);
+    return { ok: false, uploaded, skipped, failed };
   }
   try {
     await updateDoc(doc(db, "jobs", j.id), {
@@ -11282,13 +11300,13 @@ async function uploadRestoredPhotos(j, accepted) {
       updatedBy: me.uid,
     });
   } catch (e) {
-    toast("Photos restored, but the diary was not updated: " + (e.code || e.message));
+    toast(`Photos restored, but the diary was not updated: ${e.code || e.message}. ${outcome}`);
+    ensurePhotoList(j, true).then(paintPhotoSlots);
+    return { ok: true, uploaded, skipped, failed, diary: false };
   }
   ensurePhotoList(j, true).then(paintPhotoSlots);
-  toast(skipped
-    ? `Restored ${uploaded.length}. ${skipped} could not be restored. Existing photos were left as they are.`
-    : `Restored ${uploaded.length} photo${uploaded.length === 1 ? "" : "s"}.`);
-  return { ok: true, uploaded, skipped };
+  toast(outcome);
+  return { ok: true, uploaded, skipped, failed };
 }
 function restorePhotos(j) {
   if (!j || !j.id || ui.myJobs || !canRestorePhotos(me, ui.companyRecord)) return;
@@ -11300,25 +11318,21 @@ function restorePhotos(j) {
   document.body.appendChild(inp);
   inp.onchange = async () => {
     const picked = [...(inp.files || [])];
+    const accepted = [];
+    const rejected = [];
+    for (const file of picked) {
+      // Copy the bytes before the input is removed. Removing it first detaches the File,
+      // and uploadBytesResumable then stores the 9-byte word "undefined".
+      const prepared = await prepareRestoredFile(file);
+      if (!prepared) {
+        rejected.push({ name: file && file.name || "photo", detail: "file could not be read as a JPEG, PNG or WebP" });
+        continue;
+      }
+      accepted.push(prepared);
+    }
     inp.remove();
     if (!picked.length) return;
-    const accepted = [];
-    let rejected = 0;
-    for (const file of picked) {
-      let kind = "";
-      try {
-        const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
-        kind = restoreImageKind(head);
-      } catch { kind = ""; }
-      if (!kind) { rejected += 1; continue; }
-      accepted.push({ file, kind });
-    }
-    if (!accepted.length) {
-      toast("Those files aren't JPEG, PNG or WebP photos. Nothing was restored.");
-      return;
-    }
-    if (rejected) toast(`${rejected} file${rejected === 1 ? "" : "s"} skipped. Only JPEG, PNG and WebP can be restored, unchanged.`);
-    await uploadRestoredPhotos(j, accepted);
+    await uploadRestoredPhotos(j, accepted, rejected);
   };
   inp.click();
 }

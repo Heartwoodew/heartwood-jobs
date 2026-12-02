@@ -261,6 +261,6 @@ test("the app module and the function module stay the same file", () => {
   assert.equal(index.includes("whsec_"), false);
   assert.equal(rules.includes(fragment.trim()), true);
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v211-qld-lot-fix/);  assert.match(sw, /features\/inbound-forward\.js/);
+  assert.match(sw, /callup-shell-v212-photo-restore-verify/);  assert.match(sw, /features\/inbound-forward\.js/);
   assert.equal(createHash("sha256").update(app).digest("hex").length, 64);
 });
