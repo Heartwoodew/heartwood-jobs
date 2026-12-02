@@ -1,3 +1,13 @@
+## Restore photos without a stamp (v205)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+Company admins and the company owner get Restore photos (no stamp) on the job Photos tab. Crew, supervisors and managers do not. The chosen files are checked as real JPEG, PNG or WebP, then uploaded as they are: no stamp, no resize and no EXIF rewrite. The Storage path and metadata match a normal job photo, including expiresAfter from the job's existing expiry (a completed job keeps completion date plus 3 months, not today's date). photosEmailedCount is not increased and the email prompt is not shown. One diary line records the restore. Existing photo objects are not replaced. A photo that cannot be shown names itself on a red tile, and Download cloud copy leaves that photo out.
+
+Service worker for this change is `callup-shell-v205-photo-restore`.
+
+No rules change. Storage already allows an admin to create `tenants/{tenantId}/jobs/{jobId}/photos/{file}` with job-photo metadata, and expiresAfter is an extra metadata field the rules do not reject. No functions deploy. No index change.
+
 ## Site clean dumped weight (v204)
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent.

@@ -160,6 +160,13 @@ let galleryExportPhotos = () => [];
 let photoSlotHtml = () => "";
 let lightboxHtml = () => "";
 let photoFailureText = () => "";
+let photoErrorCode = () => "storage/unknown";
+let photoBytesVerdict = () => ({ ok: true, type: "", kind: "image" });
+let canRestorePhotos = () => false;
+let planPhotoRestore = () => ({ ok: false, reason: "loading", uploads: [] });
+let restoreLogText = (n, name) => `Photos restored (${Number(n) || 0}) by ${name || "admin"}`;
+let freshPhotoId = () => "";
+let restoreImageKind = () => "";
 let decidePhotoEmail = () => ({ send: false });
 let mountDocuments = () => {};
 let unmountDocuments = () => {};
@@ -262,7 +269,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v204-dump-weight";
+let SHELL_VERSION = "callup-shell-v205-photo-restore";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -296,7 +303,7 @@ let featuresOn = false;
 let packPromise = null;
 function loadFeaturePack() {
   if (!packPromise) packPromise = (async () => {
-    const [quotes, help, capacity, cloudStorage, retention, jobEmail, gallery, capture, documents, chatUi, push, compliance, performance, take5, exportsMod, receipts, leave, hours, claims, inbox, desktop, inbound, supportTickets, requirements, jobCleanup] = await Promise.all([
+    const [quotes, help, capacity, cloudStorage, retention, jobEmail, gallery, capture, photoRestore, documents, chatUi, push, compliance, performance, take5, exportsMod, receipts, leave, hours, claims, inbox, desktop, inbound, supportTickets, requirements, jobCleanup] = await Promise.all([
       import("./features/quotes.js"),
       import("./features/help.js"),
       import("./features/capacity.js"),
@@ -305,6 +312,7 @@ function loadFeaturePack() {
       import("./features/job-email.js"),
       import("./features/photo-gallery.js"),
       import("./features/photo-capture.js"),
+      import("./features/photo-restore.js"),
       import("./features/job-documents.js"),
       import("./features/chat-ui.js"),
       import("./features/push.js"),
@@ -329,8 +337,9 @@ function loadFeaturePack() {
     ({ planJobPhotoMirrors, planStaffReceiptCapture, resolveMembership, putPlanned, jobPhotoPrefix, storageErrorCode, summarizePhotoListing } = cloudStorage);
     ({ buildOperationalExport, retentionAdminText, retentionView } = retention);
     ({ buildJobEmail, compressImageBlob, deviceCanShareFiles, emailSendPlan, emailSheetHtml, jpegName, mailtoHref, parseEmailRecipients, photoBudget, photosZip, selectEmailAttachments, shareText, suggestRecipient, uniqueNames } = jobEmail);
-    ({ buildJobGallery, stampExpiresAfter, galleryExportPhotos, photoSlotHtml, lightboxHtml, photoFailureText } = gallery);
+    ({ buildJobGallery, stampExpiresAfter, galleryExportPhotos, photoSlotHtml, lightboxHtml, photoFailureText, photoErrorCode, photoBytesVerdict } = gallery);
     ({ decidePhotoEmail, readFileKind } = capture);
+    ({ canRestorePhotos, planPhotoRestore, restoreLogText, freshPhotoId, restoreImageKind } = photoRestore);
     ({ mountDocuments, unmountDocuments, openDocumentBlob, canManageDocuments, flushDocumentQueue, sharedQueue } = documents);
     ({ installChatApp } = chatUi);
     ({ installPush } = push);
@@ -3554,16 +3563,38 @@ function queuePhotoThumbs(root) {
 }
 async function blobForPhoto(path) {
   if (ui.photoBlobs[path]) return ui.photoBlobs[path];
-  const blob = await getBlob(storageRef(storage, path));
+  let blob = await getBlob(storageRef(storage, path));
+  // The listing trusts the stored content type. Check the bytes before they become an <img>:
+  // an empty, HTML/JSON or HEIC body would otherwise show as a broken tile with no reason.
+  const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
+  const verdict = photoBytesVerdict(head);
+  if (!verdict.ok) {
+    reportClientError(`${verdict.code} kind=${verdict.kind} type=${String(blob.type || "none").slice(0, 40)} size=${blob.size}`, "photo");
+    throw Object.assign(new Error(verdict.code), { code: verdict.code });
+  }
+  if (blob.type !== verdict.type) blob = new Blob([blob], { type: verdict.type });
   ui.photoBlobs[path] = blob;
   if (!ui.photoUrls[path]) ui.photoUrls[path] = URL.createObjectURL(blob);
   return blob;
+}
+async function urlDecodes(url) {
+  try {
+    const probe = new Image();
+    probe.src = url;
+    await probe.decode();
+    return true;
+  } catch { return false; }
 }
 async function thumbUrlFor(path) {
   if (ui.photoThumbs[path]) return ui.photoThumbs[path];
   const blob = await blobForPhoto(path);
   const bmp = await createImageBitmap(blob, { imageOrientation: "from-image" }).catch(() => null);
   if (!bmp) {
+    // Raw fallback only when the browser can actually draw it. Otherwise say so instead of a broken tile.
+    if (!(await urlDecodes(ui.photoUrls[path]))) {
+      reportClientError(`photo-corrupt type=${String(blob.type || "none").slice(0, 40)} size=${blob.size}`, "photo");
+      throw Object.assign(new Error("photo-corrupt"), { code: "photo-corrupt" });
+    }
     ui.photoThumbs[path] = ui.photoUrls[path];
     return ui.photoThumbs[path];
   }
@@ -3593,7 +3624,7 @@ function loadThumb(img) {
   if (ui.photoThumbs[path]) { paint(ui.photoThumbs[path]); return Promise.resolve(); }
   if (!ui.photoThumbTasks[path]) {
     ui.photoThumbTasks[path] = thumbUrlFor(path).catch(e => {
-      const code = storageErrorCode(e);
+      const code = photoErrorCode(e);
       ui.photoErrors = ui.photoErrors || {};
       ui.photoErrors[path] = code;
       document.querySelectorAll("button.pth").forEach(btn => {
@@ -3631,7 +3662,7 @@ async function openPhotoLightbox(j, path, index) {
     await blobForPhoto(photo.path);
     src = ui.photoUrls[photo.path] || "";
   } catch (e) {
-    caption = photoFailureText(storageErrorCode(e));
+    caption = photoFailureText(photoErrorCode(e));
   }
   const host = lightboxHost();
   host.querySelectorAll(".pview").forEach(node => node.remove());
@@ -3671,11 +3702,17 @@ async function downloadGalleryCopy(j) {
   const gallery = ui.photoLists[j.id]?.gallery;
   if (!gallery?.ok) return toast("Couldn't build the download.");
   const blobs = {};
+  let skipped = 0;
   for (const p of gallery.photos) {
-    const blob = await blobForPhoto(p.path);
-    blobs[p.path] = new Uint8Array(await blob.arrayBuffer());
+    // One undecodable photo must not stop the rest of the copy.
+    try {
+      const blob = await blobForPhoto(p.path);
+      blobs[p.path] = new Uint8Array(await blob.arrayBuffer());
+    } catch { skipped += 1; }
   }
-  return downloadCloudCopy(j, galleryExportPhotos(gallery, blobs, j));
+  const done = await downloadCloudCopy(j, galleryExportPhotos(gallery, blobs, j));
+  if (skipped) toast(`${skipped} photo${skipped === 1 ? "" : "s"} couldn't be read and ${skipped === 1 ? "was" : "were"} left out of the copy.`);
+  return done;
 }
 function mirrorReceipt(receiptId, b64, job, written) {
   const blob = b64ToBlob(b64, "image/jpeg");
@@ -8777,7 +8814,7 @@ function editJob(j) {
       <div class="diary">${(j.log || []).map(l => `<div class="de"><span class="av">${esc((l.byName || "?")[0])}</span><div><small>${esc(l.byName)} · ${esc(l.at)}</small><div>${esc(l.text)}</div></div></div>`).join("")}
         ${hist.map(([w, t]) => `<div class="de sys"><span class="av">i</span><div><small>${esc(w)}</small><div>${esc(t)}</div></div></div>`).join("")}
         ${!(j.log || []).length && !hist.length ? `<p class="muted sub">No diary entries yet. Site notes from staff appear here.</p>` : ""}</div>
-      ${!n ? `<h4>Photos</h4>${aerialThumbHtml(j)}<button type="button" class="sm-btn" id="emailph">Add photos</button> <span data-photoslot="${esc(j.id)}" data-photorole="cloud" data-photovariant="sm"></span> ${emailedPhotosNote(j)} <button type="button" class="sm-btn incbtn" data-inc="${j.id}">⚠ Report incident</button>${companyHasSwms() ? ` <button type="button" class="sm-btn" data-swms="${j.id}">📋 View SWMS</button>` : ""}${jobReceiptsHtml(j)}${cloudRetentionHtml(j)}` : ""}
+      ${!n ? `<h4>Photos</h4>${aerialThumbHtml(j)}<button type="button" class="sm-btn" id="emailph">Add photos</button> ${canRestorePhotos(me, ui.companyRecord) && !ui.myJobs ? `<button type="button" class="sm-btn" id="restoreph">Restore photos (no stamp)</button> ` : ""}<span data-photoslot="${esc(j.id)}" data-photorole="cloud" data-photovariant="sm"></span> ${emailedPhotosNote(j)} <button type="button" class="sm-btn incbtn" data-inc="${j.id}">⚠ Report incident</button>${companyHasSwms() ? ` <button type="button" class="sm-btn" data-swms="${j.id}">📋 View SWMS</button>` : ""}${jobReceiptsHtml(j)}${cloudRetentionHtml(j)}` : ""}
     </div></div>
     <p id="ferr" class="err"></p>
     <div class="btns jc-foot"><div class="jc-foot-secondary">${n ? "" : `<button type="button" class="sm-btn" id="emailjob">Email job</button>`}${!n && me && me.role === "admin" ? `<button type="button" class="sm-btn" id="sendco">Send to a company</button>` : ""}${!n && take5EntryVisible({ enabled: ui.take5On !== false }) ? take5StartButtonHtml({ enabled: true, done: hasTake5(ui.take5s, me && me.uid, j.id) }) : ""}${canQuote() ? `<button type="button" class="sm-btn" id="quotethis">Quote this job</button>` : ""}</div><button value="cancel" formnovalidate class="sm-btn">Close</button><button value="save" class="sm-btn primary">Save Job</button></div></form>`;
@@ -8788,7 +8825,7 @@ function editJob(j) {
   loadClients().then(() => { if (document.getElementById("jf")) { refreshAutofillLists(); refreshOpenClientMenu(); } }).catch(() => {});
   if (!n) jobTabs(d, j);
   wireJobClientMenu(d);
-  if (!n) { rememberJob(j); $("#emailph").onclick = () => emailPhotos(j); const emailJobBtn = $("#emailjob"); if (emailJobBtn) emailJobBtn.onclick = () => { openJobEmail(j).catch(e => toast(e.message || "Couldn't open the email")); }; const sendCo = $("#sendco"); if (sendCo) sendCo.onclick = () => { openSubcontractSend(j).catch(e => toast(e.message || "Couldn't open send")); }; watchJobPhotos(j); paintPhotoSlots(); wireJobDocuments(d.querySelector("[data-job-docs]"), j); }
+  if (!n) { rememberJob(j); $("#emailph").onclick = () => emailPhotos(j); const restoreBtn = $("#restoreph"); if (restoreBtn) restoreBtn.onclick = () => restorePhotos(j); const emailJobBtn = $("#emailjob"); if (emailJobBtn) emailJobBtn.onclick = () => { openJobEmail(j).catch(e => toast(e.message || "Couldn't open the email")); }; const sendCo = $("#sendco"); if (sendCo) sendCo.onclick = () => { openSubcontractSend(j).catch(e => toast(e.message || "Couldn't open send")); }; watchJobPhotos(j); paintPhotoSlots(); wireJobDocuments(d.querySelector("[data-job-docs]"), j); }
   if (!n && $("#cloudexport")) $("#cloudexport").onclick = () => downloadGalleryCopy(j).catch(e => toast(e.message || "Download failed"));
   if (!n) { wireFindPo(j); supervisors(); wireJobReceipts(j); fillSupCard(j); }
   if (!n && $("#unschbtn")) $("#unschbtn").onclick = ev => { if (!armBtn(ev.currentTarget, "✕ Remove from dispatch board", "Tap again to remove from the board")) return;
@@ -11055,6 +11092,135 @@ async function stampPhoto(f, j, info, max) {
     const b = await new Promise(r => c.toBlob(r, "image/jpeg", max ? 0.85 : 0.92));
     return b ? new File([b], `job${jobNo(j)}_${f.name.replace(/\.[^.]+$/, "")}.jpg`, { type: "image/jpeg" }) : f;
   } catch { return f; }       // a format the browser can't decode: send the original unstamped
+}
+function newRestoreId(taken) {
+  try {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+    let body = "";
+    for (const n of bytes) body += alphabet[n % alphabet.length];
+    return freshPhotoId(body, taken);
+  } catch {
+    return "";
+  }
+}
+function takenPhotoNames(j) {
+  const names = new Set();
+  const photos = (j && ui.photoLists[j.id] && ui.photoLists[j.id].gallery && ui.photoLists[j.id].gallery.photos) || [];
+  for (const p of photos) {
+    const name = String((p && (p.name || p.path)) || "").split("/").pop();
+    if (name) names.add(name);
+  }
+  return names;
+}
+// Original bytes only. A name already on the job is skipped, so nothing already stored is replaced.
+async function uploadRestoredPhotos(j, accepted) {
+  if (!j || !j.id || ui.myJobs || !canRestorePhotos(me, ui.companyRecord)) return { ok: false, reason: "not-admin" };
+  if (!deviceOnline()) {
+    toast("No signal. Nothing was restored.");
+    return { ok: false, reason: "offline" };
+  }
+  const existing = takenPhotoNames(j);
+  const used = new Set(existing);
+  const files = [];
+  const bodies = [];
+  for (const row of accepted) {
+    const id = newRestoreId(used);
+    if (!id || !row || !row.file || !row.file.size) continue;
+    used.add(id);
+    files.push({ name: row.file.name || id, type: row.kind, size: row.file.size, photoId: id });
+    bodies.push(row.file);
+  }
+  const plan = planPhotoRestore({
+    membership: cloudMembership(),
+    job: j,
+    files,
+    now: galleryNow(),
+    reservedNames: existing,
+    actor: me,
+    company: ui.companyRecord,
+  });
+  if (!plan.ok) {
+    const why = plan.reason === "missing-anchor"
+      ? "These photos were not restored. This job has no completion or activity date to keep."
+      : plan.reason === "not-admin"
+        ? "Only a company admin can restore photos."
+        : "Couldn't restore those photos.";
+    toast(why);
+    return plan;
+  }
+  const uploaded = [];
+  let skipped = (plan.skipped || []).length;
+  for (const target of plan.uploads || []) {
+    const file = bodies[target.sourceIndex];
+    if (!file) { skipped += 1; continue; }
+    try {
+      const item = storageRef(storage, target.path);
+      try {
+        await getMetadata(item);
+        skipped += 1;
+        continue;
+      } catch (e) {
+        if (storageErrorCode(e) !== "storage/object-not-found") throw e;
+      }
+      await uploadJobPhoto(target, file);
+      uploaded.push(target);
+    } catch (e) {
+      console.warn("photo restore", storageErrorCode(e));
+      skipped += 1;
+    }
+  }
+  if (!uploaded.length) {
+    toast("Couldn't restore those photos. Existing photos were left as they are.");
+    return { ok: false, uploaded, skipped };
+  }
+  try {
+    await updateDoc(doc(db, "jobs", j.id), {
+      log: arrayUnion(logEntry(restoreLogText(uploaded.length, me && me.name))),
+      updatedAt: serverTimestamp(),
+      updatedBy: me.uid,
+    });
+  } catch (e) {
+    toast("Photos restored, but the diary was not updated: " + (e.code || e.message));
+  }
+  ensurePhotoList(j, true).then(paintPhotoSlots);
+  toast(skipped
+    ? `Restored ${uploaded.length}. ${skipped} could not be restored. Existing photos were left as they are.`
+    : `Restored ${uploaded.length} photo${uploaded.length === 1 ? "" : "s"}.`);
+  return { ok: true, uploaded, skipped };
+}
+function restorePhotos(j) {
+  if (!j || !j.id || ui.myJobs || !canRestorePhotos(me, ui.companyRecord)) return;
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.accept = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
+  inp.multiple = true;
+  inp.style.cssText = "position:fixed;left:-9999px;opacity:0";
+  document.body.appendChild(inp);
+  inp.onchange = async () => {
+    const picked = [...(inp.files || [])];
+    inp.remove();
+    if (!picked.length) return;
+    const accepted = [];
+    let rejected = 0;
+    for (const file of picked) {
+      let kind = "";
+      try {
+        const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+        kind = restoreImageKind(head);
+      } catch { kind = ""; }
+      if (!kind) { rejected += 1; continue; }
+      accepted.push({ file, kind });
+    }
+    if (!accepted.length) {
+      toast("Those files aren't JPEG, PNG or WebP photos. Nothing was restored.");
+      return;
+    }
+    if (rejected) toast(`${rejected} file${rejected === 1 ? "" : "s"} skipped. Only JPEG, PNG and WebP can be restored, unchanged.`);
+    await uploadRestoredPhotos(j, accepted);
+  };
+  inp.click();
 }
 function recordPhotosCaptured(j, n, o = {}) {
   updateDoc(doc(db, o.coll || "jobs", j.id), { photosEmailedAt: new Date().toISOString(), photosEmailedCount: (j.photosEmailedCount || 0) + n, updatedAt: serverTimestamp(), updatedBy: me.uid })
