@@ -57,14 +57,17 @@ test("production rules are a smaller scope tree than the file that 503s", () => 
   assert.equal(after.matches, BEFORE.matches + 14);
   assert.equal(after.maxMatchNesting, BEFORE.maxMatchNesting);
   // Shared helpers live on the database match so each copy is compiled once.
-  // 80 is still far under the 303-function ruleset that 503s the compiler.
-  assert.ok(after.rootFunctions < 80, `database scope still has ${after.rootFunctions} functions`);
+  // Identical live-location, servicing and cleanup helpers were hoisted so the
+  // compiled ruleset fits under 256000 bytes. 100 is still far under the 303
+  // functions that 503 the compiler.
+  assert.ok(after.rootFunctions < 100, `database scope still has ${after.rootFunctions} functions`);
   // Requirements and clientErrors each see the shared helpers.
   // Job cleanup adds three matches (download, log, archive). siteChecks adds one.
   // Receipt weight correction is a second receipts match, which adds one copy of the shared helpers.
   // Foreman records add one match. 8200 is still under a third of the 22879 ruleset that 503s.
-  assert.ok(after.scopeWeight < 8200, `scope weight ${after.scopeWeight}`);
-  assert.ok(after.maxFunctionsVisible < 100, `widest scope sees ${after.maxFunctionsVisible}`);
+  // 9500 / 120 stay well under the 22879 / 303 ruleset that 503s the compiler.
+  assert.ok(after.scopeWeight < 9500, `scope weight ${after.scopeWeight}`);
+  assert.ok(after.maxFunctionsVisible < 120, `widest scope sees ${after.maxFunctionsVisible}`);
   assert.ok(after.maxCallDepth < BEFORE.maxCallDepth);
   assert.ok(after.bytes < 245000, "rules source must stay under ~245000 bytes");
   assert.ok(after.bytes < 256 * 1024, "rules must stay under the 256KB ruleset limit");

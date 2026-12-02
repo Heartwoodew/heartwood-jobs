@@ -504,6 +504,78 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Shared copies of helpers that were identical in several matches.
+    // Compiled once. Who can read or write is unchanged.
+    function llMap() {
+      return isAlex()
+        || (isPatrick() && callerCompany() == "heartwood")
+        || (hasProfile() && (profile().get("role", "") == "admin" || profile().get("role", "") == "manager"));
+    }
+    function llLiveRead() {
+      return prevData().clockedOn == true || llMap();
+    }
+    function llKeepsFix() {
+      return prevData().sharing != "gps" || docData().sharing == "gps";
+    }
+    function llClockOff(id) {
+      let d = docData();
+      return prevData().clockedOn == true
+        && d.clockedOn == false
+        && d.clockedOffAt == request.time
+        && d.uid == id
+        && d.uid == request.auth.uid
+        && same("uid") && same("name") && same("companyId") && same("sharing")
+        && same("lat") && same("lng") && same("accuracy")
+        && same("updatedAt") && same("weekStart") && same("entryId")
+        && (
+          (d.sharing == "gps" && d.keys().hasOnly(["uid", "name", "companyId", "clockedOn", "sharing", "lat", "lng", "accuracy", "updatedAt", "weekStart", "entryId", "clockedOffAt"]))
+          || (d.sharing == "off" && d.keys().hasOnly(["uid", "name", "companyId", "clockedOn", "sharing", "updatedAt", "weekStart", "entryId", "clockedOffAt"]))
+        );
+    }
+    function llRole() {
+      return hasProfile() ? profile().get("role", "") : "";
+    }
+    function llOffice() {
+      return signedIn() && callerCompany() != "" && (
+        isAlex()
+        || (isPatrick() && callerCompany() == "heartwood")
+        || (hasProfile() && (llRole() == "admin" || llRole() == "manager" || llRole() == "supervisor"))
+      );
+    }
+    function llGps(d) {
+      return d.sharing == "gps"
+        && d.keys().hasOnly(["uid", "name", "companyId", "clockedOn", "sharing", "lat", "lng", "accuracy", "updatedAt", "weekStart", "entryId"])
+        && d.lat is number && d.lat >= -90 && d.lat <= 90
+        && d.lng is number && d.lng >= -180 && d.lng <= 180
+        && d.accuracy is number && d.accuracy >= 0 && d.accuracy <= 100000;
+    }
+    function llOff(d) {
+      return d.sharing == "off"
+        && d.keys().hasOnly(["uid", "name", "companyId", "clockedOn", "sharing", "updatedAt", "weekStart", "entryId"]);
+    }
+    function llOpenEntry(sheet) {
+      let entry = sheet.entries[docData().entryId];
+      return sheet.uid == request.auth.uid
+        && docCompany(sheet) == docData().companyId
+        && entry.source == "clock"
+        && (entry.status == "open" || entry.status == "break");
+    }
+    function llClocked() {
+      let path = /databases/$(database)/documents/timesheets/$(request.auth.uid + "_" + docData().weekStart);
+      return exists(path) && llOpenEntry(get(path).data);
+    }
+    function llBody(d, id) {
+      return d.uid == id
+        && d.uid == request.auth.uid
+        &&textLen(d.name, 1, 80)
+        && d.clockedOn == true
+        && d.updatedAt == request.time
+        && d.weekStart is string && d.weekStart.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.entryId is string && d.entryId.matches('^[a-z0-9]{8,24}$')
+        && (llGps(d) || llOff(d))
+        && llClocked();
+    }
+
 // BEGIN COMPANY RULES
     match /companies/{companyId} {
       allow get: if platformOwner() || (signedIn() && callerCompany() == companyId);
@@ -2082,78 +2154,9 @@ service cloud.firestore {
     // Heartwood: status "paused" blocks locations (llPaused). Other companies use companyNotPaused,
     // the same trial and billing pause as the rest of the app. No company document means not paused.
     match /liveLocations/{id} {
-      function llMap() {
-        return isAlex()
-          || (isPatrick() && callerCompany() == "heartwood")
-          || (hasProfile() && (profile().get("role", "") == "admin" || profile().get("role", "") == "manager"));
-      }
-      function llLiveRead() {
-        return prevData().clockedOn == true || llMap();
-      }
-      function llKeepsFix() {
-        return prevData().sharing != "gps" || docData().sharing == "gps";
-      }
-      function llClockOff(id) {
-        let d = docData();
-        return prevData().clockedOn == true
-          && d.clockedOn == false
-          && d.clockedOffAt == request.time
-          && d.uid == id
-          && d.uid == request.auth.uid
-          && same("uid") && same("name") && same("companyId") && same("sharing")
-          && same("lat") && same("lng") && same("accuracy")
-          && same("updatedAt") && same("weekStart") && same("entryId")
-          && (
-            (d.sharing == "gps" && d.keys().hasOnly(["uid", "name", "companyId", "clockedOn", "sharing", "lat", "lng", "accuracy", "updatedAt", "weekStart", "entryId", "clockedOffAt"]))
-            || (d.sharing == "off" && d.keys().hasOnly(["uid", "name", "companyId", "clockedOn", "sharing", "updatedAt", "weekStart", "entryId", "clockedOffAt"]))
-          );
-      }
-      function llRole() {
-        return hasProfile() ? profile().get("role", "") : "";
-      }
       function llPaused(id) {
         let path = /databases/$(database)/documents/companies/$(id);
         return exists(path) && get(path).data.get("status", "") == "paused";
-      }
-      function llOffice() {
-        return signedIn() && callerCompany() != "" && (
-          isAlex()
-          || (isPatrick() && callerCompany() == "heartwood")
-          || (hasProfile() && (llRole() == "admin" || llRole() == "manager" || llRole() == "supervisor"))
-        );
-      }
-      function llGps(d) {
-        return d.sharing == "gps"
-          && d.keys().hasOnly(["uid", "name", "companyId", "clockedOn", "sharing", "lat", "lng", "accuracy", "updatedAt", "weekStart", "entryId"])
-          && d.lat is number && d.lat >= -90 && d.lat <= 90
-          && d.lng is number && d.lng >= -180 && d.lng <= 180
-          && d.accuracy is number && d.accuracy >= 0 && d.accuracy <= 100000;
-      }
-      function llOff(d) {
-        return d.sharing == "off"
-          && d.keys().hasOnly(["uid", "name", "companyId", "clockedOn", "sharing", "updatedAt", "weekStart", "entryId"]);
-      }
-      function llOpenEntry(sheet) {
-        let entry = sheet.entries[docData().entryId];
-        return sheet.uid == request.auth.uid
-          && docCompany(sheet) == docData().companyId
-          && entry.source == "clock"
-          && (entry.status == "open" || entry.status == "break");
-      }
-      function llClocked() {
-        let path = /databases/$(database)/documents/timesheets/$(request.auth.uid + "_" + docData().weekStart);
-        return exists(path) && llOpenEntry(get(path).data);
-      }
-      function llBody(d, id) {
-        return d.uid == id
-          && d.uid == request.auth.uid
-          &&textLen(d.name, 1, 80)
-          && d.clockedOn == true
-          && d.updatedAt == request.time
-          && d.weekStart is string && d.weekStart.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-          && d.entryId is string && d.entryId.matches('^[a-z0-9]{8,24}$')
-          && (llGps(d) || llOff(d))
-          && llClocked();
       }
 
       allow get: if llOffice() && !llPaused("heartwood") && callerCompany() == "heartwood" && docCompany(prevData()) == "heartwood" && llLiveRead();
@@ -2163,75 +2166,6 @@ service cloud.firestore {
       allow delete: if signedIn() && request.auth.uid == id && callerCompany() == "heartwood" && docCompany(prevData()) == "heartwood" && !llPaused("heartwood");
     }
     match /companies/{c}/liveLocations/{id} {
-      function llMap() {
-        return isAlex()
-          || (isPatrick() && callerCompany() == "heartwood")
-          || (hasProfile() && (profile().get("role", "") == "admin" || profile().get("role", "") == "manager"));
-      }
-      function llLiveRead() {
-        return prevData().clockedOn == true || llMap();
-      }
-      function llKeepsFix() {
-        return prevData().sharing != "gps" || docData().sharing == "gps";
-      }
-      function llClockOff(id) {
-        let d = docData();
-        return prevData().clockedOn == true
-          && d.clockedOn == false
-          && d.clockedOffAt == request.time
-          && d.uid == id
-          && d.uid == request.auth.uid
-          && same("uid") && same("name") && same("companyId") && same("sharing")
-          && same("lat") && same("lng") && same("accuracy")
-          && same("updatedAt") && same("weekStart") && same("entryId")
-          && (
-            (d.sharing == "gps" && d.keys().hasOnly(["uid", "name", "companyId", "clockedOn", "sharing", "lat", "lng", "accuracy", "updatedAt", "weekStart", "entryId", "clockedOffAt"]))
-            || (d.sharing == "off" && d.keys().hasOnly(["uid", "name", "companyId", "clockedOn", "sharing", "updatedAt", "weekStart", "entryId", "clockedOffAt"]))
-          );
-      }
-      function llRole() {
-        return hasProfile() ? profile().get("role", "") : "";
-      }
-      function llOffice() {
-        return signedIn() && callerCompany() != "" && (
-          isAlex()
-          || (isPatrick() && callerCompany() == "heartwood")
-          || (hasProfile() && (llRole() == "admin" || llRole() == "manager" || llRole() == "supervisor"))
-        );
-      }
-      function llGps(d) {
-        return d.sharing == "gps"
-          && d.keys().hasOnly(["uid", "name", "companyId", "clockedOn", "sharing", "lat", "lng", "accuracy", "updatedAt", "weekStart", "entryId"])
-          && d.lat is number && d.lat >= -90 && d.lat <= 90
-          && d.lng is number && d.lng >= -180 && d.lng <= 180
-          && d.accuracy is number && d.accuracy >= 0 && d.accuracy <= 100000;
-      }
-      function llOff(d) {
-        return d.sharing == "off"
-          && d.keys().hasOnly(["uid", "name", "companyId", "clockedOn", "sharing", "updatedAt", "weekStart", "entryId"]);
-      }
-      function llOpenEntry(sheet) {
-        let entry = sheet.entries[docData().entryId];
-        return sheet.uid == request.auth.uid
-          && docCompany(sheet) == docData().companyId
-          && entry.source == "clock"
-          && (entry.status == "open" || entry.status == "break");
-      }
-      function llClocked() {
-        let path = /databases/$(database)/documents/timesheets/$(request.auth.uid + "_" + docData().weekStart);
-        return exists(path) && llOpenEntry(get(path).data);
-      }
-      function llBody(d, id) {
-        return d.uid == id
-          && d.uid == request.auth.uid
-          &&textLen(d.name, 1, 80)
-          && d.clockedOn == true
-          && d.updatedAt == request.time
-          && d.weekStart is string && d.weekStart.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-          && d.entryId is string && d.entryId.matches('^[a-z0-9]{8,24}$')
-          && (llGps(d) || llOff(d))
-          && llClocked();
-      }
 
       allow get: if llOffice() && c != "heartwood" && callerCompany() == c && docCompany(prevData()) == c && companyNotPaused(c) && llLiveRead();
       allow list: if llOffice() && c != "heartwood" && callerCompany() == c && prevData().companyId == c && companyNotPaused(c) && llLiveRead();
