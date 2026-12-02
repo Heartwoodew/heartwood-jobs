@@ -10,6 +10,8 @@ import { firestoreSendOnce, normEmail, sendOnceKey } from "./shared/send-once.js
 import {
   acceptCustomerQuote, callerIsAdmin, clientIp, newPublicToken, planQuoteEmail, publicQuoteHtml, tokenOk, PUBLIC_QUOTE_ORIGIN,
 } from "./shared/quote-public.js";
+import { buildEmailEntry, rememberOnQuoteJobs } from "./shared/job-emails.js";
+import { persistJobEmail } from "./job-email-log.js";
 
 const RESEND_API_KEY = defineSecret("RESEND_API_KEY");
 const REGION = "australia-southeast1";
@@ -53,6 +55,12 @@ export async function sendCustomerQuoteWork({ uid, quoteId, to, origin }, deps) 
     }
     if (!plan.held) {
       const result = await deps.send(resendPayload(plan.message), once ? `${key}:${claim.nonce}` : "");
+      const noted = buildEmailEntry({
+        to: plan.message.to, subject: plan.message.subject, kind: "quote",
+        sentBy: uid, sentByName: (profile && profile.name) || "", at: new Date(),
+        status: result && result.ok !== false ? "sent" : "failed",
+      });
+      if (noted.ok) await rememberOnQuoteJobs(deps, quote, noted.entry);
       if (!result || result.ok === false) {
         await release(false);
         return { ok: false, code: "failed-precondition", message: "The email was not sent." };
@@ -136,6 +144,7 @@ export const sendCustomerQuote = onCall(
       saveToken: (id, token) => db.collection("quotes").doc(id).set({ publicToken: token }, { merge: true }),
       send: (payload, idempotencyKey) => sendViaResend({ apiKey: RESEND_API_KEY.value(), payload, fetchImpl: fetch, idempotencyKey }),
       sendOnce: firestoreSendOnce(db, { kind: "quote", uid: request.auth.uid }),
+      recordJobEmail: args => persistJobEmail(db, args),
     });
     if (!result.ok) throw new HttpsError(result.code || "failed-precondition", result.message);
     return { ok: true, held: result.held === true, duplicate: result.duplicate === true };

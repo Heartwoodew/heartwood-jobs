@@ -1,3 +1,20 @@
+## Emails sent from a job (v209)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+Sending an email from a job records who it went to. CallUp sends (`sendJobEmail`, `sendCustomerQuote`, `sendCertificateEmail`) write the row after Resend accepts the message (`sent`) or rejects it (`failed`). A mailto link or share sheet records `opened-in-mail-app` and the screen says "Opened email to …". It does not claim the message was sent. Photo sends still update `photosEmailedCount`.
+
+The row is `{ type: "email", to, cc, subject, kind, sentBy, sentByName, at, status }`. Photos, job, certificate, SWMS, supervisor and incident rows are `emailsSent` on the job. PO, invoice and quote rows, and any subject with a price, are `emailsSent` on `jobMoney/{jobId}`. Crew can append one opened non-money row. They cannot read jobMoney. The job shows an Emails list, and the latest line on the job summary. Crew never see a money email.
+
+Service worker for this change is `callup-shell-v209-job-emails`.
+
+Rules change is the crew `emailsSent` field and `jobMoney.emailsSent` in `cloud/firestore.production.rules`. Do not publish `cloud/emulator/firestore.rules`.
+
+After review, and only when the owner says merge:
+
+1. Firestore rules, the same isolated dry-run as the other rules sections, then without `--dry-run`.
+2. Functions `sendJobEmail`, `sendCustomerQuote` and `sendCertificateEmail` only. No other function.
+3. Hosting, from a fresh clone of the merge commit, so phones pick up `callup-shell-v209-job-emails`.
 ## Weather onsite label (v207)
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.

@@ -141,7 +141,7 @@ test("the job modal still quotes and repeats, and only a pest company can open s
   assert.match(modal, /<h4>Photos<\/h4>/);
   assert.match(app, /\["details", "Details"\]/);
   assert.match(app, /if \(site\) tabs\.push\(\["site", "Site"\]\);/);
-  assert.match(app, /tabs\.push\(\["req", "Requirements"\], \["chat", "Chat"\], \["photos", "Photos"\], \["sup", "Supervisor"\], \["safety", "Safety"\], \["hist", "History"\]\);/);
+  assert.match(app, /tabs\.push\(\["emails", "Emails"\], \["req", "Requirements"\], \["chat", "Chat"\], \["photos", "Photos"\], \["sup", "Supervisor"\], \["safety", "Safety"\], \["hist", "History"\]\);/);
   const wire = app.slice(app.indexOf("function wireCertificate"), app.indexOf("function editJob"));
   assert.match(wire, /if \(!certificatesEnabled\(certificateTrades\(\)\)\) return;/);
   assert.match(wire, /callCompanyFunction\("sendCertificateEmail"/);

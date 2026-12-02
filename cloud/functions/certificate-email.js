@@ -10,6 +10,8 @@ import { firestoreSendOnce, normEmail, sendOnceKey } from "./shared/send-once.js
 import { createHash } from "node:crypto";
 import { certificatesEnabled, planCertificateEmail, tradeIdsFromCompany } from "./shared/certificates.js";
 import { callerIsAdmin } from "./shared/quote-public.js";
+import { buildEmailEntry, rememberJobEmail } from "./shared/job-emails.js";
+import { persistJobEmail } from "./job-email-log.js";
 
 const RESEND_API_KEY = defineSecret("RESEND_API_KEY");
 const REGION = "australia-southeast1";
@@ -45,6 +47,16 @@ export async function sendCertificateWork({ uid, to, fileName, pdfBase64, compan
     if (once) await once.finish(key, claim.nonce, false).catch(() => {});
     throw err;
   }
+  const noted = buildEmailEntry({
+    to: plan.to || (plan.payload && plan.payload.to),
+    subject: plan.payload && plan.payload.subject,
+    kind: "certificate",
+    sentBy: uid,
+    sentByName: (profile && profile.name) || "",
+    at: new Date(),
+    status: result && result.ok !== false ? "sent" : "failed",
+  });
+  if (noted.ok) await rememberJobEmail(deps, { jobId: deps.jobId, companyId, entry: noted.entry });
   if (!result || result.ok === false) {
     if (once) await once.finish(key, claim.nonce, false);
     return { ok: false, code: "failed-precondition", message: "The email was not sent." };
@@ -90,6 +102,7 @@ export const sendCertificateEmail = onCall(
       send: (payload, idempotencyKey) => sendViaResend({ apiKey: RESEND_API_KEY.value(), payload, fetchImpl: fetch, idempotencyKey }),
       jobId: jobSnap.id,
       sendOnce: firestoreSendOnce(db, { kind: "cert", uid: request.auth.uid }),
+      recordJobEmail: args => persistJobEmail(db, args),
     });
     if (!result.ok) throw new HttpsError(result.code || "failed-precondition", result.message);
     return { ok: true, held: result.held === true, duplicate: result.duplicate === true };

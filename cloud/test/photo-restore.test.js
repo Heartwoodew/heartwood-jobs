@@ -159,7 +159,7 @@ test("the Photos tab shows restore only for an admin, and the upload leaves byte
   assert.match(upload, /restoreLogText\(uploaded\.length, me && me\.name\)/);
   assert.match(upload, /reservedNames: existing/);
   assert.doesNotMatch(upload + picker, /stampPhoto|createImageBitmap|toBlob|compressImageBlob|emailDialog|decidePhotoEmail|enqueueUpload|photosEmailed|updateMetadata|deleteObject/);
-  assert.match(sw, /callup-shell-v207-weather-onsite/);
+  assert.match(sw, /callup-shell-v209-job-emails/);
   assert.match(sw, /features\/photo-restore\.js/);
   const prod = readFileSync(new URL("../production/storage.rules", import.meta.url));
   const emu = readFileSync(new URL("../emulator/storage.rules", import.meta.url));

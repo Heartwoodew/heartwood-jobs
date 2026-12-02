@@ -110,6 +110,50 @@ test("certificate: two quick taps send one email; a different PDF is a new email
   assert.equal(sent.length, 2);
 });
 
+test("quote and certificate sends are logged on the job, money quotes stay off the crew log", async () => {
+  const quoteLog = [];
+  const once = memorySendOnce();
+  const store = new Map([["q1", {
+    id: "q1", companyId: "bravo", tenantId: "bravo", client: "Casey", sourceJobId: "jobQuote1",
+    lines: [{ item: "Bobcat", hours: 4, rate: 120 }], totalInc: 528,
+  }]]);
+  const deps = quoteDeps([], { once, store });
+  deps.loadProfile = async () => ({ role: "admin", companyId: "bravo", tenantId: "bravo", name: "Bea" });
+  deps.recordJobEmail = async row => { quoteLog.push(row); };
+  const sent = await sendCustomerQuoteWork({ uid: "adm", quoteId: "q1", to: "casey@example.com", origin: "https://callupapp.com.au" }, deps);
+  assert.equal(sent.ok, true);
+  assert.equal(quoteLog.length, 1);
+  assert.equal(quoteLog[0].jobId, "jobQuote1");
+  assert.equal(quoteLog[0].money, true);
+  assert.equal(quoteLog[0].entry.kind, "quote");
+  assert.equal(quoteLog[0].entry.status, "sent");
+  assert.equal(quoteLog[0].entry.sentByName, "Bea");
+  assert.doesNotMatch(quoteLog[0].entry.subject, /\$/);
+
+  const held = [];
+  const heldDeps = quoteDeps([], { once: memorySendOnce(), store });
+  heldDeps.env = {};
+  heldDeps.allowLiveMail = false;
+  heldDeps.recordJobEmail = async row => { held.push(row); };
+  const quiet = await sendCustomerQuoteWork({ uid: "adm", quoteId: "q1", to: "casey@example.com" }, heldDeps);
+  assert.equal(quiet.held, true);
+  assert.equal(held.length, 0);
+
+  const certLog = [];
+  const cert = certDeps([], memorySendOnce());
+  cert.loadProfile = async () => ({ role: "admin", companyId: "bright", tenantId: "bright", name: "Pat" });
+  cert.recordJobEmail = async row => { certLog.push(row); };
+  const pdf = Buffer.from("%PDF-1.4 cert").toString("base64");
+  const ok = await sendCertificateWork({ uid: "adm", to: "customer@example.com", fileName: "Certificate.pdf", pdfBase64: pdf, companyId: "bright" }, cert);
+  assert.equal(ok.ok, true);
+  assert.equal(certLog.length, 1);
+  assert.equal(certLog[0].money, false);
+  assert.equal(certLog[0].entry.kind, "certificate");
+  assert.equal(certLog[0].entry.status, "sent");
+  assert.equal(certLog[0].jobId, "j1");
+  assert.equal(certLog[0].entry.sentByName, "Pat");
+});
+
 test("certificate: a failed send can be retried at once", async () => {
   const sent = [], once = memorySendOnce();
   const args = { uid: "adm", to: "customer@example.com", fileName: "Certificate.pdf", pdfBase64: "JVBERi0=", companyId: "bright" };

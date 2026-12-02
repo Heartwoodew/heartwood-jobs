@@ -203,6 +203,8 @@ dialog.jobcard{max-width:920px;border-radius:6px}
 .jc input,.jc select,.jc textarea{border-radius:4px;border-color:var(--sm-line)}
 .staffs{border:none;padding:0;display:grid;gap:4px}.av{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--sm-blue);color:#fff;font-size:12px;font-weight:700;flex:none}
 .diary{display:grid;gap:6px;max-height:180px;overflow:auto}.de{display:flex;gap:8px;font-size:13px}.de.sys .av{background:#9aa5b1}.de small{color:var(--sm-mut)}
+.jemails{display:grid;gap:6px;margin:8px 0}.jemails h4{margin:0}.jemail{font-size:13px;line-height:1.4}
+.jemail-sum{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;margin:2px 0;font-size:12px;line-height:1.35;color:#4b5563}
 /* operator / mobile */
 body.operator main{padding:0;max-width:560px}
 .mob{min-height:100vh;background:var(--sm-bg)}

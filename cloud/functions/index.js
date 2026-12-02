@@ -33,7 +33,10 @@
  * JOB_EMAIL_VERIFIED_DOMAINS. Invites and password resets ignore both.
  * It reuses RESEND_API_KEY and INVITE_EMAIL_ENABLED. No new secret. Photos and dump
  * receipts are read with the Admin SDK. The message is not sent unless
- * INVITE_EMAIL_ENABLED is the string "true".
+ * INVITE_EMAIL_ENABLED is the string "true". After Resend accepts or rejects it,
+ * an emailsSent entry is written on the job. PO, invoice and quote subjects go
+ * to jobMoney so crew never read them. sendCustomerQuote and sendCertificateEmail
+ * write the same log.
  *
  * helperAsk stays deployed and refuses every request. HELPER_ENABLED defaults
  * to "false", and HELPER_HARD_OFF returns before Auth, Firestore, or Vertex.
@@ -130,6 +133,7 @@ import {
   reminderNotice,
 } from "./location-remind.js";
 import { jobEmailFailureText, jobEmailRateDecision, sendJobEmail as deliverJobEmail } from "./job-email.js";
+import { persistJobEmail } from "./job-email-log.js";
 import { authorizeCallable, handleHelperAsk } from "./helper/ask.js";
 import { adminReader } from "./helper/reader.js";
 import { createModelProvider, helperLiveEnabled } from "./helper/provider.js";
@@ -676,6 +680,7 @@ export const sendJobEmail = onCall(
         ...body,
         createdAt: FieldValue.serverTimestamp(),
       }),
+      recordJobEmail: args => persistJobEmail(db, args),
     });
     if (!result || !result.ok) {
       const reason = result && result.reason;

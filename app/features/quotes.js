@@ -1545,7 +1545,9 @@ function openQuoteWizard(existing, opts = {}) {
     if (!existing && startTrade) setQuoteFocus(startTrade);
     const state = Object.assign({
       quoteStatus: "Draft", client: job && job.client ? job.client : (CLIENTS[0] || ""), address: job && job.address || "", description: job && job.description || "",
+      sourceJobId: job && job.id ? String(job.id).slice(0, 128) : "",
     }, existing || {});
+    if (job && job.id && !state.sourceJobId) state.sourceJobId = String(job.id).slice(0, 128);
     state.addressPlace = sanitizePlace(state.addressPlace);
     if (!existing) {
       state.sections = [];
@@ -2192,6 +2194,7 @@ function openQuoteWizard(existing, opts = {}) {
           ...(rates.tradeRates && Object.keys(rates.tradeRates).length ? { tradeRates: rates.tradeRates } : {}),
         },
         quoteStatus: "Draft", source: "app",
+        ...(typeof data.sourceJobId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(data.sourceJobId) ? { sourceJobId: data.sourceJobId } : {}),
         updatedAt: serverTimestamp(), updatedBy: me.uid, updatedAtIso: new Date().toISOString()
       }, orgSettings().companyId || "heartwood");
       try {
