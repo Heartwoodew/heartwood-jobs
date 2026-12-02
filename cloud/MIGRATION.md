@@ -1,3 +1,22 @@
+## Queensland Globe auto-verify (v206)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production. `cloud/scripts/refuse-live-deploy.js` still refuses `firebase deploy` from `cloud/`. Do not edit that guard.
+
+Saving a job always searches Queensland Globe. A confident match (one point at 90 or above with nothing else at 85 or above, one lot-on-plan, or one lot on that street and locality, including "Lot 57 Peony Lane" with no suburb) is stored on `geo` with source `qld-globe`. The typed `address` is left as entered. The official label and lot/plan show on the office badge and the crew "Verified by QLD Globe" line. A Nominatim house pin can still sit on the crew map, and it is not called verified.
+
+`qldGlobeVerify` is the v2 Firestore trigger on `jobs/{jobId}` in `australia-southeast1`. It runs when the address is new or changed and the job has no pin for that address. It writes only `geo`, `geoCheckedAt` and `geoStatus` (`verified`, `several`, `not-found`, `suburb-only`). It does not overwrite a manual pin or a `qld-globe` pin for the same address, and it skips TEST and demo companies. A suburb-only address such as "Springfield Lakes QLD 4300" is marked `suburb-only` and is not pinned.
+
+Service worker for this change is `callup-shell-v206-qld-verify`.
+
+No rules change. Office can already patch `geo`.
+
+Deploy, after review, from a fresh clone of the merge commit. Do not deploy rules.
+
+1. Functions. Copy `cloud/functions` (it includes `shared/qld-globe.js`) into a fresh isolated functions folder, run `npm ci` there, and deploy only the new function: `firebase deploy --only functions:qldGlobeVerify --project heartwood-9f37f`. Do not deploy from `cloud/` with `cloud/firebase.json`.
+2. Hosting. `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v206-qld-verify`.
+3. Rules. No change. Do not deploy Firestore rules.
+4. Backfill. Dry run first and read the list: `node tools/backfill-qld-geo.mjs --project heartwood-9f37f`. It writes nothing. Only then, with a backup path: `node tools/backfill-qld-geo.mjs --project heartwood-9f37f --apply --backup /path/qld-geo-backup.json`.
+
 ## Completed note on the dispatch week board (v203)
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.

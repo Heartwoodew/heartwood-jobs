@@ -101,7 +101,7 @@ import {
 import {
   QLD_LAYERS, exportTileUrl, geocodeIsPrecise, identifyCard, identifyCardHtml, identifyUrl, jobLotLabel, jobMapsHref, jobNavHref, jobNavTitle, jobPlaceLabel, matchesHtml, parcelRingsLatLng,
   parcelUrl, qldGlobeHref, qldLayerBarHtml, qldLinksHtml, qldOfficeUser, qldPanelHtml, qldVerifiedPoint, readLayerFlags, resolveSite, savedPoint, searchQld, searchStatusText,
-  shouldAutoVerify, verifiedGeoPatch, verifiedNote, writeLayerFlags, imageryTileAt,
+  shouldAutoVerify, verifiedBadge, verifiedGeoPatch, verifiedNote, writeLayerFlags, imageryTileAt,
 } from "./features/qld-globe.js";
 import { formatMeasure } from "./features/site-measure.js";
 import { straightRuns } from "./features/site-routes.js";
@@ -261,7 +261,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v203-completed-note";
+let SHELL_VERSION = "callup-shell-v206-qld-verify";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -5729,6 +5729,7 @@ function rememberQldPick(form, address, match) {
   form.dataset.qldPick = JSON.stringify({
     addressKey: String(address || "").replace(/\s+/g, " ").trim().toLowerCase(),
     lat: match.lat, lng: match.lng,
+    source: /^(qld-globe|manual|nominatim|geocode)$/.test(String(match.source || "")) ? String(match.source) : "qld-globe",
     lot: match.lot || "", plan: match.plan || "", lotPlan: match.lotPlan || "",
     locality: match.locality || "", label: match.label || "",
     accessNote: noteEl ? noteEl.value : (match.accessNote || ""),
@@ -5767,7 +5768,7 @@ function paintQldResult(form, result, address) {
       rememberQldPick(form, address, match);
       if (status) {
         status.classList.add("ok");
-        status.textContent = match.lot && match.plan ? `Verified by QLD Globe · Lot ${match.lot} on ${match.plan}` : (match.lotPlan ? `Verified by QLD Globe · ${match.lotPlan}` : "Verified by QLD Globe");
+        status.textContent = verifiedBadge(match);
       }
       if (links) links.innerHTML = qldLinksHtml(match);
       if (mapEl) mountJobSiteMap(mapEl, match, form);
@@ -5825,7 +5826,7 @@ function bindQldPanel(form, job) {
     const status = panel.querySelector("[data-qld-status]");
     const live = qldVerifiedPoint({ ...job, address: addressInput.value });
     if (status && live) {
-      status.textContent = live.lot && live.plan ? `Verified by QLD Globe · Lot ${live.lot} on ${live.plan}` : "Verified by QLD Globe";
+      status.textContent = verifiedBadge(live);
       status.classList.add("ok");
       return;
     }
@@ -5845,24 +5846,19 @@ function bindQldPanel(form, job) {
     try {
       const result = await resolveSite(address, { fetch: qldFetch, geocode: geocodeForQld });
       if (!form.isConnected) return;
-      if (result && result.status === "geocoded" && result.pin) {
-        rememberQldPick(form, address, result.pin);
-        const mapEl = panel.querySelector("[data-qld-map]");
-        if (mapEl) mountJobSiteMap(mapEl, result.pin, form);
-        if (status) { status.textContent = "Pinned from the address search. Drag the pin if the gate is different."; status.classList.add("ok"); }
-        const links = panel.querySelector("[data-qld-links]");
-        if (links) links.innerHTML = qldLinksHtml(result.pin);
-        const url = identifyUrl(result.pin.lat, result.pin.lng);
-        if (url) {
-          qldFetch(url, { headers: { Accept: "application/json" } }).then(r => r.ok ? r.json() : null).then(json => {
-            const card = identifyCard(json, result.pin.lat, result.pin.lng);
-            if (!card || !form.isConnected) return;
-            const pick = readQldPick(form, address) || result.pin;
-            rememberQldPick(form, address, { ...pick, lot: card.lot, plan: card.plan, lotPlan: card.lotPlan, locality: card.locality || pick.locality, areaText: card.areaText });
-            const box = panel.querySelector("[data-qld-card]");
-            if (box) { box.hidden = false; box.innerHTML = identifyCardHtml({ ...card, lat: result.pin.lat, lng: result.pin.lng }); }
-          }).catch(() => {});
+      if (result && result.auto) {
+        paintQldResult(form, result, address);
+        return;
+      }
+      if (result && result.fallback && geocodeIsPrecise(result.fallback)) {
+        if (status) {
+          status.textContent = "Map pin from the address search. Not verified by QLD Globe.";
+          status.classList.remove("ok");
         }
+        const mapEl = panel.querySelector("[data-qld-map]");
+        if (mapEl) mountJobSiteMap(mapEl, result.fallback, form);
+        const links = panel.querySelector("[data-qld-links]");
+        if (links) links.innerHTML = qldLinksHtml(result.fallback);
         return;
       }
       paintQldResult(form, result, address);
@@ -5875,16 +5871,20 @@ function bindQldPanel(form, job) {
 }
 function confirmQldJob(id, address) {
   if (!id || !deviceOnline()) return;
-  resolveSite(address, { fetch: qldFetch, geocode: geocodeForQld }).then(result => {
-    const match = result && (result.pin || result.auto);
-    if (!match || !geocodeIsPrecise(match)) return;
+  resolveSite(address, { fetch: qldFetch }).then(result => {
+    const match = result && result.auto;
+    if (!match || match.source !== "qld-globe") return;
     const wanted = String(address || "").replace(/\s+/g, " ").trim().toLowerCase();
     const row = (jobs || []).find(j => j.id === id);
     if (row && String(row.address || "").replace(/\s+/g, " ").trim().toLowerCase() !== wanted) return;
+    const geo = row && row.geo;
+    const query = geo ? String(geo.query || "").replace(/\s+/g, " ").trim().toLowerCase() : "";
+    if (geo && query === wanted && (geo.source === "manual" || geo.source === "qld-globe")) return;
     const patch = verifiedGeoPatch(address, match);
+    if (patch.geo.source !== "qld-globe") return;
     return updateDoc(doc(db, "jobs", id), patch).then(() => {
-      const row = (jobs || []).find(j => j.id === id);
-      if (row && String(row.address || "").replace(/\s+/g, " ").trim().toLowerCase() === String(address || "").replace(/\s+/g, " ").trim().toLowerCase()) row.geo = patch.geo;
+      const live = (jobs || []).find(j => j.id === id);
+      if (live && String(live.address || "").replace(/\s+/g, " ").trim().toLowerCase() === wanted) live.geo = patch.geo;
       toast("QLD Globe verified this address");
     });
   }).catch(err => { console.warn("qld globe", err && (err.message || err)); });
@@ -6772,14 +6772,15 @@ async function pinCrewJobs(list, generation) {
     const key = normCrewAddr(job.address);
     let hit = seenAddr.get(key);
     if (hit === undefined) {
-      try { hit = await geocodeAddress(job.address, cfg, fetchImpl, sleep); }
-      catch { hit = null; }
-      if (hit && !geocodeIsPrecise(hit)) hit = null;
+      try {
+        const qld = await searchQld(job.address, fetchImpl);
+        if (qld && qld.auto && qld.auto.source === "qld-globe") hit = qld.auto;
+      } catch { hit = null; }
       if (!hit) {
-        try {
-          const qld = await searchQld(job.address, fetchImpl);
-          if (qld && qld.auto) hit = qld.auto;
-        } catch { hit = null; }
+        try { hit = await geocodeAddress(job.address, cfg, fetchImpl, sleep); }
+        catch { hit = null; }
+        if (hit && !geocodeIsPrecise(hit)) hit = null;
+        if (hit) hit = { ...hit, source: hit.source || "nominatim" };
       }
       if (!hit || !Number.isFinite(+hit.lat) || !Number.isFinite(+hit.lng) || Math.abs(+hit.lat) > 90 || Math.abs(+hit.lng) > 180) hit = null;
       seenAddr.set(key, hit);
