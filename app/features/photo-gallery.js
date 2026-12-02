@@ -95,8 +95,55 @@ function photoErrorText(error) {
   const code = safeStorageCode(error);
   return code ? `Couldn't load photos (${code}).` : "Couldn't load photos.";
 }
+// A photo whose bytes arrive but can't be shown. Codes are fixed words, never server text.
+const PHOTO_CODE = /^photo-[a-z]{2,20}$/;
+const PHOTO_REASON = {
+  "photo-empty": "the file is empty",
+  "photo-heic": "HEIC isn't supported",
+  "photo-notimage": "the file isn't a photo",
+  "photo-corrupt": "the file is damaged",
+};
+export function photoErrorCode(error) {
+  const raw = error && typeof error === "object" && "code" in error ? error.code : error;
+  const value = String(raw || "").trim();
+  return PHOTO_CODE.test(value) ? value : storageErrorCode(error);
+}
 export function photoFailureText(error) {
-  return photoErrorText(storageErrorCode(error));
+  const code = photoErrorCode(error);
+  if (PHOTO_CODE.test(code)) return `Couldn't show this photo${PHOTO_REASON[code] ? ` (${PHOTO_REASON[code]})` : ""}.`;
+  return photoErrorText(code);
+}
+
+/**
+ * What the first bytes of a downloaded object really are. The listing trusts the stored
+ * content type; this does not. A 200 that carries an HTML or JSON body, an empty body,
+ * or a HEIC file renders as a broken-image tile, so name it instead.
+ */
+export function sniffPhotoBytes(input) {
+  const b = input instanceof Uint8Array ? input : new Uint8Array(input || []);
+  if (!b.length) return { kind: "empty", type: "" };
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { kind: "image", type: "image/jpeg" };
+  if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return { kind: "image", type: "image/png" };
+  if (b.length >= 6 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) return { kind: "image", type: "image/gif" };
+  if (b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return { kind: "image", type: "image/webp" };
+  if (b.length >= 12 && b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70) {
+    const brand = String.fromCharCode(b[8], b[9], b[10], b[11]).toLowerCase();
+    if (/^(heic|heix|hevc|hevx|heim|heis|mif1|msf1)$/.test(brand)) return { kind: "heic", type: "image/heic" };
+  }
+  const head = String.fromCharCode(...b.slice(0, 16)).trimStart().toLowerCase();
+  if (head.startsWith("<") ) return { kind: "markup", type: "" };
+  if (head.startsWith("{") || head.startsWith("[")) return { kind: "json", type: "" };
+  if (head.startsWith("%pdf")) return { kind: "pdf", type: "application/pdf" };
+  return { kind: "unknown", type: "" };
+}
+
+/** ok:true carries the real image type. Otherwise a photo-* code for photoFailureText. */
+export function photoBytesVerdict(input) {
+  const seen = sniffPhotoBytes(input);
+  if (seen.kind === "image") return { ok: true, type: seen.type, kind: seen.kind };
+  if (seen.kind === "empty") return { ok: false, code: "photo-empty", kind: seen.kind };
+  if (seen.kind === "heic") return { ok: false, code: "photo-heic", kind: seen.kind };
+  return { ok: false, code: "photo-notimage", kind: seen.kind };
 }
 
 /** Empty cloud list. The emailed count is history, not a promise of thumbnails. */
