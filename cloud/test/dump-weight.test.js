@@ -229,7 +229,7 @@ test("the shell, rules and function name this change", () => {
   const rules = readFileSync(new URL("../firestore.production.rules", import.meta.url), "utf8");
   const index = readFileSync(new URL("../functions/index.js", import.meta.url), "utf8");
   const migration = readFileSync(new URL("../MIGRATION.md", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v207-weather-onsite/);
+  assert.match(sw, /callup-shell-v208-3d-site/);
   assert.match(sw, /features\/dump-weight\.js/);
   assert.match(app, /dumpedWeightDetailHtml/);
   assert.match(app, /dumpedWeightChipHtml/);

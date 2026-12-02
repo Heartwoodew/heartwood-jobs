@@ -830,7 +830,20 @@ export function qldPanelHtml({ office, job } = {}) {
     <button type="button" class="sm-btn" data-qld-measure>Measure</button>
     <button type="button" class="sm-btn" data-qld-sentinel>Weather onsite</button>
     <button type="button" class="sm-btn" data-qld-3d>3D site</button>
-    <canvas class="qld-3d" data-qld-3d-view hidden width="480" height="280"></canvas>
+    <div class="qld-3d-wrap" data-qld-3d-wrap hidden>
+      <canvas class="qld-3d" data-qld-3d-view width="640" height="400"></canvas>
+      <div class="qld-3d-bar">
+        <button type="button" class="sm-btn" data-qld-3d-reset>Reset view</button>
+        <button type="button" class="sm-btn" data-qld-3d-yaw="-1">Rotate left</button>
+        <button type="button" class="sm-btn" data-qld-3d-yaw="1">Rotate right</button>
+        <button type="button" class="sm-btn" data-qld-3d-pitch="-1">Tilt up</button>
+        <button type="button" class="sm-btn" data-qld-3d-pitch="1">Tilt down</button>
+        <label class="qld-3d-exag">Height <input type="range" min="1" max="4" step="0.5" value="1.5" data-qld-3d-exag></label>
+        <label class="qld-3d-contour"><input type="checkbox" data-qld-3d-contours checked> Contours</label>
+      </div>
+      <p class="sub qld-3d-hint">Drag to pan. Scroll or pinch to zoom. Right-drag or two fingers to rotate and tilt.</p>
+      <p class="qld-3d-credit" data-qld-3d-credit></p>
+    </div>
     <p class="qld-tool" data-qld-tool></p>
     <p class="qld-rain" data-qld-rain></p>
     <img class="qld-sentinel" data-qld-sentinel-img alt="Weather onsite preview" hidden>

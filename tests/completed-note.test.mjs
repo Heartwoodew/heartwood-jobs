@@ -6,7 +6,7 @@ import { completionNoteField, completionNoteText, jobCompleted, stripMoney } fro
 const app = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../app/styles.css", import.meta.url), "utf8");
 const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
-const SHELL = "callup-shell-v207-weather-onsite";
+const SHELL = "callup-shell-v208-3d-site";
 
 const chip = app.slice(app.indexOf("function dispatchChip"), app.indexOf("function inviteDisplayNow"));
 const admin = app.slice(app.indexOf("function renderAdmin()"), app.indexOf("// A drop uses the same save"));

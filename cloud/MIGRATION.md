@@ -1,3 +1,17 @@
+## Higher detail 3D site (v208)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+On an existing job the office 3D site control sits on the Site tab, in the same panel as Weather onsite. A new job still shows that panel on the form, because that form has no tabs. Crew keep their Site tab for the map, the rain line and the access note, and do not get the 3D tools.
+
+The button draws a shaded surface instead of a sparse wireframe. It asks the public Queensland DEM (the same QldDem service site inspect already uses) for one 128 by 128 float grid, about 160 m across the pin, so the samples are about 1.4 m and come from the 1 m LiDAR where the State holds it. The request has no API key, waits at most 12 seconds, and is reused for the same pin. `USE_QLD_DEM` in `app/features/site-terrain.js` is the switch. It defaults to on. Set it to false and the view uses one AWS Open Data Terrarium tile instead. If the Queensland grid does not come back while the switch is on, that Terrarium tile is the fallback, and if that fails too the aerial map stays as it is and the panel says terrain is unavailable.
+
+Drag pans, the wheel and a pinch zoom, and a right-drag or a two-finger drag rotates and tilts. Rotate, tilt and Reset view buttons are there for a phone. A height slider exaggerates the vertical, and contour lines can be turned off. The job pin, the tip or stockpile marker, and the lot outline stay on the surface. No prices.
+
+Service worker for this change is `callup-shell-v208-3d-site`.
+
+No rules change. No functions deploy. No index change.
+
 ## Weather onsite label (v207)
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.

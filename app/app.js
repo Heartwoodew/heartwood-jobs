@@ -108,7 +108,7 @@ import { formatMeasure } from "./features/site-measure.js";
 import { straightRuns } from "./features/site-routes.js";
 import { forecastUrl, rainCacheKey, rainHelpText, summariseForecast, RAIN_CACHE_MS, MET_CREDIT } from "./features/site-weather.js";
 import { lotBox, searchBody, pickScene, STAC_SEARCH, COPERNICUS_CREDIT } from "./features/site-satellite.js";
-import { terrainTile, tilePixel, drawTerrain, decodeTerrarium, TERRAIN_CREDIT } from "./features/site-terrain.js";
+import { loadSiteElevation, mountSiteView, elevationAt } from "./features/site-terrain.js";
 import {
   clientErrorPayload, clientErrorScreen, clientErrorText, clientErrorWorthSending, clientErrorWriteDenied, clientErrorsHtml, createClientErrorGate,
 } from "./features/client-errors.js";
@@ -269,7 +269,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v207-weather-onsite";
+let SHELL_VERSION = "callup-shell-v208-3d-site";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -6479,37 +6479,38 @@ function bindSiteTools(form) {
   const view3d = panel.querySelector("[data-qld-3d]");
   if (view3d && view3d.dataset.bound !== "1") {
     view3d.dataset.bound = "1";
-    view3d.onclick = () => {
+    view3d.onclick = async () => {
       const map = ui.jobSiteMap;
       const canvas = panel.querySelector("[data-qld-3d-view]");
-      if (!map || !canvas) { if (tool) tool.textContent = "Check the address first, then open 3D."; return; }
+      const wrap = panel.querySelector("[data-qld-3d-wrap]");
+      const credit = panel.querySelector("[data-qld-3d-credit]");
+      if (!map || !canvas || !wrap) { if (tool) tool.textContent = "Check the address first, then open 3D."; return; }
       const c = map.getCenter();
-      const tile = terrainTile(c.lat, c.lng, 12);
-      if (!tile) return;
       view3d.disabled = true;
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      img.onload = () => {
-        const sample = document.createElement("canvas");
-        sample.width = 64; sample.height = 64;
-        const sx = sample.getContext("2d");
-        sx.drawImage(img, 0, 0, 64, 64);
-        const pixels = sx.getImageData(0, 0, 64, 64).data;
-        canvas.hidden = false;
-        canvas.width = 480; canvas.height = 280;
-        const pin = tilePixel(c.lat, c.lng, tile);
-        const ring = (ui.jobRings || []).flat().map(pair => tilePixel(pair[0], pair[1], tile)).filter(Boolean);
-        const drawn = drawTerrain(canvas.getContext("2d"), pixels, 64, pin, ring);
-        if (tool) tool.textContent = drawn && drawn.pinElev != null
-          ? `About ${Math.round(drawn.pinElev)} m at the pin. ${TERRAIN_CREDIT}`
-          : TERRAIN_CREDIT;
+      if (tool) tool.textContent = "Loading terrain…";
+      const markers = [{ lat: c.lat, lng: c.lng, kind: "pin" }];
+      if (ui.jobTip && Number.isFinite(+ui.jobTip.lat) && Number.isFinite(+ui.jobTip.lng)) {
+        markers.push({ lat: +ui.jobTip.lat, lng: +ui.jobTip.lng, kind: "tip" });
+      }
+      for (const ring of ui.jobRings || []) {
+        markers.push({ kind: "ring", points: ring.map(pair => ({ lat: pair[0], lng: pair[1] })) });
+      }
+      try {
+        const grid = await loadSiteElevation(c.lat, c.lng, (url, init) => fetch(url, init));
+        if (!grid) throw new Error("terrain");
+        wrap.hidden = false;
+        const elev = elevationAt(grid, c.lat, c.lng);
+        const line = (elev == null ? "" : `About ${Math.round(elev)} m at the pin. `) + (grid.credit || "");
+        if (credit) credit.textContent = line;
+        if (tool) tool.textContent = "";
+        mountSiteView(canvas, grid, markers);
+      } catch {
+        wrap.hidden = true;
+        if (credit) credit.textContent = "";
+        if (tool) tool.textContent = "Terrain is unavailable. The aerial map is unchanged.";
+      } finally {
         view3d.disabled = false;
-      };
-      img.onerror = () => {
-        if (tool) tool.textContent = "Terrain tiles are unavailable. The aerial map is unchanged.";
-        view3d.disabled = false;
-      };
-      img.src = tile.url;
+      }
     };
   }
   const rainEl = panel.querySelector("[data-qld-rain]");
