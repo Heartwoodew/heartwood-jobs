@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { planJobPhotoMirrors, resolveMembership, canReadObject, listedJobPhoto, JOB_PHOTO_MIMES, storageErrorCode, summarizePhotoListing } from "../../app/features/cloud-storage.js";
 import { SCHEDULING_APPROVED, operationalExpiresAfter } from "../../app/features/cloud-retention.js";
 import { buildOperationalExport } from "../../app/features/cloud-retention.js";
-import { buildJobGallery, stampExpiresAfter, galleryExportPhotos, photoSlotHtml, galleryHtml, cloudEmptyCopy, lightboxHtml, photoGridHtml } from "../../app/features/photo-gallery.js";
+import { buildJobGallery, stampExpiresAfter, galleryExportPhotos, photoSlotHtml, galleryHtml, cloudEmptyCopy, lightboxHtml, photoGridHtml, photoBytesVerdict, sniffPhotoBytes, photoErrorCode, photoFailureText } from "../../app/features/photo-gallery.js";
 
 const staff = resolveMembership({ uid: "op1", profile: { role: "operator", name: "Sam" } });
 const stranger = resolveMembership({ uid: "idle", profile: { role: "operator", name: "Idle" } });
@@ -329,10 +329,59 @@ test("gallery code does not schedule deletion or rewrite retention anchors", () 
   assert.match(leaveDownload, /getDownloadURL/);
   assert.doesNotMatch(app.slice(0, app.indexOf("async function downloadLeaveCert")), /getDownloadURL/);
 
-  assert.match(readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8"), /callup-shell-v203-completed-note/);  const mirror = app.slice(app.indexOf("async function mirrorJobPhotos"), app.indexOf("function galleryNow"));
+  assert.match(readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8"), /callup-shell-v205-photo-restore/);  const mirror = app.slice(app.indexOf("async function mirrorJobPhotos"), app.indexOf("function galleryNow"));
   assert.match(mirror, /cloudPhotosAt/);
   assert.match(app, /stampExpiresAfter\(/);
   assert.match(app, /buildJobGallery\(/);
   assert.doesNotMatch(gallery, /updateDoc|setDoc|uploadBytes|deleteObject|SCHEDULING_APPROVED = true/);
   assert.match(readFileSync(new URL("../../app/features/cloud-retention.js", import.meta.url), "utf8"), /export const SCHEDULING_APPROVED = false/);
+});
+
+const bytes = (...n) => Uint8Array.from(n);
+const ascii = t => Uint8Array.from(Buffer.from(t));
+
+test("downloaded bytes are checked, so a non-image body names itself instead of a broken tile", () => {
+  assert.deepEqual(photoBytesVerdict(bytes(0xff, 0xd8, 0xff, 0xe0, 0, 16)), { ok: true, type: "image/jpeg", kind: "image" });
+  assert.equal(photoBytesVerdict(bytes(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)).type, "image/png");
+  assert.equal(photoBytesVerdict(ascii("RIFF\u0001\u0002\u0003\u0004WEBPVP8 ")).type, "image/webp");
+  assert.equal(photoBytesVerdict(ascii("GIF89a\u0001\u0000")).type, "image/gif");
+  assert.deepEqual(photoBytesVerdict(new Uint8Array(0)), { ok: false, code: "photo-empty", kind: "empty" });
+  assert.equal(photoBytesVerdict(ascii("<!doctype html><html>")).code, "photo-notimage");
+  assert.equal(sniffPhotoBytes(ascii("<!doctype html><html>")).kind, "markup");
+  assert.equal(sniffPhotoBytes(ascii('{"error":{"code":403}}')).kind, "json");
+  assert.equal(photoBytesVerdict(ascii("\u0000\u0000\u0000\u0018ftypheic\u0000\u0000")).code, "photo-heic");
+  assert.equal(photoBytesVerdict(ascii("%PDF-1.7 stuff here")).code, "photo-notimage");
+  assert.equal(photoBytesVerdict(undefined).code, "photo-empty");
+});
+
+test("photo failure text keeps fixed words and still handles storage codes", () => {
+  assert.equal(photoErrorCode({ code: "photo-notimage" }), "photo-notimage");
+  assert.equal(photoErrorCode({ code: "storage/unauthorized" }), "storage/unauthorized");
+  assert.equal(photoErrorCode({ code: "<img onerror=x>" }), "storage/unknown");
+  assert.equal(photoFailureText("photo-heic"), "Couldn't show this photo (HEIC isn't supported).");
+  assert.equal(photoFailureText({ code: "photo-notimage" }), "Couldn't show this photo (the file isn't a photo).");
+  assert.equal(photoFailureText("photo-corrupt"), "Couldn't show this photo (the file is damaged).");
+  assert.equal(photoFailureText("photo-zzz"), "Couldn't show this photo.");
+  assert.equal(photoFailureText("storage/unauthorized"), "Couldn't load photos (storage/unauthorized).");
+  assert.equal(photoFailureText("raw server text with <b>"), "Couldn't load photos (storage/unknown).");
+  const html = photoGridHtml({ photos: [{ path: "tenants/heartwood/jobs/j/photos/pa", failed: true, error: "photo-notimage" }] });
+  assert.match(html, /perr/);
+  assert.match(html, /the file isn&#39;t a photo/);
+  assert.doesNotMatch(html, /<img/);
+  const css = readFileSync(new URL("../../app/styles.css", import.meta.url), "utf8");
+  assert.match(css, /\[data-photo-grid\] \.pth\.perr\{[^}]*background:#f6dcdc/);
+  assert.match(css, /\.pgal \.pth\.perr\{[^}]*background:#f6dcdc/);
+});
+
+test("app wires the byte check before a blob URL and keeps one bad photo out of the export", () => {
+  const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
+  const blobFn = app.slice(app.indexOf("async function blobForPhoto"), app.indexOf("async function thumbUrlFor"));
+  assert.match(blobFn, /photoBytesVerdict\(head\)/);
+  assert.ok(blobFn.indexOf("photoBytesVerdict") < blobFn.indexOf("URL.createObjectURL"));
+  const thumb = app.slice(app.indexOf("async function thumbUrlFor"), app.indexOf("function loadThumb"));
+  assert.match(thumb, /urlDecodes\(ui\.photoUrls\[path\]\)/);
+  assert.ok(thumb.indexOf("urlDecodes") < thumb.indexOf("ui.photoThumbs[path] = ui.photoUrls[path]"));
+  assert.match(app, /const code = photoErrorCode\(e\);/);
+  const dl = app.slice(app.indexOf("async function downloadGalleryCopy"), app.indexOf("function mirrorReceipt"));
+  assert.match(dl, /catch \{ skipped \+= 1; \}/);
 });
