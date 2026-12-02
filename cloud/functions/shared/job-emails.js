@@ -199,7 +199,7 @@ export function emailsSectionHtml(job, moneyDoc, { showMoney = false, esc = escH
   const body = rows.length
     ? rows.slice().reverse().map(entry => `<div class="jemail">${esc(emailActivityLine(entry))}</div>`).join("")
     : `<p class="muted sub">No emails from this job yet.</p>`;
-  return `<section class="jemails"><h4>Emails</h4>${body}</section>`;
+  return `<section class="jemails" data-job-emails><h4>Emails</h4>${body}</section>`;
 }
 
 export async function rememberJobEmail(deps, { jobId, companyId, entry } = {}) {

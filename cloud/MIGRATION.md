@@ -15,6 +15,17 @@ After review, and only when the owner says merge:
 1. Firestore rules, the same isolated dry-run as the other rules sections, then without `--dry-run`.
 2. Functions `sendJobEmail`, `sendCustomerQuote` and `sendCertificateEmail` only. No other function.
 3. Hosting, from a fresh clone of the merge commit, so phones pick up `callup-shell-v209-job-emails`.
+## Weather onsite label (v207)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+The job site tools button that loads the latest scene is labelled Weather onsite. The preview alt text and the status lines that titled that tool Sentinel-2 use the same label. The Copernicus credit on a loaded scene is unchanged. The scene request is unchanged.
+
+On an existing job, the office job card puts that panel on a Site tab, next to Details and Photos. The address, the verified note and Get directions stay on the job. A new job still shows the panel on the form, because that form has no tabs. The crew job screen has the same Site tab for the map they already had, the rain line and the access note. Crew do not get the office tools. Get directions stays on the job actions.
+
+Service worker for this change is `callup-shell-v207-weather-onsite`.
+
+No rules change. No functions deploy. No index change.
 
 ## Queensland Globe auto-verify (v206)
 
