@@ -1,3 +1,18 @@
+## QLD hash and St No street numbers (v213)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+Two stored addresses stopped auto-pinning after v211 even though the lot and the street number are different, so the equal-number rule did not apply. "Lot 3 Eagle Street #7 Plainland" left `#7` on the suburb, which became locality "7 Plainland", and stored only lot 3. "Lot No 69 St No 9 GOLDENRAY STREET REDBANK PLAINS" left "St No 9" on the street name, and stored only lot 69. The v211 check then refused the locator hit for street 7 or street 9, because that number was not the lot, and the job stayed ambiguous. `#7` and `St No 9` are now the street number. The query is lot 3 and street 7 on Eagle Street, Plainland, and lot 69 and street 9 on Goldenray Street, Redbank Plains. "Lot 60 (60) Peony Lane, Deebing Heights" still requires 60 and does not pin 62 Peony Lane.
+
+Service worker for this change is `callup-shell-v213-qld-street-no`.
+
+No rules change. No index change.
+
+Deploy, after review, from a fresh clone of the merge commit. Do not deploy rules. Do not deploy from `cloud/`.
+
+1. Functions. Copy `cloud/functions` (it includes `shared/qld-globe.js`) into a fresh isolated functions folder, run `npm ci` there, and deploy only `qldGlobeVerify`: `firebase deploy --only functions:qldGlobeVerify --project heartwood-9f37f`. No other function.
+2. Hosting, from that same commit, so phones pick up `callup-shell-v213-qld-street-no`.
+
 ## Restore photo check (v212)
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.

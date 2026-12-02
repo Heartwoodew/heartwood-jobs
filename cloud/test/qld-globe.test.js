@@ -213,7 +213,7 @@ test("only the office gets the check panel, and crew stay on the existing direct
   assert.match(app, /function confirmQldJob/);
   assert.match(app, /shouldAutoVerify\(j, data\.address\)/);
   assert.match(app, /data-qld-layer/);
-  assert.match(sw, /callup-shell-v212-photo-restore-verify/);
+  assert.match(sw, /callup-shell-v213-qld-street-no/);
   assert.match(sw, /features\/qld-globe\.js/);
   assert.doesNotMatch(sw, /spatial-gis|spatial-img|qldglobe|openstreetmap/i);
   assert.match(sw, /if \(!sameOrigin && !sdk\) return/);
@@ -512,6 +512,85 @@ test("the same lot and street number still requires that number, and a neighbour
   assert.equal(eagle.auto.streetNumber, "7");
   assert.equal(eagle.auto.label, "7 Eagle Street Brisbane QLD");
   assert.equal(buildVerifyPatch("Lot 3 (7) Eagle St", eagle, "2026-12-02T00:00:00.000Z").geo.lotPlan, "3SP111");
+});
+
+test("a hash or St No street number is not the lot, and still pins that house", async () => {
+  const plainland = parsePlaceQuery("Lot 3 Eagle Street #7 Plainland");
+  assert.equal(plainland.lotWord, "3");
+  assert.equal(plainland.number, "7");
+  assert.equal(plainland.streetName, "Eagle");
+  assert.equal(plainland.locality, "Plainland");
+  assert.equal(addressWhere(plainland), "UPPER(locality)='PLAINLAND' AND UPPER(street_name)='EAGLE' AND lot='3' AND street_number='7'");
+
+  const golden = parsePlaceQuery("Lot No 69 St No 9 GOLDENRAY STREET REDBANK PLAINS");
+  assert.equal(golden.lotWord, "69");
+  assert.equal(golden.number, "9");
+  assert.equal(golden.streetName, "GOLDENRAY");
+  assert.equal(golden.locality, "REDBANK PLAINS");
+  assert.equal(addressWhere(golden), "UPPER(locality)='REDBANK PLAINS' AND UPPER(street_name)='GOLDENRAY' AND lot='69' AND street_number='9'");
+
+  const decode = url => decodeURIComponent(String(url).replace(/\+/g, " "));
+  const plainlandHit = await searchQld("Lot 3 Eagle Street #7 Plainland", async url => {
+    const text = decode(url);
+    if (text.includes("findAddressCandidates")) {
+      return jsonResponse({
+        candidates: [{
+          address: "7 Eagle Street, Plainland, Queensland",
+          score: 98.2,
+          location: { x: 152.416, y: -27.566 },
+          attributes: { Match_addr: "7 Eagle Street, Plainland, Queensland", Addr_type: "PointAddress", Score: 98.2, City: "Plainland", AddNum: "7" },
+        }],
+      });
+    }
+    if (text.includes("UPPER(locality)='PLAINLAND'") && text.includes("street_number='7'") && text.includes("lot='3'") && !text.includes("7 PLAINLAND")) {
+      return jsonResponse({
+        features: [{
+          attributes: {
+            lot: "3", plan: "SP200", lotplan: "3SP200",
+            address: "7 Eagle Street Plainland QLD", locality: "Plainland",
+            street_number: "7", street_name: "Eagle",
+            latitude: -27.566, longitude: 152.416,
+          },
+        }],
+      });
+    }
+    return jsonResponse({ features: [] });
+  });
+  assert.equal(plainlandHit.auto.lot, "3");
+  assert.equal(plainlandHit.auto.streetNumber, "7");
+  assert.equal(plainlandHit.auto.lotPlan, "3SP200");
+  assert.equal(buildVerifyPatch("Lot 3 Eagle Street #7 Plainland", plainlandHit, "2026-12-02T00:00:00.000Z").geoStatus, "verified");
+
+  const goldenHit = await searchQld("Lot No 69 St No 9 GOLDENRAY STREET REDBANK PLAINS", async url => {
+    const text = decode(url);
+    if (text.includes("findAddressCandidates")) {
+      return jsonResponse({
+        candidates: [{
+          address: "9 Goldenray Street, Redbank Plains, Queensland",
+          score: 97.4,
+          location: { x: 152.86, y: -27.65 },
+          attributes: { Match_addr: "9 Goldenray Street, Redbank Plains, Queensland", Addr_type: "PointAddress", Score: 97.4, City: "Redbank Plains", AddNum: "9" },
+        }],
+      });
+    }
+    if (text.includes("UPPER(street_name)='GOLDENRAY'") && text.includes("street_number='9'") && text.includes("lot='69'") && !text.includes("ST NO 9")) {
+      return jsonResponse({
+        features: [{
+          attributes: {
+            lot: "69", plan: "SP300", lotplan: "69SP300",
+            address: "9 Goldenray Street Redbank Plains QLD", locality: "Redbank Plains",
+            street_number: "9", street_name: "Goldenray",
+            latitude: -27.65, longitude: 152.86,
+          },
+        }],
+      });
+    }
+    return jsonResponse({ features: [] });
+  });
+  assert.equal(goldenHit.auto.lot, "69");
+  assert.equal(goldenHit.auto.streetNumber, "9");
+  assert.equal(goldenHit.auto.lotPlan, "69SP300");
+  assert.equal(buildVerifyPatch("Lot No 69 St No 9 GOLDENRAY STREET REDBANK PLAINS", goldenHit, "2026-12-02T00:00:00.000Z").geoStatus, "verified");
 });
 
 test("the background check does not overwrite a manual pin or a test company", async () => {

@@ -46,6 +46,8 @@ const POINT_TYPES = new Set(["PointAddress", "StreetAddress", "Subaddress", "Str
 const LOTPLAN_RE = /\b(\d{1,5})([A-Za-z]{2,3})(\d{3,7})\b/;
 const LOT_ON_PLAN_RE = /\blot\s*(?:no\.?\s*)?(\d{1,5}[a-z]?)\s*(?:on\s+)?([a-z]{2,3}\d{3,7})\b/i;
 const PAREN_NUM_RE = /\((\d{1,5}[a-z]?)\)/i;
+const HASH_NUM_RE = /#\s*(\d{1,5}[a-z]?)\b/i;
+const ST_NO_RE = /\b(?:street|st)\.?\s+no\.?\s*(\d{1,5}[a-z]?)\b/i;
 const COARSE_GEO = new Set(["road", "street", "suburb", "locality", "city", "town", "village", "hamlet", "municipality", "county", "state", "neighbourhood", "neighborhood", "quarter", "residential", "poi"]);
 const LOT_WORD_RE = /\blot\s*(?:no\.?\s*)?(\d{1,5}[a-z]?)\b/i;
 const STREET_TYPES = {
@@ -302,6 +304,8 @@ export function parsePlaceQuery(raw) {
     ? (lotplanMatch[1] + lotplanMatch[2] + lotplanMatch[3]).toUpperCase()
     : spacedPlan ? (spacedPlan[1] + spacedPlan[2]).toUpperCase() : "";
   const parenNumber = (cleaned.match(PAREN_NUM_RE) || [])[1];
+  const hashNumber = (cleaned.match(HASH_NUM_RE) || [])[1];
+  const stNoNumber = (cleaned.match(ST_NO_RE) || [])[1];
   const lotMatch = cleaned.match(LOT_WORD_RE);
   const lotWord = lotMatch ? lotMatch[1].toUpperCase() : "";
   const parts = cleaned.split(",").map(s => s.trim()).filter(Boolean);
@@ -311,13 +315,15 @@ export function parsePlaceQuery(raw) {
     locality = parts[parts.length - 1];
     street = parts.slice(0, -1).join(" ");
   }
-  street = street.replace(LOT_ON_PLAN_RE, " ").replace(LOT_WORD_RE, " ").replace(LOTPLAN_RE, " ").replace(PAREN_NUM_RE, " ").replace(/\s+/g, " ").trim();
+  street = street.replace(LOT_ON_PLAN_RE, " ").replace(LOT_WORD_RE, " ").replace(LOTPLAN_RE, " ").replace(PAREN_NUM_RE, " ").replace(HASH_NUM_RE, " ").replace(ST_NO_RE, " ").replace(/\s+/g, " ").trim();
   let number = "";
   const num = street.match(/^(\d{1,5}[a-z]?)\s+(.+)$/i);
   if (num) {
     number = num[1].toUpperCase();
     street = num[2];
   } else if (parenNumber) number = String(parenNumber).toUpperCase();
+  else if (hashNumber) number = String(hashNumber).toUpperCase();
+  else if (stNoNumber) number = String(stNoNumber).toUpperCase();
   const words = street.split(" ").filter(Boolean);
   let typeAt = -1;
   for (let i = 0; i < words.length; i++) {

@@ -167,7 +167,7 @@ test("clean-up never runs on a schedule and the page hides it from non-admins", 
   assert.match(app, /Find old jobs/);
   assert.match(app, /Type <b>/);
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v212-photo-restore-verify/);
+  assert.match(sw, /callup-shell-v213-qld-street-no/);
   assert.match(sw, /features\/job-cleanup\.js/);
 });
 
