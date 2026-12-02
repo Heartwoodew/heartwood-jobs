@@ -110,8 +110,8 @@ test("foreman SWMS catalogue starts empty and does not rewrite the Heartwood lis
 test("the shell version is the civil foreman shell", () => {
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v211-civil-foreman/);
-  assert.match(app, /callup-shell-v211-civil-foreman/);
+  assert.match(sw, /callup-shell-v214-civil-foreman/);
+  assert.match(app, /callup-shell-v214-civil-foreman/);
   assert.match(sw, /features\/foreman-dispatch\.js/);
   assert.match(app, /foremanBoardRows/);
   assert.doesNotMatch(app, /Expired ticket or insurance/);

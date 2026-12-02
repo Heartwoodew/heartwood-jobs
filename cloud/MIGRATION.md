@@ -10,9 +10,55 @@ Staff is labelled Subcontractors only in this mode. The same screen lists crew a
 
 New field tools: guide, calculators, QA logs on a job (CSV and print), and a quiz. Safety keeps incidents and adds civil daily checks, plant prestarts, permits and toolbox prompts. The SWMS list is an empty catalogue titled "Awaiting employer SWMS". Heartwood's official SWMS documents are not changed. No SWMS body text is invented.
 
-Service worker for this change is `callup-shell-v211-civil-foreman`.
+Service worker for this change is `callup-shell-v214-civil-foreman`.
 
 Rules change is `cloud/firestore.production.rules` only: `companies/{companyId}/foreman/{docId}`. Do not publish `cloud/emulator/firestore.rules`. No functions deploy. No index change. Chat push skips a company whose foreman settings document is enabled. There is no scheduled job-invoice worker in this repo; the phone no longer queues Xero checks or drafts while the mode is on.
+
+## QLD hash and St No street numbers (v213)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+Two stored addresses stopped auto-pinning after v211 even though the lot and the street number are different, so the equal-number rule did not apply. "Lot 3 Eagle Street #7 Plainland" left `#7` on the suburb, which became locality "7 Plainland", and stored only lot 3. "Lot No 69 St No 9 GOLDENRAY STREET REDBANK PLAINS" left "St No 9" on the street name, and stored only lot 69. The v211 check then refused the locator hit for street 7 or street 9, because that number was not the lot, and the job stayed ambiguous. `#7` and `St No 9` are now the street number. The query is lot 3 and street 7 on Eagle Street, Plainland, and lot 69 and street 9 on Goldenray Street, Redbank Plains. "Lot 60 (60) Peony Lane, Deebing Heights" still requires 60 and does not pin 62 Peony Lane.
+
+Service worker for this change is `callup-shell-v213-qld-street-no`.
+
+No rules change. No index change.
+
+Deploy, after review, from a fresh clone of the merge commit. Do not deploy rules. Do not deploy from `cloud/`.
+
+1. Functions. Copy `cloud/functions` (it includes `shared/qld-globe.js`) into a fresh isolated functions folder, run `npm ci` there, and deploy only `qldGlobeVerify`: `firebase deploy --only functions:qldGlobeVerify --project heartwood-9f37f`. No other function.
+2. Hosting, from that same commit, so phones pick up `callup-shell-v213-qld-street-no`.
+
+## Restore photo check (v212)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+Restore photos (no stamp) was leaving some files as 9-byte objects with content type image/jpeg. The gallery showed a broken tile (`photo-notimage kind=unknown type=image/jpeg size=9`). Only some of a batch rendered, and choosing the same photos again created another object, because each restore used a new random name.
+
+`uploadBytesResumable` in Firebase JS 10.14.1 stores the 9-byte text `undefined` when the value is not a Blob, Uint8Array or ArrayBuffer. The multipart upload builds `new Blob([header, missingPart, footer])`, and the Blob constructor stringifies a missing part with `String(undefined)`. The file input was removed before the photo bytes were copied, so the File from that input could be detached before the upload. Restore does not convert HEIC and does not draw the photo onto a canvas.
+
+The chosen files are now read in full while the input is still on the page. The upload is a new File built from those bytes. The object name is `p` plus the first 16 hex characters of the SHA-256 of those bytes, so a second restore of the same file hits the same object. If that object is already the same size, it is left as it is. If the size does not match, it is overwritten. After the upload, the stored size must equal the file size. The toast that stays on screen names any file that failed.
+
+A stored photo smaller than 64 bytes is not shown. An admin sees how many unreadable photos were hidden. Crew do not see that note. The objects stay in Storage. This does not delete them.
+
+Service worker for this change is `callup-shell-v212-photo-restore-verify`.
+
+No rules change. No functions deploy. No index change. Hosting is what phones pick up. `cloud/functions/shared/cloud-storage.js` is the same file as the hosting copy, so the 64-byte hide is in both. A later functions deploy would also leave those objects out of a job email. This branch does not deploy functions.
+
+## QLD lot equal to the street number (v211)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+A stored address such as "Lot 60 (60) Peony Lane, Deebing Heights" repeats one number as the lot and the street number. The address query kept the suburb and the street and dropped both numbers, so it searched the whole street. A nearby parcel, 62 Peony Lane (lot 66 on SP350906), could then be saved as the pin. When the two numbers are the same, the query now requires that lot or that street number: lot 60, or street number 60. A result whose lot and street number are both a different number is not auto-pinned. "Lot 59 (62) Peony Lane" still pins to 62 / 59SP350906. "Lot 3 (7) Eagle St" still pins to 7. The other auto-pin rules are unchanged.
+
+Service worker for this change is `callup-shell-v211-qld-lot-fix`.
+
+No rules change. No index change. The backfill script uses the same matcher. It is not a Cloud Function.
+
+Deploy, after review, from a fresh clone of the merge commit. Do not deploy rules. Do not deploy from `cloud/`.
+
+1. Functions. Copy `cloud/functions` (it includes `shared/qld-globe.js`) into a fresh isolated functions folder, run `npm ci` there, and deploy only `qldGlobeVerify`: `firebase deploy --only functions:qldGlobeVerify --project heartwood-9f37f`. No other function.
+2. Hosting, from that same commit, so phones pick up `callup-shell-v211-qld-lot-fix`.
 
 ## Jobber completed tick (v210)
 
