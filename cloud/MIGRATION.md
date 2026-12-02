@@ -32,6 +32,16 @@ When the dry run is clean, run the same command without `--dry-run`.
 
 No index deploy. No Storage rules deploy.
 
+## Completed note on the dispatch week board (v203)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+A finished job on the dispatch week board shows a Completed badge and a muted card. Under the address, the card shows the finish note: the last diary line (`log` text) saved by Complete job, or `completionNote`, `completionNotes`, `finishNote`, `completeNote`, or `completionSummary` when that field is already stored. The note is clamped to two lines. The full text is in the title. Prices are removed unless that login can already see money. Crew still cannot open the dispatch board.
+
+Service worker for this change is `callup-shell-v203-completed-note`.
+
+No rules change. No functions deploy. No index change.
+
 ## Crew map date control and legend (v202)
 
 The Home Crew card and the Crew map already had a date control, but on a narrow iPhone the native date field was squeezed off-screen (`input` is width 100% in a flex row, and the page hides horizontal overflow). God's eye had Previous / date / Next / Today in the sidebar, under a tall map on a phone. This change makes a labelled Date field, with Previous, Today and Next buttons, sit above the map on the Home Crew card, the Crew map, and God's eye. Changing the date still shows that day's jobs. Crew dots stay the current last-known positions (grey when you are not on today). There is no stored location history, so there is no trail for a past day. Prices stay off the map. Crew roles still cannot open the crew map or God's eye.
