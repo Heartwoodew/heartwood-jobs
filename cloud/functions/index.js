@@ -95,6 +95,12 @@
  * <company>-<token>@inbound.callupapp.com.au. It verifies the Svix signature,
  * matches the sender to that company's saved supervisors, and stores a draft.
  * It does not send email. DNS is not changed here. Do not deploy it from this branch.
+ *
+ * qldGlobeVerify checks a job address with Queensland Globe when the address is
+ * new or changed and the job has no pin for that address. It writes geo,
+ * geoCheckedAt and geoStatus only. A manual pin or a qld-globe pin for the same
+ * address is left alone. TEST and demo companies are skipped. It does not write
+ * the diary log and does not send a notification. Do not deploy from this branch.
  */
 import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onCall, onRequest, HttpsError } from "firebase-functions/v2/https";
@@ -167,6 +173,7 @@ export { pauseRetentionSweep } from "./pause-retention.js";
 // public read-only page. recurrenceOnSave and recurrenceSweep add visits for 60 days.
 export { sendCustomerQuote, publicQuotePage } from "./quote-public.js";
 export { recurrenceOnSave, recurrenceSweep } from "./recurrence-fn.js";
+export { qldGlobeVerify } from "./qld-verify.js";
 export { sendCertificateEmail } from "./certificate-email.js";
 export {
   createConnectCode,
