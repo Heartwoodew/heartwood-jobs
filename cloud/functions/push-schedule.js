@@ -11,6 +11,7 @@ import { initializeApp, getApps } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { dispatchChatPush, jobCompany, logPushException } from "./chat-push.js";
+import { chatPushAllowed } from "../../app/features/civil-mode.js";
 import {
   affectedUids, brisbaneDate, companySkipped, digestDocId, dispatchDailyChange, dispatchDailyJobs,
   scheduleFieldsChanged,
@@ -174,6 +175,9 @@ export const chatMessagePush = onDocumentCreated(
       const { tenantId, threadId } = event.params;
       ensureAdmin();
       const db = getFirestore();
+      const modeSnap = await db.collection("companies").doc(tenantId).collection("foreman").doc("settings").get();
+      const modeOn = modeSnap.exists && modeSnap.data() && modeSnap.data().enabled === true && modeSnap.data().kind === "settings";
+      if (!chatPushAllowed(modeOn)) return;
       const result = await dispatchChatPush({
         tenantId,
         threadId,

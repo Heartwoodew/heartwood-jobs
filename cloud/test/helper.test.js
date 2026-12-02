@@ -301,7 +301,7 @@ test("helper callable is hard-off and the phone has no helper UI", () => {
   assert.doesNotMatch(app, /installHelperApp|helper-ui|helperAsk|helper-launch|SpeechRecognition|speechSynthesis/);
   assert.doesNotMatch(sw, /features\/helper/);
 
-  assert.match(sw, /callup-shell-v213-qld-street-no/);  assert.doesNotMatch(css, /helper-launch|helper-panel|helper-mic|helper-speech|Ask Helper/);
+  assert.match(sw, /callup-shell-v214-civil-foreman/);  assert.doesNotMatch(css, /helper-launch|helper-panel|helper-mic|helper-speech|Ask Helper/);
   assert.match(index, /region: "australia-southeast1"/);
   assert.match(index, /helperAsk/);
   assert.match(index, /Helper is switched off/);

@@ -3825,6 +3825,38 @@ service cloud.firestore {
       allow get, list: if jcAdmin(resource.data.companyId);
       allow create, update, delete: if false;
     }
+    // END JOB CLEANUP RULES
+
+    // Civil Foreman records. Direct profile checks only. Do not call callerCompany,
+    // companyOpen or isAdmin here: those blow the 1000-expression limit on other writes.
+    match /companies/{companyId}/foreman/{docId} {
+      function foremanUser() {
+        return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+          : null;
+      }
+      function foremanInCompany() {
+        return foremanUser() != null
+          && foremanUser().get("removedAt", null) == null
+          && foremanUser().get("companyId", "") == companyId;
+      }
+      function foremanShape(d) {
+        return d.companyId == companyId
+          && d.kind is string
+          && d.kind.size() > 0
+          && d.kind.size() <= 24
+          && !d.keys().hasAny(["invoiceAmount", "quoteAmount", "poAmount", "xeroCheck", "hourly", "day"]);
+      }
+      allow read: if foremanInCompany();
+      allow create, update: if foremanInCompany()
+        && foremanShape(docData())
+        && foremanUser().get("role", "") in ["admin", "manager", "supervisor"];
+      allow create, update: if foremanInCompany()
+        && foremanShape(docData())
+        && docData().uid == request.auth.uid
+        && docData().kind in ["signon", "quiz", "plant", "hazard", "qa", "toolbox", "hazardReport"];
+      allow delete: if foremanInCompany() && foremanUser().get("role", "") == "admin";
+    }
 // END JOB CLEANUP RULES
   }
 }

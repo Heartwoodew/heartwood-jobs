@@ -1616,3 +1616,12 @@ body.operator .mrow.opj.bcol .mdesc,body.operator .mrow.opj.bcol .mtime small{co
 .jobber-chip.jobber-pending{background:#b45309}
 .jobber-chip.jobber-failed{background:#b91c1c}
 .dchip .jobber-chip,.mdc .jobber-chip{display:block;margin:2px 0 1px;font-size:10px}
+.wx-home .wx-row{display:flex;gap:8px;overflow:auto;padding:0 12px 12px}
+.wx-day{min-width:140px;background:#fff;border:1px solid var(--sm-line,#e3e6ea);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:2px}
+.cf-grid{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.cf-card{display:flex;flex-direction:column;gap:2px;padding:10px;border:1px solid var(--sm-line,#e3e6ea);border-radius:8px;background:#fff;text-align:left}
+.cf-table{width:100%;border-collapse:collapse}
+.cf-table th,.cf-table td{border-bottom:1px solid var(--sm-line,#e3e6ea);padding:6px;text-align:left;vertical-align:top}
+.dname .sub{font-weight:500}
+.dchip.expired-alloc,.mdc.expired-alloc{outline:2px solid #b91c1c}
+.radar-map{height:280px;border-radius:8px;margin-top:8px}
