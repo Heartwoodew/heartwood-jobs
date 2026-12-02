@@ -6,7 +6,7 @@ import {
   formatJobberWhen, isJobberJob, jobberChipHtml, jobberChipText, jobberPo, jobberQueueItem, jobberRef, jobberStatusPatch,
 } from "../app/features/jobber-complete.js";
 
-const SHELL = "callup-shell-v211-qld-lot-fix";
+const SHELL = "callup-shell-v213-qld-street-no";
 const app = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
 const css = readFileSync(new URL("../app/styles.css", import.meta.url), "utf8");
 const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
@@ -128,7 +128,7 @@ test("Complete job, the office form, and the offline queue all attach the tick",
   assert.match(sw, /features\/jobber-complete\.js/);
   assert.match(app, new RegExp(`let SHELL_VERSION = "${SHELL}"`));
   assert.match(ticket, new RegExp(`export const SHELL_VERSION = "${SHELL}"`));
-  assert.match(migration, /callup-shell-v211-qld-lot-fix/);
+  assert.match(migration, /callup-shell-v213-qld-street-no/);
   assert.equal(feature, shared);
   assert.match(op, /jobberStatusPatch\(j, "Done"/);
   assert.match(op, /queueWrite\(updateDoc\(ref, u\)/);
