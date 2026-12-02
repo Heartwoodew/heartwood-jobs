@@ -1567,8 +1567,15 @@ dialog.clientdlg .jf{padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
 .aerial-thumb{margin:8px 0}
 .aerial-thumb img,.qld-sentinel{width:100%;max-width:280px;height:auto;border-radius:10px;border:1px solid var(--line)}
 .aerial-thumb figcaption,.qld-tool,.qld-rain{font-size:12px;color:var(--mut);margin:4px 0}
-.qld-sentinel[hidden],.qld-3d[hidden]{display:none!important}
-.qld-3d{width:100%;max-width:480px;height:auto;border-radius:10px;border:1px solid var(--line);background:#d9e2ea}
+.qld-sentinel[hidden],.qld-3d[hidden],.qld-3d-wrap[hidden]{display:none!important}
+.qld-3d-wrap{display:flex;flex-direction:column;gap:8px;width:100%;max-width:640px;touch-action:none;overscroll-behavior:contain}
+.qld-3d{width:100%;height:320px;border-radius:10px;border:1px solid var(--line);background:#d7e2ea;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.qld-3d-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.qld-3d-bar .sm-btn{min-height:44px}
+.qld-3d-exag,.qld-3d-contour{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-size:13px;font-weight:700}
+.qld-3d-exag input{width:120px;min-height:44px}
+.qld-3d-hint{margin:0}
+.qld-3d-credit{margin:0;font-size:12px;color:var(--mut);font-weight:600}
 /* Builder colours. The left stripe and tint name the builder. Status stays a separate mark:
    Done greys the card, Quote and In progress keep a top edge, and a late job keeps its ring. */
 .bswatch{display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--bcol,#6b7684);margin:0 6px 0 0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.18);vertical-align:-1px}

@@ -1,3 +1,15 @@
+## Higher detail 3D site (v208)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+The office 3D site button draws a shaded surface instead of a sparse wireframe. It asks the public Queensland DEM (the same QldDem service site inspect already uses) for one 128 by 128 float grid, about 160 m across the pin, so the samples are about 1.3 m and come from the 1 m LiDAR where the State holds it. The request has no API key, waits at most 12 seconds, and is reused for the same pin. If that grid does not come back, one AWS Open Data Terrarium tile is the fallback, and if that fails too the aerial map stays as it is and the panel says terrain is unavailable.
+
+Drag pans, the wheel and a pinch zoom, and a right-drag or a two-finger drag rotates and tilts. Rotate, tilt and Reset view buttons are there for a phone. A height slider exaggerates the vertical, and contour lines can be turned off. The job pin, the tip or stockpile marker, and the lot outline stay on the surface. Crew still do not get this panel. No prices.
+
+Service worker for this change is `callup-shell-v208-3d-site`.
+
+No rules change. No functions deploy. No index change.
+
 ## Completed note on the dispatch week board (v203)
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
