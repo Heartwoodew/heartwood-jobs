@@ -203,6 +203,8 @@ dialog.jobcard{max-width:920px;border-radius:6px}
 .jc input,.jc select,.jc textarea{border-radius:4px;border-color:var(--sm-line)}
 .staffs{border:none;padding:0;display:grid;gap:4px}.av{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--sm-blue);color:#fff;font-size:12px;font-weight:700;flex:none}
 .diary{display:grid;gap:6px;max-height:180px;overflow:auto}.de{display:flex;gap:8px;font-size:13px}.de.sys .av{background:#9aa5b1}.de small{color:var(--sm-mut)}
+.jemails{display:grid;gap:6px;margin:8px 0}.jemails h4{margin:0}.jemail{font-size:13px;line-height:1.4}
+.jemail-sum{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;margin:2px 0;font-size:12px;line-height:1.35;color:#4b5563}
 /* operator / mobile */
 body.operator main{padding:0;max-width:560px}
 .mob{min-height:100vh;background:var(--sm-bg)}
@@ -244,7 +246,7 @@ body.operator main{padding:0;max-width:560px}
 /* ---- job photos */
 .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:6px;margin:6px 0}
 .pth{position:relative;aspect-ratio:1;background:#e8ecef;border-radius:6px;overflow:hidden;cursor:zoom-in}
-.pth img{width:100%;height:100%;object-fit:cover;display:block}.pth.perr{background:#f6dcdc}
+.pth img{width:100%;height:100%;object-fit:cover;display:block}.pth.perr{background:#f6dcdc;color:#8d1d1d}
 .pdel{position:absolute;top:3px;right:3px;width:24px;height:24px;padding:0;border-radius:50%;border:none;background:rgba(0,0,0,.6);color:#fff;font-size:12px;cursor:pointer}
 .pprog{position:relative;height:22px;background:#e8ecef;border-radius:11px;overflow:hidden;margin:6px 0}
 .pprog div{height:100%;background:#2b88d8;transition:width .2s}.pprog span{position:absolute;inset:0;text-align:center;font-size:12px;line-height:22px;font-weight:600}
@@ -949,7 +951,7 @@ button.viewphotos svg{width:22px;height:22px;display:block}
 .pgal .pgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .pgal .pth{display:block;width:100%;padding:0;border:1px solid #eadfd3;background:#efe6da;border-radius:14px;overflow:hidden;aspect-ratio:1;cursor:zoom-in}
 .pgal .pth img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
-.pgal .pth.perr{display:grid;place-items:center;padding:8px;font-size:13px;color:#7a6a5a}
+.pgal .pth.perr{display:grid;place-items:center;padding:8px;font-size:13px;color:#8d1d1d;background:#f6dcdc;border-color:#e7b4b4}
 .pgal [data-cloudexport]{width:100%;min-height:48px;margin:0 0 12px;background:#8a5a2b;border-color:#8a5a2b;color:#fff;font-weight:700;border-radius:12px}
 .pgal .pview{background:#3b2a1a}
 .pgal .pview .px{color:#f6f1ea;min-width:44px;min-height:44px}
@@ -957,7 +959,7 @@ button.viewphotos svg{width:22px;height:22px;display:block}
 [data-photo-grid]{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 12px}
 [data-photo-grid] .pth{display:block;width:100%;padding:0;border:1px solid #eadfd3;background:#efe6da;border-radius:12px;overflow:hidden;aspect-ratio:1;cursor:zoom-in}
 [data-photo-grid] .pth img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
-[data-photo-grid] .pth.perr{display:grid;place-items:center;padding:8px;font-size:12px;color:#7a6a5a;cursor:default}
+[data-photo-grid] .pth.perr{display:grid;place-items:center;padding:8px;font-size:12px;color:#8d1d1d;background:#f6dcdc;border-color:#e7b4b4;cursor:default}
 .pview{touch-action:none;z-index:1000}
 .pview .pnav{position:absolute;top:50%;transform:translateY(-50%);min-width:48px;min-height:48px;border:none;border-radius:24px;background:rgba(255,255,255,.16);color:#fff;font-size:28px;line-height:1;cursor:pointer}
 .pview .pp{left:8px}
@@ -1112,7 +1114,8 @@ body.operator .job-chat .chat-screen{height:calc(100dvh - 168px - env(safe-area-
 .chat-attach{background:#efe6da;border-color:#eadfd3;color:#3b2a1a;font-size:22px;font-weight:700}
 .chat-denied{padding:24px 16px}
 .chat-denied p{color:#5c4e42}
-.job-chat[hidden],.job-req[hidden],.det-body[hidden],.mactions[hidden]{display:none !important}
+.job-chat[hidden],.job-req[hidden],.job-site[hidden],.det-body[hidden],.mactions[hidden]{display:none !important}
+.job-site{padding:8px 16px 12px}
 .job-req{padding:4px 16px 28px}
 .req-office,.req-crew{display:grid;gap:10px}
 .req-tools,.req-add{display:flex;flex-wrap:wrap;gap:8px;align-items:end}

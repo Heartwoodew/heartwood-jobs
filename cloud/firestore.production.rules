@@ -937,17 +937,40 @@ service cloud.firestore {
             && next.requestedBy == prev.requestedBy
             && next.requestedAt == prev.requestedAt);
       }
+      function crewEmailEntry(e) {
+        return e is map
+          && e.keys().hasOnly(["type", "to", "cc", "subject", "kind", "sentBy", "sentByName", "at", "status"])
+          && e.type == "email"
+          && e.kind in ["photos", "job", "certificate", "swms", "supervisor", "incident", "completion", "other"]
+          && e.status == "opened-in-mail-app"
+          && e.sentBy == request.auth.uid
+          && e.sentByName is string && e.sentByName.size() <= 80
+          && e.subject is string && e.subject.size() <= 200
+          && !e.subject.matches("(?i).*(\\$|po exceeded|invoice amount|quote total|ex gst).*")
+          && e.to is list && e.to.size() <= 5
+          && e.cc is list && e.cc.size() <= 5
+          && e.at is string && e.at.size() <= 40;
+      }
+      function crewEmailsOk() {
+        let changed = docData().diff(prevData()).affectedKeys();
+        let prev = prevData().get("emailsSent", []);
+        let next = docData().get("emailsSent", []);
+        return !changed.hasAny(["emailsSent"])
+          || (next is list && prev is list && next.size() == prev.size() + 1 && next.size() <= 80
+              && crewEmailEntry(next[next.size() - 1]));
+      }
       allow update: if (isAdmin() && ((isSync() && syncJobUpdateOk()) || (docCompany(prevData()) == "heartwood" && docCompany(docData()) == "heartwood"
           && jobMoneyFreeUpdate()))
         && (xeroUser() || isSync() || !docData().diff(prevData()).affectedKeys().hasAny(
           ["xeroStatus", "xeroInvoiceId", "xeroInvoiceNo", "xeroError", "xeroQueuedAt"]))) || (
         // Operators and labourers, or a Heartwood supervisor assigned to that Heartwood job.
         // Same field keys only. A supervisor cannot move the job to another company.
+        // emailsSent grows by one opened-in-mail-app row. Money kinds and dollar subjects stay off the job.
         signedIn() && isAssigned(prevData())
         && (isOperator() || (isFieldSupervisor() && docCompany(prevData()) == "heartwood" && docCompany(docData()) == "heartwood"))
         && docData().diff(prevData()).affectedKeys().hasOnly(
              ["status", "log", "loads", "startedAt", "completedAt", "completedBy", "completedByName",
-              "photos", "photosEmailedAt", "photosEmailedCount", "updatedAt", "updatedBy", "jobberComplete"])
+              "photos", "photosEmailedAt", "photosEmailedCount", "emailsSent", "updatedAt", "updatedBy", "jobberComplete"])
         && crewJobberOk()
         && docData().status in ["Scheduled", "In progress", "Done"]
         && docData().updatedBy == request.auth.uid
@@ -956,6 +979,7 @@ service cloud.firestore {
         && (!("log" in docData().diff(prevData()).affectedKeys())
             || (docData().log is list && docData().log.size() <= 200
                 && docData().log.size() >= prevData().get("log", []).size()))
+        && crewEmailsOk()
       );
     }
 
@@ -1180,7 +1204,8 @@ service cloud.firestore {
     match /jobMoney/{jobId} {
       function jobMoneyOk(d, jobId) {
         return d.keys().hasOnly(["jobId", "companyId", "tenantId", "poAmount", "poAmountBasis", "poAmountSource", "quoteAmount",
-            "splitUndoPoAmount", "poLookupCandidates", "invoiceAmount", "xeroCheck", "migratedAt", "updatedAt", "updatedBy"])
+            "splitUndoPoAmount", "poLookupCandidates", "invoiceAmount", "xeroCheck", "migratedAt", "updatedAt", "updatedBy", "emailsSent"])
+          && (d.get("emailsSent", null) == null || (d.emailsSent is list && d.emailsSent.size() <= 80))
           && (d.get("poLookupCandidates", null) == null || (d.poLookupCandidates is list && d.poLookupCandidates.size() <= 50))
           && d.jobId == jobId
           && (d.get("poAmount", null) == null || d.poAmount is number)

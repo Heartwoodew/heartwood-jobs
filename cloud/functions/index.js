@@ -33,7 +33,10 @@
  * JOB_EMAIL_VERIFIED_DOMAINS. Invites and password resets ignore both.
  * It reuses RESEND_API_KEY and INVITE_EMAIL_ENABLED. No new secret. Photos and dump
  * receipts are read with the Admin SDK. The message is not sent unless
- * INVITE_EMAIL_ENABLED is the string "true".
+ * INVITE_EMAIL_ENABLED is the string "true". After Resend accepts or rejects it,
+ * an emailsSent entry is written on the job. PO, invoice and quote subjects go
+ * to jobMoney so crew never read them. sendCustomerQuote and sendCertificateEmail
+ * write the same log.
  *
  * helperAsk stays deployed and refuses every request. HELPER_ENABLED defaults
  * to "false", and HELPER_HARD_OFF returns before Auth, Firestore, or Vertex.
@@ -95,6 +98,12 @@
  * <company>-<token>@inbound.callupapp.com.au. It verifies the Svix signature,
  * matches the sender to that company's saved supervisors, and stores a draft.
  * It does not send email. DNS is not changed here. Do not deploy it from this branch.
+ *
+ * qldGlobeVerify checks a job address with Queensland Globe when the address is
+ * new or changed and the job has no pin for that address. It writes geo,
+ * geoCheckedAt and geoStatus only. A manual pin or a qld-globe pin for the same
+ * address is left alone. TEST and demo companies are skipped. It does not write
+ * the diary log and does not send a notification. Do not deploy from this branch.
  */
 import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onCall, onRequest, HttpsError } from "firebase-functions/v2/https";
@@ -124,6 +133,7 @@ import {
   reminderNotice,
 } from "./location-remind.js";
 import { jobEmailFailureText, jobEmailRateDecision, sendJobEmail as deliverJobEmail } from "./job-email.js";
+import { persistJobEmail } from "./job-email-log.js";
 import { authorizeCallable, handleHelperAsk } from "./helper/ask.js";
 import { adminReader } from "./helper/reader.js";
 import { createModelProvider, helperLiveEnabled } from "./helper/provider.js";
@@ -167,6 +177,7 @@ export { pauseRetentionSweep } from "./pause-retention.js";
 // public read-only page. recurrenceOnSave and recurrenceSweep add visits for 60 days.
 export { sendCustomerQuote, publicQuotePage } from "./quote-public.js";
 export { recurrenceOnSave, recurrenceSweep } from "./recurrence-fn.js";
+export { qldGlobeVerify } from "./qld-verify.js";
 export { sendCertificateEmail } from "./certificate-email.js";
 export {
   createConnectCode,
@@ -669,6 +680,7 @@ export const sendJobEmail = onCall(
         ...body,
         createdAt: FieldValue.serverTimestamp(),
       }),
+      recordJobEmail: args => persistJobEmail(db, args),
     });
     if (!result || !result.ok) {
       const reason = result && result.reason;

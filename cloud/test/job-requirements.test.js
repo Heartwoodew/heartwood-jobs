@@ -335,7 +335,7 @@ test("the Coral cost-code map is documentation for a later parser, and current p
 test("the office tab, the crew tab and the rules are wired, with no prices in the shell", () => {
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
-  const tabsAt = app.indexOf("function jobTabs");
+  const tabsAt = app.indexOf("function jobTabList");
   const tabs = app.slice(tabsAt, app.indexOf("const STD_CLIENTS", tabsAt));
   const detail = app.slice(app.indexOf("function renderOpDetail"), app.indexOf("const logEntry"));
   assert.match(tabs, /\["req", "Requirements"\]/);

@@ -75,7 +75,7 @@ test("money and crew privacy text is unchanged", () => {
   assert.match(rules, /function syncDeniedJobKeys\(\) \{ return \["invoiceAmount", "xeroCheck"\]; \}/);
   assert.match(rules, /!veoliaPaidPersonally\(docData\(\)\)/);
   assert.match(rules, /Crew \(operators, staff\) never read it/);
-  assert.match(rules, /\["status", "log", "loads", "startedAt", "completedAt", "completedBy", "completedByName",\s*"photos", "photosEmailedAt", "photosEmailedCount", "updatedAt", "updatedBy", "jobberComplete"\]/);
+  assert.match(rules, /\["status", "log", "loads", "startedAt", "completedAt", "completedBy", "completedByName",\s*"photos", "photosEmailedAt", "photosEmailedCount", "emailsSent", "updatedAt", "updatedBy", "jobberComplete"\]/);
   assert.match(rules, /function companyOpen\(companyId\)/);
   assert.match(rules, /return companyId == "heartwood" \|\| companyNotPaused\(companyId\)/);
 });

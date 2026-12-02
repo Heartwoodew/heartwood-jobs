@@ -807,3 +807,42 @@ test("Resend failures map to specific messages instead of 'try again in a minute
     assert.doesNotMatch(jobEmailFailureText(reason), /You can't email this job/);
   }
 });
+
+test("a job email is logged on the job after Resend accepts, and a rejection is logged failed", async () => {
+  const sentLog = [];
+  const ok = world();
+  ok.deps.recordJobEmail = async row => { sentLog.push(row); };
+  const sent = await sendJobEmail({ callerUid: ALEX_UID, jobId: "job1", to: "Jo@Orbit.example", cc: "accounts@orbit.example" }, ok.deps);
+  assert.equal(sent.ok, true);
+  assert.equal(sentLog.length, 1);
+  assert.equal(sentLog[0].jobId, "job1");
+  assert.equal(sentLog[0].money, false);
+  assert.equal(sentLog[0].entry.type, "email");
+  assert.equal(sentLog[0].entry.kind, "job");
+  assert.equal(sentLog[0].entry.status, "sent");
+  assert.deepEqual(sentLog[0].entry.to, ["jo@orbit.example"]);
+  assert.deepEqual(sentLog[0].entry.cc, ["accounts@orbit.example"]);
+  assert.equal(sentLog[0].entry.sentBy, ALEX_UID);
+  assert.equal(sentLog[0].entry.sentByName, "Alex");
+  assert.match(sentLog[0].entry.subject, /^Job:/);
+  assert.doesNotMatch(sentLog[0].entry.subject, /\$/);
+
+  const failed = [];
+  const bad = world();
+  bad.deps.recordJobEmail = async row => { failed.push(row); };
+  bad.deps.sendResend = async () => ({ ok: false, reason: "resend-422", error: "Invalid `to` field" });
+  const out = await sendJobEmail({ callerUid: ALEX_UID, jobId: "job1", to: "jo@orbit.example" }, bad.deps);
+  assert.equal(out.ok, false);
+  assert.equal(failed.length, 1);
+  assert.equal(failed[0].entry.status, "failed");
+  assert.equal(failed[0].entry.kind, "job");
+
+  const held = [];
+  const quiet = world();
+  quiet.deps.env = {};
+  quiet.deps.allowLiveMail = false;
+  quiet.deps.recordJobEmail = async row => { held.push(row); };
+  const skipped = await sendJobEmail({ callerUid: ALEX_UID, jobId: "job1", to: "jo@orbit.example" }, quiet.deps);
+  assert.equal(skipped.ok, false);
+  assert.equal(held.length, 0);
+});
