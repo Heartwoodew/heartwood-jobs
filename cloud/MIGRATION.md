@@ -8,6 +8,40 @@ Service worker for this change is `callup-shell-v205-photo-restore`.
 
 No rules change. Storage already allows an admin to create `tenants/{tenantId}/jobs/{jobId}/photos/{file}` with job-photo metadata, and expiresAfter is an extra metadata field the rules do not reject. No functions deploy. No index change.
 
+## Site clean dumped weight (v204)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent.
+
+A site clean shows the weight tipped from the dump receipts on that job: `Dumped: X.XX t from N receipts`, with each receipt's weight under it. A receipt whose weight could not be read is marked `weight not read`. The total is `job.dumpedWeight` (`tonnes`, `receiptCount`, `unreadCount`, `updatedAt`, and a line per receipt). That field is weight, not money. Assigned crew can read it. Receipt dollar amounts stay on the receipt. Crew still cannot read someone else's receipt. Nothing is copied into `jobMoney`.
+
+`dumpWeightOnReceipt` runs when a receipt is written. There is no image OCR in this repo. It reads net weight from docket text already stored on the receipt (`ocrText`, `text`, `rawText`, or `extracted`), including gross minus tare, and converts kg to tonnes. If that text has no net weight, it uses the tonnes entered with the photo. It stores `weightTonnes`, `weightSource: "receipt"`, and `confidence` on the receipt. An admin can type or correct the weight (`weightSource: "manual"`); that correction is kept. A receipt flagged duplicate (`duplicate`, `flaggedDuplicate`, `status: "duplicate"`, or `duplicateOf`) is ignored. A Veolia receipt whose amount is $1 is a test and is ignored. Other receipts, such as a Bunnings docket with no weight, are not dump receipts.
+
+Service worker for this change is `callup-shell-v204-dump-weight`.
+
+Rules change is only `cloud/firestore.production.rules`. A client cannot write `dumpedWeight`. An admin can update only the weight fields on a receipt in their own company. Do not publish `cloud/emulator/firestore.rules`.
+
+No new index. Receipts for a job are loaded with `where("jobId", "==", jobId)`, which already has a single-field index.
+
+After review, and only when the owner says so, in this order:
+
+1. Cloud Functions. Deploy only `dumpWeightOnReceipt` (region `australia-southeast1`). Do not deploy the rest of this branch.
+
+```
+firebase deploy --only functions:dumpWeightOnReceipt --project heartwood-9f37f
+```
+
+2. Firestore rules. Copy `cloud/firestore.production.rules` at the merge commit into a fresh isolated `firestore-deploy/rules/firestore.rules` with a `firebase.json` that points only at it. Dry run first:
+
+```
+firebase deploy --only firestore:rules --dry-run --project heartwood-9f37f --config firebase.json
+```
+
+When the dry run is clean, run the same command without `--dry-run`.
+
+3. Hosting, from a fresh clone of the merge commit, so phones pick up `callup-shell-v204-dump-weight`.
+
+No index deploy. No Storage rules deploy.
+
 ## Completed note on the dispatch week board (v203)
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
