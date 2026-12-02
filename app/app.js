@@ -24,6 +24,7 @@ import {
   LONG_PRESS_MS, bindBoardDrag, blockDays, canEditJobDate, dragBlockReason, dragGhostText, dropFromCell, planDispatchDrop,
 } from "./features/dispatch-drag.js";
 import { completionNoteText } from "./features/completed-note.js";
+import { jobberChipHtml, jobberStatusPatch } from "./features/jobber-complete.js";
 import { installRouteOrder, orderJobsForRun, runSheetId, geoPatch, geocodeAddress, resolveConfig, setRouteDepot } from "./features/route-order.js";
 import {
   bestRouteHtml, canPlanRoute, crewRoute, decorateGaps, fetchRoadCosts, fetchRoadLine, jobsForRoute, placeTip, planDayRoute, rankDumpSites, stopFromJob, straightLeg, wasteForGap,
@@ -262,7 +263,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v204-dump-weight";
+let SHELL_VERSION = "callup-shell-v210-jobber-complete";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -1460,8 +1461,9 @@ function dispatchChip(j, slot) {
   const mark = finished ? "" : q === "Quote" ? `<span class="bstat quote">Quote</span>` : "";
   const doneTop = finished ? `<div class="ptop"><span class="bstat done qpill completed">✔ Completed</span></div>` : "";
   const noteHtml = note ? `<div class="dnote" title="${esc(note)}">${esc(note)}</div>` : "";
+  const jobberChip = jobberChipHtml(j, { office: canSeeMoney() });
   return `<div class="dchip ${QCLS[q]} t-${j.type} ${tone.cls} ${finished ? "completed" : ""} ${j.status === "In progress" ? "inprog" : ""} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-time="${esc(time)}" title="${esc(j.client)} – ${esc(j.description)}${est ? " · " + esc(est) : ""}${note ? " · " + esc(note) : ""}${late ? " · Runs past finish time" : ""}${away ? " · " + away : ""} · ${esc(hold)}">${doneTop}${ipTop(j, "sm")}
-      <b>${esc(time)}</b> ${esc((j.address || "").split(",")[0])}${mark}${noteHtml}<div class="sub"><span class="est" title="${esc(why)}">${esc(est)}</span>${esc(jobTypeText(j) || TYPES[j.type] || "")} · #${esc(jobNo(j))}${span > 1 ? ` · ${span}-day block` : ""} ${dumpedWeightChipHtml(j, esc)}</div>${late ? `<div class="sub past-finish">Runs past finish time</div>` : ""}</div>`;
+      <b>${esc(time)}</b> ${esc((j.address || "").split(",")[0])}${mark}${noteHtml}${jobberChip}<div class="sub"><span class="est" title="${esc(why)}">${esc(est)}</span>${esc(jobTypeText(j) || TYPES[j.type] || "")} · #${esc(jobNo(j))}${span > 1 ? ` · ${span}-day block` : ""} ${dumpedWeightChipHtml(j, esc)}</div>${late ? `<div class="sub past-finish">Runs past finish time</div>` : ""}</div>`;
 }
 function inviteDisplayNow() {
   return window.HW_TODAY ? new Date(window.HW_TODAY + "T12:00:00+10:00") : new Date();
@@ -7556,7 +7558,12 @@ function rememberOwnTake5(job) {
   }).catch(() => {});
 }
 async function startJobDoc(job) {
-  await queueWrite(updateDoc(doc(db, "jobs", job.id), { updatedAt: serverTimestamp(), updatedBy: me.uid, status: "In progress", startedAt: serverTimestamp() }), { id: "job-start:" + job.id, kind: "status", label: "Start job " + jobNo(job) }, "Started");
+  // queueWrite keeps the payload, including a Jobber cancel when a pending tick is reopened, until the phone is back online.
+  const patch = {
+    updatedAt: serverTimestamp(), updatedBy: me.uid, status: "In progress", startedAt: serverTimestamp(),
+    ...jobberStatusPatch(job, "In progress", { uid: me.uid, name: me.name || "", requestedAt: serverTimestamp() }),
+  };
+  await queueWrite(updateDoc(doc(db, "jobs", job.id), patch), { id: "job-start:" + job.id, kind: "status", label: "Start job " + jobNo(job) }, "Started");
 }
 function staffPageHtml() {
   const setup = ui.tradeSetup || resolveCompanySetup({ companyId: myCompanyId() }, null);
@@ -8725,7 +8732,7 @@ function editJob(j) {
   const SL = { "Scheduled": "Work Order – scheduled", "In progress": "Work Order – in progress", "Done": "Completed", "Cancelled": "Unsuccessful" };
   d.className = "jobcard"; d.onclose = () => { destroyJobSiteMap(); unmountDocuments(); refreshAfterImport(); };
   d.innerHTML = `<form method="dialog" id="jf" class="jc">
-    <div class="jc-top ${QCLS[qq]}"><div><div class="jc-no">${n ? "New Job" : "Job #" + esc(jobNo(j))}</div>${n ? "" : ipTop(j, "onbar")}<div class="jc-q">${qq}</div></div>
+      <div class="jc-top ${QCLS[qq]}"><div><div class="jc-no">${n ? "New Job" : "Job #" + esc(jobNo(j))}</div>${n ? "" : ipTop(j, "onbar")}<div class="jc-q">${qq}</div>${jobberChipHtml(j, { office: canSeeMoney() })}</div>
       <label class="jc-st">Job Status<select name="status">${STATUSES.map(s => `<option value="${s}" ${j.status === s ? "selected" : ""}>${SL[s]}</option>`).join("")}</select></label>
       <button value="cancel" formnovalidate class="jc-x" title="Close">✕</button></div>
     <div class="jc-body"><div class="jc-col">
@@ -8853,6 +8860,7 @@ function editJob(j) {
       supervisorEmail: f.contactEmail.value.trim(),
     });
     if (data.status === "Done" && j.status !== "Done") Object.assign(data, { completedAt: serverTimestamp(), completedBy: me.uid });
+    Object.assign(data, jobberStatusPatch({ ...j, notes: data.notes, description: data.description }, data.status, { uid: me.uid, name: (me && me.name) || "", requestedAt: serverTimestamp() }));
     const qldPick = qldOfficeUser(me) ? readQldPick(f, data.address) : null;
     if (qldPick) Object.assign(data, verifiedGeoPatch(data.address, qldPick));
     const repeat = repeatWrite(j, f);
@@ -10554,6 +10562,7 @@ function renderOpDetail(j) {
   const onReq = ui.jobPane === "req";
   paintApp(`<div class="mob">${companyViewBanner()}<div class="mob-bar det ${QCLS[q]}"><button class="mback" id="back" type="button">${ICO.back}<span class="sr">Jobs</span></button>
       <div class="mob-bar-txt"><div class="mob-title">Job details</div>${started ? ipTop(j, "onbar") : ""}<div class="mob-sub">${done ? "Completed" : started ? "In progress" : "Scheduled"} · #${esc(jobNo(j))}</div>
+        ${jobberChipHtml(j, { office: canSeeMoney() })}
         <div class="mob-brandline"><span class="wordmark" aria-label="${esc(PRODUCT_NAME)}">Call<span>Up</span></span><span class="orgbit">${esc(orgSettings().name)}</span></div></div></div>
     <div class="job-switch" role="tablist" aria-label="Job sections">
       <button type="button" data-jtab="job" class="${onChat || onReq ? "" : "on"}">Job</button>
@@ -10643,9 +10652,13 @@ async function opAction(j, act) {
     ev.preventDefault(); const f = ev.target, note = f.note.value.trim();
     const u = { ...base };
     if (note) u.log = arrayUnion(logEntry(note));
-    if (act === "done") Object.assign(u, { status: "Done", completedAt: serverTimestamp(), completedBy: me.uid, completedByName: me.name,
-      loads: f.loads.value === "" ? null : +f.loads.value });
+    if (act === "done") {
+      Object.assign(u, { status: "Done", completedAt: serverTimestamp(), completedBy: me.uid, completedByName: me.name,
+        loads: f.loads.value === "" ? null : +f.loads.value });
+      Object.assign(u, jobberStatusPatch(j, "Done", { uid: me.uid, name: me.name || "", requestedAt: serverTimestamp() }));
+    }
     d.close();
+    // Offline queueWrite sends this same object, so a Jobber tick request is stored with the completion.
     queueWrite(updateDoc(ref, u), { id: "job-" + act + ":" + j.id, kind: act === "done" ? "status" : "note", label: act === "done" ? "Complete job " + jobNo(j) : "Job note" }, act === "done" ? "Marked done" : "Note saved").catch(e => toast("Not saved: " + (e.code || e.message)));
   };
 }
@@ -11181,6 +11194,7 @@ function mobileDispatch(all) {
       <div class="mdc-top"><b class="mdc-time">${esc(time)}</b><span class="mdc-no">#${esc(jobNo(j))}</span><span class="pstack">${ipPill(j, "sm")}<span class="qpill ${QCLS[queueOf(j)]}">${esc(queueOf(j))}</span></span></div>
       <div class="mdc-cl">${esc(j.client || "")}</div>
       <a class="mdc-addr" href="${jobNavHref(j)}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>📍 ${esc(j.address || "-")}</a>
+      ${jobberChipHtml(j, { office: canSeeMoney() })}
       <span class="rain-flag" data-rain-for="${esc(j.id || "")}"></span>
       <div class="mdc-desc">${esc(firstLine(crewText(j.description)))}</div>
       ${est ? `<div class="sub est">${esc(est)}</div>` : ""}

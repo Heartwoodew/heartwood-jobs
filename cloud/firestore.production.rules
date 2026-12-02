@@ -8,7 +8,8 @@ rules_version = '2';
 // ADMINS are a fixed list of Firebase Auth UIDs (Alex + the box sync user + Patrick, full admin since 11/10/2026). No role doc is needed to be admin,
 // so there is no bootstrap step. OPERATORS (crew) are people with a users/{uid} doc whose role is "operator" or "labourer" (same access)
 // (written by an admin). Operators see only jobs whose `assigned` array contains their uid, and may only change
-// status (In progress / Done), site notes (log), loads, completion stamps and photos metadata.
+// status (In progress / Done), site notes (log), loads, completion stamps, photos metadata,
+// and jobberComplete.state "pending" on that completion (or "cancelled" if it is reopened while still pending).
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
@@ -833,6 +834,11 @@ service cloud.firestore {
       function jobQuoteNoPrices(d) { return !(d.get("quote", null) is map) || !d.quote.keys().hasAny(quotePriceKeys()); }
       // dumpedWeight is tonnes tipped on a site clean, not a price. Assigned crew read it on the job.
       // Only the dump-weight function (Admin SDK) writes it. A client update cannot add or change it.
+      // jobber and jobberComplete are not money and not dumpedWeight. Heartwood admins (isAdmin)
+      // and another company's office (companyOffice: admin, manager, supervisor) write them on a
+      // normal job update. Crew do not: the operator update below allows jobberComplete.state
+      // "pending" only while marking the job Done, or "cancelled" only while leaving Done.
+      // Crew cannot set "done" or "failed". The bot uses the Admin SDK, which does not use these rules.
       function jobMoneyFreeCreate() {
         return !docData().keys().hasAny(jobMoneyKeys()) && !docData().keys().hasAny(["dumpedWeight"]) && jobQuoteNoPrices(docData());
       }
@@ -911,6 +917,26 @@ service cloud.firestore {
         && jobMoneyFreeCreate()
         && docCompany(docData()) != "heartwood"
         && get(/databases/$(database)/documents/companies/$(docCompany(docData()))).data.get("isTest", false) == true;
+      // Crew Jobber tick. Pending only as part of marking the job Done. Cancelled only when
+      // that pending tick is reopened. done and failed are office or Admin SDK, never crew.
+      function crewJobberOk() {
+        let changed = docData().diff(prevData()).affectedKeys();
+        let next = docData().jobberComplete;
+        let prev = prevData().jobberComplete;
+        return !changed.hasAny(["jobberComplete"])
+          || (next.state == "pending"
+            && next.keys().hasOnly(["state", "requestedAt", "requestedBy", "requestedByName"])
+            && next.requestedBy == request.auth.uid
+            && next.requestedAt == request.time
+            && docData().status == "Done"
+            && prevData().status != "Done")
+          || (next.state == "cancelled"
+            && prev.state == "pending"
+            && docData().status != "Done"
+            && prevData().status == "Done"
+            && next.requestedBy == prev.requestedBy
+            && next.requestedAt == prev.requestedAt);
+      }
       allow update: if (isAdmin() && ((isSync() && syncJobUpdateOk()) || (docCompany(prevData()) == "heartwood" && docCompany(docData()) == "heartwood"
           && jobMoneyFreeUpdate()))
         && (xeroUser() || isSync() || !docData().diff(prevData()).affectedKeys().hasAny(
@@ -921,7 +947,8 @@ service cloud.firestore {
         && (isOperator() || (isFieldSupervisor() && docCompany(prevData()) == "heartwood" && docCompany(docData()) == "heartwood"))
         && docData().diff(prevData()).affectedKeys().hasOnly(
              ["status", "log", "loads", "startedAt", "completedAt", "completedBy", "completedByName",
-              "photos", "photosEmailedAt", "photosEmailedCount", "updatedAt", "updatedBy"])
+              "photos", "photosEmailedAt", "photosEmailedCount", "updatedAt", "updatedBy", "jobberComplete"])
+        && crewJobberOk()
         && docData().status in ["Scheduled", "In progress", "Done"]
         && docData().updatedBy == request.auth.uid
         && (!("completedBy" in docData().diff(prevData()).affectedKeys())
