@@ -335,7 +335,7 @@ test("the Coral cost-code map is documentation for a later parser, and current p
 test("the office tab, the crew tab and the rules are wired, with no prices in the shell", () => {
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
-  const tabsAt = app.indexOf("function jobTabs");
+  const tabsAt = app.indexOf("function jobTabList");
   const tabs = app.slice(tabsAt, app.indexOf("const STD_CLIENTS", tabsAt));
   const detail = app.slice(app.indexOf("function renderOpDetail"), app.indexOf("const logEntry"));
   assert.match(tabs, /\["req", "Requirements"\]/);
@@ -344,7 +344,7 @@ test("the office tab, the crew tab and the rules are wired, with no prices in th
   assert.match(detail, /No requirements yet|crewRequirementsHtml|mountJobRequirements/);
   assert.match(app, /planRequirementWrite\(seeded/);
   assert.match(sw, /features\/job-requirements\.js/);
-  assert.match(sw, /callup-shell-v206-qld-verify/);  const prod = readFileSync(new URL("../firestore.production.rules", import.meta.url), "utf8");
+  assert.match(sw, /callup-shell-v207-weather-onsite/);  const prod = readFileSync(new URL("../firestore.production.rules", import.meta.url), "utf8");
   const emu = readFileSync(new URL("../emulator/firestore.rules", import.meta.url), "utf8");
   const frag = readFileSync(new URL("../production/firestore.requirements.rules", import.meta.url), "utf8");
   const slice = text => text.slice(text.indexOf("// BEGIN JOB REQUIREMENT RULES"), text.indexOf("// END JOB REQUIREMENT RULES") + "// END JOB REQUIREMENT RULES".length);

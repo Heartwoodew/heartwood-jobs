@@ -269,7 +269,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v206-qld-verify";
+let SHELL_VERSION = "callup-shell-v207-weather-onsite";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -6468,11 +6468,11 @@ function bindSiteTools(form) {
         if (!res.ok) throw new Error("stac");
         const scene = pickScene(await res.json());
         const img = panel.querySelector("[data-qld-sentinel-img]");
-        if (!scene || !scene.preview) { if (tool) tool.textContent = "No recent clear Sentinel-2 scene for this lot."; return; }
+        if (!scene || !scene.preview) { if (tool) tool.textContent = "No recent clear Weather onsite scene for this lot."; return; }
         if (img) { img.hidden = false; img.src = scene.preview; }
-        if (tool) tool.textContent = `Sentinel-2 ${scene.datetime} · ${scene.cloud}% cloud. ${COPERNICUS_CREDIT}.`;
+        if (tool) tool.textContent = `Weather onsite ${scene.datetime} · ${scene.cloud}% cloud. ${COPERNICUS_CREDIT}.`;
       } catch {
-        if (tool) tool.textContent = "Sentinel-2 is unavailable. The aerial photo is still there.";
+        if (tool) tool.textContent = "Weather onsite is unavailable. The aerial photo is still there.";
       } finally { satBtn.disabled = false; }
     };
   }
@@ -8776,6 +8776,7 @@ function editJob(j) {
         <label>Phone<input name="contactPhone" maxlength="40" ${inputAttrs("phone")} value="${esc(j.contactPhone || j.supervisorPhone || "")}"></label>
         <label>Email<input name="contactEmail" maxlength="120" ${inputAttrs("email")} value="${esc(j.contactEmail || j.clientEmail || j.supervisorEmail || "")}"></label></div>
       ${j.address ? `<a class="sub" href="${jobNavHref(j)}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>${savedPoint(j) ? "Get directions" : "Open in Maps"}</a>${jobLotLabel(j) ? `<span class="sub"> · ${esc(jobLotLabel(j))}</span>` : ""}${savedPoint(j) ? ` · <a class="sub" href="${jobMapsHref(j)}" target="_blank" rel="noopener">Open in Google Maps</a>` : ""}` : ""}
+      ${!n && qldOfficeUser(me) ? `<h4>Site</h4>` : ""}
       ${qldPanelHtml({ office: qldOfficeUser(me), job: j })}
       <h4>Job Description</h4>
       ${descriptionPickerHtml(suggest.description)}
@@ -9108,6 +9109,12 @@ function wireJobFactsQuickEdit(dialog, form, job) {
   }
 }
 
+function jobTabList(site) {
+  const tabs = [["details", "Details"]];
+  if (site) tabs.push(["site", "Site"]);
+  tabs.push(["req", "Requirements"], ["chat", "Chat"], ["photos", "Photos"], ["sup", "Supervisor"], ["safety", "Safety"], ["hist", "History"]);
+  return tabs;
+}
 function jobTabs(d, j) {
   const f = d.querySelector("#jf"), top = f.querySelector(".jc-top"), body = f.querySelector(".jc-body");
   const q = queueOf(j), canEditFacts = canUpdateJobs();
@@ -9118,13 +9125,14 @@ function jobTabs(d, j) {
     ${jobFactTile("staff", jobFactStaffInner(j), canEditFacts, "Edit staff")}
     <div class="kf"><small>PO</small><b>${j.po ? esc(j.po) : `<span class="nopo">No PO</span>`}</b></div>
     <div class="kf"><small>Status</small><b class="pstack">${st}</b></div>${dumpedWeightChipHtml(j, esc) ? `<div class="kf"><small>Dumped</small><b>${dumpedWeightChipHtml(j, esc)}</b></div>` : ""}${canXero() && q === "Completed" ? `<div class="kf kf-xero"><small>Xero</small><b>${xcCell(j)}</b></div>` : ""}</div>
-    <div class="jc-tabs" role="tablist">${[["details", "Details"], ["req", "Requirements"], ["chat", "Chat"], ["photos", "Photos"], ["sup", "Supervisor"], ["safety", "Safety"], ["hist", "History"]].map(([k, l]) => `<button type="button" role="tab" data-jt="${k}">${l}${k === "chat" ? CHAT.badge("job_" + j.id) : ""}</button>`).join("")}</div>`);
+    <div class="jc-tabs" role="tablist">${jobTabList(!!body.querySelector("[data-qld-panel]")).map(([k, l]) => `<button type="button" role="tab" data-jt="${k}">${l}${k === "chat" ? CHAT.badge("job_" + j.id) : ""}</button>`).join("")}</div>`);
   const pane = k => { const x = document.createElement("div"); x.className = "jc-pane"; x.dataset.pane = k; return x; };
   const P = { details: pane("details"), req: pane("req"), chat: pane("chat"), photos: pane("photos"), sup: pane("sup"), safety: pane("safety"), hist: pane("hist") };
+  if (body.querySelector("[data-qld-panel]")) P.site = pane("site");
   const cols = [...body.querySelectorAll(".jc-col")];
   const detL = document.createElement("div"), detR = document.createElement("div"); detL.className = detR.className = "jc-col";
   cols.forEach((c, ci) => { let sec = "details";
-    [...c.children].forEach(el => { if (el.tagName === "H4") { const t = el.textContent.toLowerCase(); sec = t.startsWith("diary") ? "hist" : (t.startsWith("photos") || t.startsWith("receipts")) ? "photos" : "details"; }
+    [...c.children].forEach(el => { if (el.tagName === "H4") { const t = el.textContent.toLowerCase(); sec = t.startsWith("diary") ? "hist" : (t.startsWith("photos") || t.startsWith("receipts")) ? "photos" : (t === "site" && P.site) ? "site" : "details"; }
       (sec === "details" ? (ci ? detR : detL) : P[sec]).appendChild(el); }); });
   const det = document.createElement("div"); det.className = "jc-body2"; det.append(detL, detR); P.details.appendChild(det);
   const sup = detL.querySelector(".supcard"); if (sup) P.sup.appendChild(sup);
@@ -9137,7 +9145,7 @@ function jobTabs(d, j) {
   if (!P.hist.children.length) P.hist.innerHTML = `<p class="muted sub">No history yet.</p>`;
   P.chat.innerHTML = CHAT.jobHtml(j);
   body.innerHTML = ""; body.classList.add("tabbed"); Object.values(P).forEach(x => body.appendChild(x));
-  const show = k => { ui.jtab = k; f.querySelectorAll("[data-jt]").forEach(b => b.classList.toggle("on", b.dataset.jt === k)); Object.entries(P).forEach(([kk, x]) => x.hidden = kk !== k); if (k === "photos") queuePhotoThumbs(f); if (k === "chat") CHAT.openJob(P.chat, j); if (k === "req") mountJobRequirements(P.req, j, true); };
+  const show = k => { ui.jtab = k; f.querySelectorAll("[data-jt]").forEach(b => b.classList.toggle("on", b.dataset.jt === k)); Object.entries(P).forEach(([kk, x]) => x.hidden = kk !== k); if (k === "photos") queuePhotoThumbs(f); if (k === "chat") CHAT.openJob(P.chat, j); if (k === "req") mountJobRequirements(P.req, j, true); if (k === "site" && ui.jobSiteMap) setTimeout(() => { if (ui.jobSiteMap) ui.jobSiteMap.invalidateSize(); }, 50); };
   // v47: facts + tabs + panes share ONE scroll area (phones); display:contents elsewhere so iPad/desktop are unchanged
   if (!f.querySelector(".jc-scroll")) { const sc = document.createElement("div"); sc.className = "jc-scroll";
     f.insertBefore(sc, f.querySelector(".jc-facts")); sc.append(f.querySelector(".jc-facts"), f.querySelector(".jc-tabs"), body); }
@@ -10590,25 +10598,31 @@ function renderOpDetail(j) {
   const addrLine = [p.street, p.place].filter(Boolean).join(", ") || p.full || j.address || "";
   const onChat = ui.jobPane === "chat";
   const onReq = ui.jobPane === "req";
+  const onSite = ui.jobPane === "site";
+  const onJob = !onChat && !onReq && !onSite;
+  const accessNote = (() => { const pin = qldVerifiedPoint(j); return pin && pin.accessNote ? pin.accessNote : ""; })();
   paintApp(`<div class="mob">${companyViewBanner()}<div class="mob-bar det ${QCLS[q]}"><button class="mback" id="back" type="button">${ICO.back}<span class="sr">Jobs</span></button>
       <div class="mob-bar-txt"><div class="mob-title">Job details</div>${started ? ipTop(j, "onbar") : ""}<div class="mob-sub">${done ? "Completed" : started ? "In progress" : "Scheduled"} · #${esc(jobNo(j))}</div>
         <div class="mob-brandline"><span class="wordmark" aria-label="${esc(PRODUCT_NAME)}">Call<span>Up</span></span><span class="orgbit">${esc(orgSettings().name)}</span></div></div></div>
     <div class="job-switch" role="tablist" aria-label="Job sections">
-      <button type="button" data-jtab="job" class="${onChat || onReq ? "" : "on"}">Job</button>
+      <button type="button" data-jtab="job" class="${onJob ? "on" : ""}">Job</button>
+      <button type="button" data-jtab="site" class="${onSite ? "on" : ""}">Site</button>
       <button type="button" data-jtab="req" class="${onReq ? "on" : ""}">Requirements</button>
       <button type="button" data-jtab="chat" class="${onChat ? "on" : ""}">Chat ${CHAT.badge("job_" + j.id)}</button>
     </div>
     <div class="job-req"${onReq ? "" : " hidden"}></div>
     <div class="job-chat"${onChat ? "" : " hidden"}></div>
-    <div class="det-body"${onChat || onReq ? " hidden" : ""}>
+    <div class="job-site"${onSite ? "" : " hidden"}>
+      ${jobDetailMapHtml(j) || `<div class="mcard"><div class="mlbl">Site</div><p class="muted sub">No pinned site yet.</p></div>`}
+      <p class="rain-flag" data-rain-for="${esc(j.id || "")}"></p>
+      ${accessNote ? `<p class="det-note">${esc(accessNote)}</p>` : ""}
+    </div>
+    <div class="det-body"${onJob ? "" : " hidden"}>
       <div class="typepill">${esc(type)}</div>
       <h1 class="det-lot">${esc(p.head || "Job")}</h1>
       <p class="det-addr">${esc(addrLine || "-")}</p>
       ${jobLotLabel(j) ? `<p class="det-lotline">${esc(jobLotLabel(j))}</p>` : ""}
       ${verifiedNote(j) ? `<p class="det-verified">${esc(verifiedNote(j))}</p>` : ""}
-      ${jobDetailMapHtml(j)}
-      <p class="rain-flag" data-rain-for="${esc(j.id || "")}"></p>
-      ${(() => { const p = qldVerifiedPoint(j); return p && p.accessNote ? `<p class="det-note">${esc(p.accessNote)}</p>` : ""; })()}
       <div class="mcard"><div class="mlbl">Client</div><div class="mval">${esc(j.client || "—")}</div><div class="supcard" data-sup="${esc(j.id)}"></div></div>
       <dl class="det-facts">
         <div><dt>Scheduled</dt><dd>${esc(j.date ? longDate(j.date) : "Unscheduled")}${slotFor(j).time ? " · " + esc(phoneTime(slotFor(j).time)) : ""} · ${esc(formatEstimate(slotFor(j).estHours))}</dd></div>
@@ -10640,14 +10654,17 @@ function renderOpDetail(j) {
   wireJobDocuments(document.querySelector("[data-job-docs]"), j);
   if (!hasTake5(ui.take5s, me.uid, j.id)) rememberOwnTake5(j);
   const showJobPane = which => {
-    ui.jobPane = which === "chat" ? "chat" : which === "req" ? "req" : "job";
+    ui.jobPane = which === "chat" ? "chat" : which === "req" ? "req" : which === "site" ? "site" : "job";
     $("#app").querySelectorAll("[data-jtab]").forEach(b => { b.classList.toggle("on", b.dataset.jtab === ui.jobPane); b.setAttribute("aria-selected", b.dataset.jtab === ui.jobPane ? "true" : "false"); });
     const chatOn = ui.jobPane === "chat";
     const reqOn = ui.jobPane === "req";
-    document.querySelector(".det-body")?.toggleAttribute("hidden", chatOn || reqOn);
+    const siteOn = ui.jobPane === "site";
+    document.querySelector(".det-body")?.toggleAttribute("hidden", chatOn || reqOn || siteOn);
     document.querySelector(".mactions")?.toggleAttribute("hidden", chatOn || reqOn);
     document.querySelector(".job-chat")?.toggleAttribute("hidden", !chatOn);
     document.querySelector(".job-req")?.toggleAttribute("hidden", !reqOn);
+    document.querySelector(".job-site")?.toggleAttribute("hidden", !siteOn);
+    if (siteOn && ui.detailMap) setTimeout(() => { if (ui.detailMap) ui.detailMap.invalidateSize(); }, 50);
     if (chatOn) CHAT.openJob(document.querySelector(".job-chat"), j);
     if (reqOn) mountJobRequirements(document.querySelector(".job-req"), j, false);
   };
