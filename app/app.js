@@ -24,6 +24,7 @@ import {
   LONG_PRESS_MS, bindBoardDrag, blockDays, canEditJobDate, dragBlockReason, dragGhostText, dropFromCell, planDispatchDrop,
 } from "./features/dispatch-drag.js";
 import { completionNoteText } from "./features/completed-note.js";
+import { buildEmailEntry, emailIsMoney, emailSummaryHtml, emailsSectionHtml } from "./features/job-emails.js";
 import { installRouteOrder, orderJobsForRun, runSheetId, geoPatch, geocodeAddress, resolveConfig, setRouteDepot } from "./features/route-order.js";
 import {
   bestRouteHtml, canPlanRoute, crewRoute, decorateGaps, fetchRoadCosts, fetchRoadLine, jobsForRoute, placeTip, planDayRoute, rankDumpSites, stopFromJob, straightLeg, wasteForGap,
@@ -269,7 +270,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v206-qld-verify";
+let SHELL_VERSION = "callup-shell-v209-job-emails";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -1469,8 +1470,9 @@ function dispatchChip(j, slot) {
   const mark = finished ? "" : q === "Quote" ? `<span class="bstat quote">Quote</span>` : "";
   const doneTop = finished ? `<div class="ptop"><span class="bstat done qpill completed">✔ Completed</span></div>` : "";
   const noteHtml = note ? `<div class="dnote" title="${esc(note)}">${esc(note)}</div>` : "";
+  const mailSum = emailSum(j);
   return `<div class="dchip ${QCLS[q]} t-${j.type} ${tone.cls} ${finished ? "completed" : ""} ${j.status === "In progress" ? "inprog" : ""} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-time="${esc(time)}" title="${esc(j.client)} – ${esc(j.description)}${est ? " · " + esc(est) : ""}${note ? " · " + esc(note) : ""}${late ? " · Runs past finish time" : ""}${away ? " · " + away : ""} · ${esc(hold)}">${doneTop}${ipTop(j, "sm")}
-      <b>${esc(time)}</b> ${esc((j.address || "").split(",")[0])}${mark}${noteHtml}<div class="sub"><span class="est" title="${esc(why)}">${esc(est)}</span>${esc(jobTypeText(j) || TYPES[j.type] || "")} · #${esc(jobNo(j))}${span > 1 ? ` · ${span}-day block` : ""} ${dumpedWeightChipHtml(j, esc)}</div>${late ? `<div class="sub past-finish">Runs past finish time</div>` : ""}</div>`;
+      <b>${esc(time)}</b> ${esc((j.address || "").split(",")[0])}${mark}${noteHtml}${mailSum}<div class="sub"><span class="est" title="${esc(why)}">${esc(est)}</span>${esc(jobTypeText(j) || TYPES[j.type] || "")} · #${esc(jobNo(j))}${span > 1 ? ` · ${span}-day block` : ""} ${dumpedWeightChipHtml(j, esc)}</div>${late ? `<div class="sub past-finish">Runs past finish time</div>` : ""}</div>`;
 }
 function inviteDisplayNow() {
   return window.HW_TODAY ? new Date(window.HW_TODAY + "T12:00:00+10:00") : new Date();
@@ -8763,7 +8765,7 @@ function editJob(j) {
   const SL = { "Scheduled": "Work Order – scheduled", "In progress": "Work Order – in progress", "Done": "Completed", "Cancelled": "Unsuccessful" };
   d.className = "jobcard"; d.onclose = () => { destroyJobSiteMap(); unmountDocuments(); refreshAfterImport(); };
   d.innerHTML = `<form method="dialog" id="jf" class="jc">
-    <div class="jc-top ${QCLS[qq]}"><div><div class="jc-no">${n ? "New Job" : "Job #" + esc(jobNo(j))}</div>${n ? "" : ipTop(j, "onbar")}<div class="jc-q">${qq}</div></div>
+      <div class="jc-top ${QCLS[qq]}"><div><div class="jc-no">${n ? "New Job" : "Job #" + esc(jobNo(j))}</div>${n ? "" : ipTop(j, "onbar")}<div class="jc-q">${qq}</div>${n ? "" : emailSum(j)}</div>
       <label class="jc-st">Job Status<select name="status">${STATUSES.map(s => `<option value="${s}" ${j.status === s ? "selected" : ""}>${SL[s]}</option>`).join("")}</select></label>
       <button value="cancel" formnovalidate class="jc-x" title="Close">✕</button></div>
     <div class="jc-body"><div class="jc-col">
@@ -8815,6 +8817,7 @@ function editJob(j) {
       <div class="diary">${(j.log || []).map(l => `<div class="de"><span class="av">${esc((l.byName || "?")[0])}</span><div><small>${esc(l.byName)} · ${esc(l.at)}</small><div>${esc(l.text)}</div></div></div>`).join("")}
         ${hist.map(([w, t]) => `<div class="de sys"><span class="av">i</span><div><small>${esc(w)}</small><div>${esc(t)}</div></div></div>`).join("")}
         ${!(j.log || []).length && !hist.length ? `<p class="muted sub">No diary entries yet. Site notes from staff appear here.</p>` : ""}</div>
+      ${n ? "" : emailSection(j)}
       ${!n ? `<h4>Photos</h4>${aerialThumbHtml(j)}<button type="button" class="sm-btn" id="emailph">Add photos</button> ${canRestorePhotos(me, ui.companyRecord) && !ui.myJobs ? `<button type="button" class="sm-btn" id="restoreph">Restore photos (no stamp)</button> ` : ""}<span data-photoslot="${esc(j.id)}" data-photorole="cloud" data-photovariant="sm"></span> ${emailedPhotosNote(j)} <button type="button" class="sm-btn incbtn" data-inc="${j.id}">⚠ Report incident</button>${companyHasSwms() ? ` <button type="button" class="sm-btn" data-swms="${j.id}">📋 View SWMS</button>` : ""}${jobReceiptsHtml(j)}${cloudRetentionHtml(j)}` : ""}
     </div></div>
     <p id="ferr" class="err"></p>
@@ -9602,7 +9605,7 @@ async function saveJobSupervisor(j, f, d) {
 }
 function supervisorActions(j, s) {
   const call = s && s.mobile ? `<a class="sm-btn primary" href="${telHref(s.mobile)}">📞 Call</a>` : "";
-  const mail = s && s.email ? `<a class="sm-btn" href="mailto:${esc(s.email)}?subject=${encodeURIComponent((j.address || "") + (j.po ? " PO " + j.po : ""))}">✉ Email</a>` : "";
+  const mail = s && s.email ? `<a class="sm-btn" data-supmail href="mailto:${esc(s.email)}?subject=${encodeURIComponent((j.address || "") + (j.po ? " PO " + j.po : ""))}">✉ Email</a>` : "";
   const edit = canEditJobSupervisor(me) ? `<button type="button" class="sm-btn${s ? "" : " primary"}" data-supedit>${s ? "Change" : "Add supervisor"}</button>` : "";
   return (call || mail || edit) ? `<span class="sup-btns">${call}${mail}${edit}</span>` : "";
 }
@@ -9613,6 +9616,16 @@ async function fillSupCard(j) {
     : `<div class="sup none"><div class="sup-who"><span class="mlbl">Supervisor</span><span class="sub muted">Not known for this job</span></div>${supervisorActions(j, null)}</div>`;
   const btn = box.querySelector("[data-supedit]");
   if (btn) btn.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); openSupervisorForm(j, s); };
+  const mailBtn = box.querySelector("[data-supmail]");
+  if (mailBtn && s && s.email) mailBtn.addEventListener("click", async ev => {
+    ev.preventDefault();
+    await recordOpenedEmail(j.id, {
+      to: [{ name: s.name || "", email: s.email }],
+      subject: (j.address || "") + (j.po ? " PO " + j.po : ""),
+      kind: "supervisor",
+    });
+    window.location.href = mailBtn.href;
+  });
 }
 const KIND = { supervisor: "Supervisors", accounts: "Accounts", admin: "Admin / ordering" };
 function contactRow(c, x, i) {
@@ -9901,6 +9914,11 @@ ${POWERED_BY}`;
   const url = "https://mail.google.com/mail/?" + (box ? "authuser=" + encodeURIComponent(box) + "&" : "") + "view=cm&fs=1&to=" + encodeURIComponent(s.email)
     + "&su=" + encodeURIComponent(`PO exceeded - ${j.address || ""} - PO ${po}`) + "&body=" + encodeURIComponent(body);
   window.HW_LAST_MAILTO = url;      // Gmail compose in a new tab; nothing is sent from here
+  await recordOpenedEmail(j.id, {
+    to: [{ name: s.name || "", email: s.email }],
+    subject: `PO exceeded - ${j.address || ""} - PO ${po}`,
+    kind: "po",
+  });
   const a2 = document.createElement("a"); a2.href = url; a2.target = "_blank"; a2.rel = "noopener"; document.body.appendChild(a2); a2.click(); a2.remove();
 }
 const xd = s => { const [y, m, d] = s.split("-"); return `${+d}/${m}/${y}`; };     // d/mm/yyyy like hwdata.d_fmt
@@ -10234,6 +10252,7 @@ function opCard(j) {
     <div class="mtime"><b>${esc(phoneTime(slot.time || j.time))}</b><small class="est" title="${esc(slot.estSource === "quote" ? "Hours from the quote" : slot.estSource === "history" ? "Median clocked time for this kind of job" : "Default for this kind of job")}">${esc(formatEstimate(slot.estHours))}</small></div>
     <div class="mbody">${ipTop(j, "sm")}<div class="mcl"><span class="qdot ${QCLS[queueOf(j)]}"></span>${esc(type)}${jobPhotosIcon(j)}</div>
       <div class="maddr">${esc(p.line || p.full || "-")}</div>
+      ${emailSum(j)}
       ${jobLotLabel(j) ? `<div class="mlot">${esc(jobLotLabel(j))}</div>` : ""}
       <a class="mnav" href="${esc(jobNavHref(j))}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>Get directions</a>
       <div class="mdesc">${esc(p.locality || j.client || "")}</div>
@@ -10604,6 +10623,7 @@ function renderOpDetail(j) {
       <div class="typepill">${esc(type)}</div>
       <h1 class="det-lot">${esc(p.head || "Job")}</h1>
       <p class="det-addr">${esc(addrLine || "-")}</p>
+      ${emailSum(j)}
       ${jobLotLabel(j) ? `<p class="det-lotline">${esc(jobLotLabel(j))}</p>` : ""}
       ${verifiedNote(j) ? `<p class="det-verified">${esc(verifiedNote(j))}</p>` : ""}
       ${jobDetailMapHtml(j)}
@@ -10621,6 +10641,7 @@ function renderOpDetail(j) {
       </dl>
       <div class="mcard"><div class="mlbl">Diary</div>${(j.log || []).map(l => `<div class="de"><span class="av">${esc((l.byName || "?")[0])}</span><div><small>${esc(l.byName)} · ${esc(l.at)}</small><div>${esc(l.text)}</div></div></div>`).join("") || `<div class="muted sub">No notes yet</div>`}
         <button class="mnote" type="button" data-act="note">Add note</button></div>
+      <div class="mcard">${emailSection(j)}</div>
       <div class="mcard"><div class="mlbl">Photos</div>${aerialThumbHtml(j)}<div data-photoslot="${esc(j.id)}" data-photorole="cloud"></div>${emailedPhotosNote(j)}<div class="muted sub">Cloud photos are the private copies stored for this job.</div></div>
       <div class="mcard job-docs" data-job-docs="${esc(j.id)}"></div>
       <div class="mcard safecard"><div class="mlbl">Safety</div>${companyHasSwms() ? `<button type="button" class="mnote" data-swms="${j.id}">View SWMS</button>` : ""}<button type="button" class="mnote incbtn" data-inc="${j.id}">Report incident</button>
@@ -10660,6 +10681,45 @@ function renderOpDetail(j) {
   $("#app").querySelectorAll("[data-act]").forEach(b => b.onclick = () => opAction(j, b.dataset.act));
 }
 const logEntry = text => ({ text, by: me.uid, byName: me.name, at: new Date().toLocaleString("en-AU", { timeZone: TZ, dateStyle: "short", timeStyle: "short" }) });
+function emailMoneyDoc(j) {
+  return canSeeMoney() && j && j.id ? (MONEY.get(j.id) || null) : null;
+}
+function emailSum(j) {
+  return j && j.id ? emailSummaryHtml(j, emailMoneyDoc(j), { showMoney: !!canSeeMoney(), esc }) : "";
+}
+function emailSection(j) {
+  return j && j.id ? emailsSectionHtml(j, emailMoneyDoc(j), { showMoney: !!canSeeMoney(), esc }) : "";
+}
+async function recordOpenedEmail(jobId, fields) {
+  if (!jobId || !me) return;
+  const built = buildEmailEntry({
+    ...fields,
+    status: "opened-in-mail-app",
+    sentBy: me.uid,
+    sentByName: me.name || "",
+    at: new Date(),
+  });
+  if (!built.ok) return;
+  const entry = built.entry;
+  const money = emailIsMoney(entry);
+  if (money && !canSeeMoney()) return;
+  try {
+    if (money) {
+      await setDoc(doc(db, JOB_MONEY_COLLECTION, jobId), {
+        jobId, companyId: myCompanyId(),
+        ...(myCompanyId() === "heartwood" ? {} : { tenantId: myCompanyId() }),
+        emailsSent: arrayUnion(entry), updatedAt: serverTimestamp(), updatedBy: me.uid,
+      }, { merge: true });
+      const cur = { ...(MONEY.get(jobId) || { jobId, companyId: myCompanyId() }) };
+      cur.emailsSent = [...(Array.isArray(cur.emailsSent) ? cur.emailsSent : []), entry];
+      MONEY.set(jobId, cur);
+    } else {
+      await updateDoc(doc(db, "jobs", jobId), { emailsSent: arrayUnion(entry), updatedAt: serverTimestamp(), updatedBy: me.uid });
+      const row = findJob(jobId);
+      if (row) row.emailsSent = [...(Array.isArray(row.emailsSent) ? row.emailsSent : []), entry];
+    }
+  } catch (e) { console.warn("email log", e && (e.code || e.message) || e); }
+}
 async function opAction(j, act) {
   const ref = doc(db, "jobs", j.id), base = { updatedAt: serverTimestamp(), updatedBy: me.uid };
   if (act === "start") {
@@ -10935,6 +10995,7 @@ async function openJobEmail(job) {
           title: built.subject,
           text: shareText({ to: toInput.value, subject: built.subject, body: built.body }),
         });
+        await recordOpenedEmail(job.id, { to: toInput.value, cc: ccInput ? ccInput.value : "", subject: built.subject, kind: items.some(item => item.kind === "photo") ? "photos" : "job" });
         return;
       }
       shareOk = false;
@@ -10973,6 +11034,10 @@ async function openJobEmail(job) {
       await shareOther(allowLarge);
       return;
     }
+    ev.preventDefault();
+    const built = builtFor(chosen());
+    if (built.ok) await recordOpenedEmail(job.id, { to: toInput.value, cc: ccInput ? ccInput.value : "", subject: built.subject, kind: "job" });
+    if (mailLink.href) window.location.href = mailLink.href;
     if (!plan.download) return;
     const items = chosen();
     if (!items.length) return;
@@ -11315,15 +11380,33 @@ function emailDialog(j, files, infos, o = {}) {
     try { await updateDoc(ref, { log: arrayUnion(logEntry(`Photos emailed (${n}) by ${me.name}: ` + infos.map(x => `${x.time} @ ${fmtLL(x.gps)}`).join("; "))), updatedAt: serverTimestamp(), updatedBy: me.uid }); toast("Noted in the diary"); }
     catch (e) { toast("Diary not updated: " + (e.code || e.message)); }
   };
+  let noted = false;
+  const noteEmail = () => {
+    if (noted) return Promise.resolve();
+    noted = true;
+    const jobId = (!o.coll || o.coll === "jobs") ? j.id : (o.jobId || "");
+    if (!jobId) return Promise.resolve();
+    return recordOpenedEmail(jobId, {
+      to: officeEmail() ? [officeEmail()] : [],
+      subject: subj,
+      kind: o.coll === "incidents" ? "incident" : "photos",
+    });
+  };
   const sh = v.querySelector('[data-a="share"]');
   if (sh) sh.onclick = async () => {
     try {
       await navigator.share({ files, title: subj, text: `To: ${officeEmail()}\nSubject: ${subj}\n\n${body(j, infos, true)}` });
-      close(); logIt();
+      await noteEmail(); close(); logIt();
     } catch (e) { if (e.name !== "AbortError") toast("Share failed: " + e.message); }
   };
+  const mailOpenBtn = v.querySelector('[data-a="mail"]');
+  if (mailOpenBtn) mailOpenBtn.addEventListener("click", async ev => {
+    ev.preventDefault();
+    await noteEmail();
+    window.location.href = mailOpenBtn.href;
+  });
   const sent = v.querySelector('[data-a="sent"]');
-  if (sent) sent.onclick = () => { close(); logIt(); };
+  if (sent) sent.onclick = () => { noteEmail().then(() => { close(); logIt(); }); };
 }
 
 // ------------------------------------------------------------------ Dispatch Board on a phone (<= 760px): one-day agenda
@@ -11350,6 +11433,7 @@ function mobileDispatch(all) {
       <a class="mdc-addr" href="${jobNavHref(j)}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>📍 ${esc(j.address || "-")}</a>
       <span class="rain-flag" data-rain-for="${esc(j.id || "")}"></span>
       <div class="mdc-desc">${esc(firstLine(crewText(j.description)))}</div>
+      ${emailSum(j)}
       ${est ? `<div class="sub est">${esc(est)}</div>` : ""}
       ${span > 1 ? `<p class="sub">${span}-day block</p>` : ""}
       ${late ? `<p class="sub past-finish">Runs past finish time</p>` : ""}
@@ -11529,7 +11613,7 @@ function incidentDetail(r) {
   v.dataset.open = r.id;
   v.querySelector("[data-x]").onclick = () => v.remove();
   v.querySelector("#incph").onclick = () => emailPhotos({ id: r.id, reportNo: r.reportNo, sm8JobNo: r.reportNo, address: r.location, photosEmailedCount: r.photosEmailedCount }, {
-    coll: "incidents", subject: `[Incident Photos] ${r.reportNo}`,
+    coll: "incidents", jobId: r.jobId || "", subject: `[Incident Photos] ${r.reportNo}`,
     body: (x, infos, att) => [`Incident report ${r.reportNo} (${r.type})`, `When: ${fmtDT(r.occurredAt)}`, `Location: ${r.location || "-"}`, r.jobNo ? `Job #${r.jobNo}` : "", "",
       att ? `${infos.length} photo(s) attached:` : `Please attach ${infos.length} photo(s) to this email:`, ...infos.map((y, i) => `${i + 1}. ${y.time} (Brisbane) · ${fmtLL(y.gps)}`), "", `From ${me.name}`].filter(x => x !== null).join("\n"),
     log: () => toast("Photos noted on " + r.reportNo) });
@@ -11869,7 +11953,13 @@ function signedFileName(id, job, one) {
   return `SWMS_${slug(t)}_v${SWMS_VERSION}_signed${one ? "_" + slug(one) : job ? "_" + slug(job) : ""}_${ymd(new Date(swNow()))}.pdf`;
 }
 // Ready sheet: a fresh tap for Share (iPhone/iPad share sheet: Mail, Messages, Files…) / Download / Open.
-function deliverPdf(bytes, name, placeholder = false) {
+function knownJobId(id) {
+  const s = String(id || "");
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(s)) return "";
+  const pool = [...(jobs || []), ...(ui.undated || []), ...(ui.done || [])];
+  return pool.some(row => row && row.id === s) ? s : "";
+}
+function deliverPdf(bytes, name, placeholder = false, jobId = "") {
   const blob = new Blob([bytes], { type: "application/pdf" }), url = URL.createObjectURL(blob);
   const file = typeof File === "function" ? new File([blob], name, { type: "application/pdf" }) : null;
   const canShare = !!(file && navigator.canShare && navigator.canShare({ files: [file] }));
@@ -11881,7 +11971,9 @@ function deliverPdf(bytes, name, placeholder = false) {
   v.classList.add("swdlov"); window.HW_LAST_PDF = { url, name, size: bytes.length, placeholder };
   v.querySelector("[data-x]").onclick = () => { v.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
   const sh = v.querySelector("#swshare");
-  if (sh) sh.onclick = () => navigator.share({ files: [file], title: name }).catch(e => { if (e.name !== "AbortError") toast("Share failed: " + e.message); });
+  if (sh) sh.onclick = () => navigator.share({ files: [file], title: name }).then(async () => {
+    if (jobId) await recordOpenedEmail(jobId, { to: ["share sheet"], subject: name, kind: "swms" });
+  }).catch(e => { if (e.name !== "AbortError") toast("Share failed: " + e.message); });
 }
 async function downloadSigned(id, job = "", sigId = "") {
   if (!me || me.role !== "admin") return;
@@ -11894,7 +11986,7 @@ async function downloadSigned(id, job = "", sigId = "") {
   const jobLabel = one ? (one.jobLabel || "") : job ? ((all.find(s => sigJobKey(s) === job) || {}).jobLabel || job) : "";
   if (!one && !sigs.length) return toast("No current valid signatures" + (job ? " for that job" : "") + ".");
   toast("Building signed PDF…");
-  try { const bytes = await buildSignedSwmsPdf(sid, sigs, jobLabel, !!one); deliverPdf(bytes, signedFileName(sid, jobLabel, one && one.name), !!swmsPlaceholder[sid]); }
+  try { const bytes = await buildSignedSwmsPdf(sid, sigs, jobLabel, !!one); deliverPdf(bytes, signedFileName(sid, jobLabel, one && one.name), !!swmsPlaceholder[sid], knownJobId(one ? one.jobId : job)); }
   catch (e) { console.warn(e); toast("Could not build PDF: " + (e.code || e.message)); }
 }
 function swmsDownloadHtml() {

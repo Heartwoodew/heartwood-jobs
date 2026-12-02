@@ -42,6 +42,7 @@ import {
   uniqueNames,
   unattachedFileNote,
 } from "./shared/job-email.js";
+import { buildEmailEntry, rememberJobEmail } from "./shared/job-emails.js";
 
 export const JOB_EMAIL_HOURLY_LIMIT = 20;
 export const JOB_EMAIL_WINDOW_MS = 60 * 60 * 1000;
@@ -524,11 +525,11 @@ export async function queueJobEmail(message, deps = {}) {
   const recipients = [...(message && message.to || []), ...(message && message.cc || [])];
   if (!mailOpen(recipients, env, deps.allowLiveMail)) {
     if (typeof deps.writeMail === "function") await deps.writeMail("jobMail", auditDoc(message, "held", { reason: "not-sent" }));
-    return { ok: false, sent: false, reason: "not-sent" };
+    return { ok: false, sent: false, reason: "not-sent", attempted: false };
   }
   const config = inviteEmailConfig(env);
   if (config.provider === "resend") {
-    if (typeof deps.sendResend !== "function") return { ok: false, sent: false, reason: "not-sent" };
+    if (typeof deps.sendResend !== "function") return { ok: false, sent: false, reason: "not-sent", attempted: false };
     let result = await deps.sendResend(jobEmailResendPayload(message), message.idempotencyKey);
     let firstError = null;
     if (!(result && result.ok)) logResendFailure(message, result, deps, "primary");
@@ -557,11 +558,12 @@ export async function queueJobEmail(message, deps = {}) {
     return {
       ok,
       sent: ok,
+      attempted: true,
       reason: ok ? "sent" : resendFailureReason(firstError && !ok && senderNotAuthorised(result) ? firstError : result),
       senderFallback: !!firstError && ok,
     };
   }
-  if (typeof deps.writeMail !== "function") return { ok: false, sent: false, reason: "not-sent" };
+  if (typeof deps.writeMail !== "function") return { ok: false, sent: false, reason: "not-sent", attempted: false };
   await deps.writeMail("mail", {
     to: message.to,
     cc: message.cc || [],
@@ -579,7 +581,7 @@ export async function queueJobEmail(message, deps = {}) {
     },
   });
   await deps.writeMail("jobMail", auditDoc(message, "queued"));
-  return { ok: true, sent: true, reason: "queued-for-extension" };
+  return { ok: true, sent: true, attempted: true, reason: "queued-for-extension" };
 }
 
 function objectBytes(got) {
@@ -832,7 +834,27 @@ export async function sendJobEmail({ callerUid, jobId, to, cc } = {}, deps = {})
     const line = { jobId: id, companyId: membership.tenantId, name: String(err && err.name || "").slice(0, 80), error: String(err && err.message || err || "").slice(0, 200) };
     if (typeof deps.logError === "function") deps.logError("sendJobEmail send threw", line);
     else if (!process.env.NODE_TEST_CONTEXT) console.error("sendJobEmail send threw", line);
+    const senderName = (callerUser && (callerUser.name || (callerUser.profile && callerUser.profile.name))) || "";
+    const noted = buildEmailEntry({
+      to: recipients.to, cc: recipients.cc, subject: built.subject, kind: "job",
+      sentBy: caller, sentByName: senderName, at: now instanceof Date ? now : new Date(now), status: "failed",
+    });
+    if (noted.ok) await rememberJobEmail(deps, { jobId: id, companyId: membership.tenantId, entry: noted.entry });
     return fail("not-sent");
+  }
+  if (queued && queued.attempted) {
+    const senderName = (callerUser && (callerUser.name || (callerUser.profile && callerUser.profile.name))) || "";
+    const noted = buildEmailEntry({
+      to: recipients.to,
+      cc: recipients.cc,
+      subject: built.subject,
+      kind: "job",
+      sentBy: caller,
+      sentByName: senderName,
+      at: now instanceof Date ? now : new Date(now),
+      status: queued.sent ? "sent" : "failed",
+    });
+    if (noted.ok) await rememberJobEmail(deps, { jobId: id, companyId: membership.tenantId, entry: noted.entry });
   }
   if (!queued || !queued.sent) return fail((queued && queued.reason) || "not-sent");
   return {

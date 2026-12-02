@@ -40,7 +40,7 @@ test("the oblique draw marks the pin and the shell does not cache the tiles", ()
   assert.ok(calls.includes("dot"));
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v206-qld-verify/);
+  assert.match(sw, /callup-shell-v209-job-emails/);
   assert.match(sw, /features\/site-terrain\.js/);
   assert.doesNotMatch(sw, /elevation-tiles|cesium|maptiler/i);
   assert.match(app, /data-qld-3d/);
