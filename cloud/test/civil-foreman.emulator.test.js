@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { deleteDoc, doc, getDoc, setDoc } from "firebase/firestore";
 
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST || "";
 if (!/^(127\.0\.0\.1|localhost):\d+$/.test(firestoreHost)) {
@@ -47,6 +47,25 @@ test("office can save a subcontractor, crew can read it, and rates are refused",
   await assertFails(setDoc(doc(db(ADMIN), "companies/civcorp/foreman/priced"), { kind: "directory", companyId: "civcorp", hourly: 50 }));
   await assertFails(setDoc(doc(db(ADMIN), "companies/civcorp/foremanRates/acme"), { kind: "rates", companyId: "civcorp", hourly: 120 }));
   await assertFails(getDoc(doc(db(CREW), "companies/civcorp/foremanRates/acme")));
+});
+
+test("office can save a roster contact and a diary day, and crew cannot write them", async () => {
+  const person = { companyId: "civcorp", name: "Nick", role: "Excavator operator", company: "Civcorp", phone: "", notes: "", archived: false };
+  await assertSucceeds(setDoc(doc(db(ADMIN), "companies/civcorp/foreman/roster/people/starter-nick"), person));
+  await assertSucceeds(getDoc(doc(db(CREW), "companies/civcorp/foreman/roster/people/starter-nick")));
+  await assertFails(setDoc(doc(db(CREW), "companies/civcorp/foreman/roster/people/nope"), { ...person, name: "Nope" }));
+  await assertFails(getDoc(doc(db(OTHER), "companies/civcorp/foreman/roster/people/starter-nick")));
+  await assertFails(setDoc(doc(db(ADMIN), "companies/civcorp/foreman/roster/people/priced"), { ...person, email: "nick@site.test" }));
+  await assertFails(setDoc(doc(db(ADMIN), "companies/civcorp/foreman/settings/people/stray"), person));
+  const day = { companyId: "civcorp", jobId: "job1", date: "2026-12-02", notes: "Slab T06", rows: [{ name: "Nick", role: "Excavator operator", company: "Civcorp", start: "07:00", finish: "15:30", breakMinutes: 30, did: "Trim" }] };
+  await assertSucceeds(setDoc(doc(db(ADMIN), "companies/civcorp/foreman/diary/days/job1_2026-12-02"), day));
+  const seen = await assertSucceeds(getDoc(doc(db(CREW), "companies/civcorp/foreman/diary/days/job1_2026-12-02")));
+  assert.equal(seen.data().notes, "Slab T06");
+  await assertFails(setDoc(doc(db(CREW), "companies/civcorp/foreman/diary/days/job1_2026-12-02"), day));
+  await assertFails(setDoc(doc(db(ADMIN), "companies/civcorp/foreman/diary/days/job1_2026-12-03"), { ...day, date: "2026-12-02" }));
+  await assertFails(getDoc(doc(db(OTHER), "companies/civcorp/foreman/diary/days/job1_2026-12-02")));
+  await assertSucceeds(deleteDoc(doc(db(ADMIN), "companies/civcorp/foreman/roster/people/starter-nick")));
+  await assertFails(deleteDoc(doc(db(CREW), "companies/civcorp/foreman/diary/days/job1_2026-12-02")));
 });
 
 test("an admin can turn Civil Foreman mode on for that company only", async () => {

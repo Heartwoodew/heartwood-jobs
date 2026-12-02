@@ -36,6 +36,8 @@ import {
 import { bindGuide, bindCalcs, bindQuiz, bindDirectory, bindSafety, qaFieldHtml } from "./features/civil-bind.js";
 import { sanitizeDirectory, personKind } from "./features/foreman-people.js";
 import { foremanBoardRows, jobOnRow, describeRow, reassignBoard, chipAssigneeNote } from "./features/foreman-dispatch.js";
+import { sanitizeRosterEntry, startersToAdd, rosterPageHtml } from "./features/foreman-roster.js";
+import { diaryDocId, diaryHours, formatDiaryHours, sanitizeDiary, diarySummary, appendDiaryToNotes, diaryPeople, diaryPageHtml, diaryFromForm } from "./features/foreman-diary.js";
 import { sanitizeQaRecord, qaCsv, qaPrintHtml, qaSummary, logById } from "./features/foreman-qa.js";
 import { recordQuizAnswer } from "./features/foreman/quiz-score.js";
 import { sanitizeSwmsDoc, sanitizePermit } from "./features/civil-safety.js";
@@ -286,7 +288,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v215-home-weather";
+let SHELL_VERSION = "callup-shell-v216-roster-diary";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -2652,7 +2654,7 @@ function shell(inner) {
       <div class="sm-gi">${ks.map(item).join("")}</div></div>`; };
   const top = navTopFor(civilOn(), NAV_TOP);
   const groups = navGroupsFor(civilOn(), NAV_GROUPS);
-  const title = cur ? civilNavLabel(cur[0], NAV_LBL[cur[0]] || cur[2], civilOn()) : "";
+  const title = ui.view === "roster" ? "Subcontractors & contacts" : ui.view === "diary" ? "Daily diary" : (cur ? civilNavLabel(cur[0], NAV_LBL[cur[0]] || cur[2], civilOn()) : "");
   return `${companyViewBanner()}<div class="sm-layout ${ui.navOpen ? "navopen" : ""}"><div class="sm-burgerbar"><button class="sm-burger" id="burger" aria-label="Menu">☰</button><b>${esc(title)}</b></div>
     <nav class="sm-side">${top.map(item).join("")}${groups.map(grp).join("")}${NAV_FOOT.map(item).join("")}<button type="button" class="sm-nav" data-raise-ticket title="Raise ticket"><span class="ic">?</span><span class="lbl">Raise ticket</span></button></nav>
     <section class="sm-main">${bannerSlotHtml()}${inner}</section></div>`;
@@ -2809,7 +2811,7 @@ function rowsFor(all) {
     : staff.map(s => ({ key: skey(s), name: label(s.name), raw: s.name }));
   rows.push({ key: "_none", name: "Unallocated", raw: null, warnings: [] });
   const has = (j, r) => civilOn()
-    ? jobOnRow(r, namesOf(j), j.subcontractorIds || [])
+    ? jobOnRow(r, namesOf(j), j.subcontractorIds || [], j.rosterIds || [])
     : (r.raw ? namesOf(j).map(x => x.toLowerCase()).includes(r.raw.toLowerCase()) : !namesOf(j).length);
   return rows.map(r => ({ ...r, has: j => has(j, r) }));
 }
@@ -2850,10 +2852,11 @@ function dispatchView(all) {
       <span class="drange">${ui.dview === "week" ? shortDate(days[0]) + " – " + shortDate(days[6]) : dayLabel(dayD)}</span>
       <button type="button" class="sm-btn route-open" id="optorder">Optimise order</button>
       ${canPlanRoute(me) && ui.dview === "day" ? `<button type="button" class="sm-btn route-open" id="bestroute">Best route</button>` : ""}
+      ${civilOn() ? `<button type="button" class="sm-btn" data-view="roster">Subcontractors &amp; contacts</button><button type="button" class="sm-btn" data-view="diary">Daily diary</button>` : ""}
       <button id="new" class="sm-btn primary">+ New Job</button></div>
     ${leaveBanner}
     ${showClientBadges(civilOn()) ? builderLegend(visible) : ""}
-    <div class="dwrap"><div class="dboard"><p class="touchhint">Tap a job to open it. Press and hold, then drag it. Scrolling still works until the hold starts.</p><div class="dgrid-scroll">${grid}</div><p class="sub muted">${civilOn() ? "Drag a job onto a crew member or a subcontractor. Completed jobs stay put." : "Drag a job to another day, time or person (saved straight away). On the day board, the start snaps to 15 minutes. On the week board, a drop between jobs sets the start so that order stays. Completed and invoiced jobs stay put."}</p></div>
+    <div class="dwrap"><div class="dboard"><p class="touchhint">Tap a job to open it. Press and hold, then drag it. Scrolling still works until the hold starts.</p><div class="dgrid-scroll">${grid}</div><p class="sub muted">${civilOn() ? "Drag a job onto a crew member, a subcontractor or a contact. Completed jobs stay put." : "Drag a job to another day, time or person (saved straight away). On the day board, the start snaps to 15 minutes. On the week board, a drop between jobs sets the start so that order stays. Completed and invoiced jobs stay put."}</p></div>
       </div>`;
 }
 function bestPersonSpec(id) {
@@ -6372,7 +6375,33 @@ function homeCrewCard() {
   return `<section class="hsec crew-home" aria-label="Crew on the map"><div class="hsec-h">Crew <small>last known</small></div>${crewMapScreen()}</section>`;
 }
 function foremanRows() {
-  return foremanBoardRows(staff, ui.directory || [], ui.crewProfiles || []);
+  return foremanBoardRows(staff, ui.directory || [], ui.crewProfiles || [], ui.roster || []);
+}
+function diaryJobOptions(all) {
+  const uniq = [];
+  const seen = new Set();
+  for (const job of all || []) {
+    if (!job || !job.id || seen.has(job.id)) continue;
+    seen.add(job.id);
+    uniq.push(job);
+  }
+  uniq.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(a.address || "").localeCompare(String(b.address || "")));
+  return uniq.slice(0, 200).map(job => ({
+    id: job.id,
+    label: "#" + jobNo(job) + (job.address ? " · " + String(job.address).split(",")[0] : ""),
+  }));
+}
+function diaryModel() {
+  const entry = ui.diary || { jobId: "", date: todayStr(), notes: "", rows: [] };
+  if (!entry.date) entry.date = todayStr();
+  return {
+    jobs: diaryJobOptions([...(jobs || []), ...(ui.undated || []), ...(ui.done || [])]),
+    people: diaryPeople(ui.roster || [], staff, ui.crewProfiles || [], me),
+    entry,
+  };
+}
+function findDiaryJob(id) {
+  return [...(jobs || []), ...(ui.undated || []), ...(ui.done || [])].find(job => job && job.id === id) || null;
 }
 function boardPeople() {
   if (!civilOn()) return staff.map(s => ({ key: skey(s), name: s.name, raw: s.name, uid: s.uid || "", directoryId: "", personKind: "crew", trade: "", plant: "", warnings: [] }));
@@ -7577,16 +7606,233 @@ function watchForemanRecords() {
     ui.crewProfiles = rows.filter(row => row.kind === "crew");
     ui.qaLogs = rows.filter(row => row.kind === "qa");
     ui.swmsLibrary = rows.filter(row => row.kind === "swms");
-    if (ui.view === "home" || ui.view === "dispatch" || ui.view === "staff" || ui.view === "qa" || ui.view === "safety") {
+    if (ui.view === "home" || ui.view === "dispatch" || ui.view === "staff" || ui.view === "qa" || ui.view === "safety" || ui.view === "roster" || ui.view === "diary") {
       if (me && me.role === "admin" && !ui.myJobs) renderAdmin();
     }
   }, () => { ui.directory = []; ui.crewProfiles = []; });
+  if (ui.rosterUnsub) return;
+  ui.rosterUnsub = onSnapshot(collection(db, "companies", companyId, "foreman", "roster", "people"), snap => {
+    ui.roster = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    if (ui.view === "dispatch" || ui.view === "roster" || ui.view === "diary") {
+      if (me && me.role === "admin" && !ui.myJobs) renderAdmin();
+    }
+  }, () => { ui.roster = []; });
 }
 async function saveForemanDoc(id, data) {
   await setDoc(doc(db, "companies", myCompanyId(), "foreman", id), { ...data, companyId: myCompanyId(), updatedAt: serverTimestamp(), updatedBy: me.uid });
 }
+function rosterRef(id) {
+  return doc(db, "companies", myCompanyId(), "foreman", "roster", "people", id);
+}
+async function saveRosterEntry(id, raw) {
+  const clean = sanitizeRosterEntry(raw);
+  if (!clean) throw Object.assign(new Error("Add a name."), { code: "name" });
+  await setDoc(rosterRef(id), { ...clean, companyId: myCompanyId(), updatedAt: serverTimestamp(), updatedBy: me.uid });
+}
+function bindRoster(A) {
+  const form = A.querySelector("#rosterform");
+  if (form) form.onsubmit = async event => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(form).entries());
+    const id = String(data.id || "").trim() || ("r" + Math.random().toString(16).slice(2, 14));
+    try {
+      await saveRosterEntry(id, data);
+      ui.rosterEdit = "";
+      toast("Saved");
+    } catch (e) { toast("Not saved: " + (e.code || e.message)); }
+  };
+  const cancel = A.querySelector("#rostercancel");
+  if (cancel) cancel.onclick = () => { ui.rosterEdit = ""; ui.forceRender = true; renderAdmin(); };
+  const seed = A.querySelector("#rosterseed");
+  if (seed) seed.onclick = async () => {
+    const missing = startersToAdd(ui.roster || []);
+    if (!missing.length) { toast("Those contacts are already on the roster."); return; }
+    seed.disabled = true;
+    try {
+      const batch = writeBatch(db);
+      for (const row of missing) {
+        const { id, ...clean } = row;
+        batch.set(rosterRef(id), { ...clean, companyId: myCompanyId(), updatedAt: serverTimestamp(), updatedBy: me.uid });
+      }
+      await batch.commit();
+      toast("Starter contacts added");
+    } catch (e) { toast("Not added: " + (e.code || e.message)); seed.disabled = false; }
+  };
+  A.querySelectorAll("[data-roster-edit]").forEach(button => button.onclick = () => { ui.rosterEdit = button.dataset.rosterEdit; ui.forceRender = true; renderAdmin(); });
+  A.querySelectorAll("[data-roster-archive]").forEach(button => button.onclick = async () => {
+    const row = (ui.roster || []).find(item => item.id === button.dataset.rosterArchive);
+    if (!row) return;
+    try { await saveRosterEntry(row.id, { ...row, archived: true }); toast("Archived"); }
+    catch (e) { toast("Not archived: " + (e.code || e.message)); }
+  });
+  A.querySelectorAll("[data-roster-restore]").forEach(button => button.onclick = async () => {
+    const row = (ui.roster || []).find(item => item.id === button.dataset.rosterRestore);
+    if (!row) return;
+    try { await saveRosterEntry(row.id, { ...row, archived: false }); toast("Restored"); }
+    catch (e) { toast("Not restored: " + (e.code || e.message)); }
+  });
+  A.querySelectorAll("[data-roster-delete]").forEach(button => button.onclick = async () => {
+    if (!armBtn(button, "Delete", "Tap again to delete")) return;
+    try { await deleteDoc(rosterRef(button.dataset.rosterDelete)); toast("Deleted"); }
+    catch (e) { toast("Not deleted: " + (e.code || e.message)); }
+  });
+}
+let diaryTimer = 0;
+let diaryGen = 0;
+function diaryStatus(text) {
+  const node = document.querySelector("#diarystatus");
+  if (node) node.textContent = text;
+}
+function paintDiaryLive(entry) {
+  document.querySelectorAll("[data-diary-row]").forEach(card => {
+    const hours = card.querySelector("[data-f=hours]");
+    if (!hours) return;
+    const text = formatDiaryHours(diaryHours((card.querySelector("[data-f=start]") || {}).value, (card.querySelector("[data-f=finish]") || {}).value, (card.querySelector("[data-f=break]") || {}).value));
+    hours.textContent = text || "Hours show when start and finish are set";
+  });
+  const pre = document.querySelector("#diarytext");
+  if (pre) pre.textContent = diarySummary(entry) || "The summary appears here.";
+}
+async function persistDiary(raw, gen) {
+  const clean = sanitizeDiary(raw);
+  if (!clean) { diaryStatus("Pick a job and a date."); return false; }
+  const id = diaryDocId(clean.jobId, clean.date);
+  if (!id) { diaryStatus("Pick a job and a date."); return false; }
+  try {
+    await setDoc(doc(db, "companies", myCompanyId(), "foreman", "diary", "days", id), {
+      ...clean, companyId: myCompanyId(), updatedAt: serverTimestamp(), updatedBy: me.uid,
+    });
+    if (gen == null || gen === diaryGen) {
+      ui.diaryDirty = false;
+      diaryStatus("Saved");
+    }
+    return true;
+  } catch (e) {
+    diaryStatus("Not saved: " + (e.code || e.message));
+    return false;
+  }
+}
+function scheduleDiarySave() {
+  const form = document.querySelector("#diaryform");
+  if (!form) return;
+  ui.diary = diaryFromForm(form);
+  ui.diaryDirty = true;
+  paintDiaryLive(ui.diary);
+  const gen = ++diaryGen;
+  clearTimeout(diaryTimer);
+  diaryStatus("Saving…");
+  diaryTimer = setTimeout(() => { persistDiary(ui.diary, gen); }, 700);
+}
+async function loadDiary(jobId, date) {
+  const wanted = jobId + "|" + date;
+  ui.diaryLoad = wanted;
+  ui.diary = { jobId, date, notes: "", rows: [] };
+  ui.diaryDirty = false;
+  const id = diaryDocId(jobId, date);
+  if (id) {
+    try {
+      const snap = await getDoc(doc(db, "companies", myCompanyId(), "foreman", "diary", "days", id));
+      if (ui.diaryLoad !== wanted) return;
+      if (snap.exists()) {
+        const data = snap.data() || {};
+        ui.diary = { jobId, date, notes: data.notes || "", rows: Array.isArray(data.rows) ? data.rows : [] };
+      }
+    } catch (e) { diaryStatus("Couldn't open the diary: " + (e.code || e.message)); }
+  }
+  if (ui.diaryLoad !== wanted) return;
+  ui.forceRender = true;
+  renderAdmin();
+}
+function bindDiary(A) {
+  const form = A.querySelector("#diaryform");
+  if (!form) return;
+  form.onsubmit = event => event.preventDefault();
+  const switchDay = async () => {
+    const draft = diaryFromForm(form);
+    const prevId = (ui.diary && ui.diary.jobId) || "";
+    const prevDate = (ui.diary && ui.diary.date) || "";
+    const nextJob = form.jobId.value;
+    const nextDate = form.date.value || todayStr();
+    clearTimeout(diaryTimer);
+    if (prevId && prevDate && ui.diaryDirty) await persistDiary({ jobId: prevId, date: prevDate, notes: draft.notes, rows: draft.rows }, diaryGen);
+    if (!prevId && (draft.rows.length || String(draft.notes || "").trim())) {
+      ui.diary = { jobId: nextJob, date: nextDate, notes: draft.notes, rows: draft.rows };
+      ui.diaryDirty = true;
+      ui.forceRender = true;
+      renderAdmin();
+      scheduleDiarySave();
+      return;
+    }
+    loadDiary(nextJob, nextDate);
+  };
+  if (form.jobId) form.jobId.onchange = () => { switchDay(); };
+  if (form.date) form.date.onchange = () => { switchDay(); };
+  form.addEventListener("input", event => {
+    if (event.target && (event.target.name === "jobId" || event.target.name === "date" || event.target.name === "person")) return;
+    scheduleDiarySave();
+  });
+  const add = A.querySelector("#diaryadd");
+  if (add) add.onclick = () => {
+    const key = form.person ? form.person.value : "";
+    const person = diaryPeople(ui.roster || [], staff, ui.crewProfiles || [], me).find(row => row.key === key);
+    if (!person) { toast("Choose a person."); return; }
+    const current = diaryFromForm(form);
+    if (current.rows.some(row => row.name.toLowerCase() === person.name.toLowerCase())) { toast(person.name + " is already on this day."); return; }
+    ui.diary = { ...current, rows: current.rows.concat([{ name: person.name, role: person.role || "", company: person.company || "", start: "", finish: "", breakMinutes: 0, did: "" }]) };
+    ui.diaryDirty = true;
+    ui.forceRender = true;
+    renderAdmin();
+    scheduleDiarySave();
+  };
+  A.querySelectorAll("[data-diary-remove]").forEach(button => button.onclick = () => {
+    const current = diaryFromForm(form);
+    current.rows.splice(Number(button.dataset.diaryRemove), 1);
+    ui.diary = current;
+    ui.diaryDirty = true;
+    ui.forceRender = true;
+    renderAdmin();
+    scheduleDiarySave();
+  });
+  const save = A.querySelector("#diarysave");
+  if (save) save.onclick = async () => {
+    clearTimeout(diaryTimer);
+    const gen = ++diaryGen;
+    diaryStatus("Saving…");
+    const ok = await persistDiary(diaryFromForm(form), gen);
+    if (ok) toast("Diary saved");
+  };
+  const copy = A.querySelector("#diarycopy");
+  if (copy) copy.onclick = async () => {
+    const text = diarySummary(sanitizeDiary(diaryFromForm(form)) || diaryFromForm(form));
+    if (!text) { toast("Add a person or a note first."); return; }
+    try { await navigator.clipboard.writeText(text); toast("Copied"); }
+    catch { toast("Select the plain text and copy it."); }
+  };
+  const notes = A.querySelector("#diarynotes");
+  if (notes) notes.onclick = async () => {
+    const raw = diaryFromForm(form);
+    const clean = sanitizeDiary(raw);
+    const text = diarySummary(clean || raw);
+    if (!clean || !text) { toast("Pick a job, then add a person or a note."); return; }
+    const job = findDiaryJob(clean.jobId);
+    if (!job) { toast("That job isn't open on this phone."); return; }
+    const next = appendDiaryToNotes(job.notes, text);
+    if (next === String(job.notes || "").replace(/\s+$/, "")) { toast("That report is already in the notes."); return; }
+    if (next.length > 8000) { toast("The office notes are too long for this report."); return; }
+    clearTimeout(diaryTimer);
+    const saved = await persistDiary(raw, ++diaryGen);
+    if (!saved) return;
+    try {
+      await updateDoc(doc(db, "jobs", job.id), { notes: next, editedInApp: true, updatedAt: serverTimestamp(), updatedBy: me.uid });
+      job.notes = next;
+      toast("Added to the job notes");
+    } catch (e) { toast("Diary saved. Notes not updated: " + (e.code || e.message)); }
+  };
+}
 function bindForeman(A) {
   if (!civilOn()) return;
+  if (ui.view === "roster") bindRoster(A);
+  if (ui.view === "diary") bindDiary(A);
   if (ui.view === "staff") bindDirectory(A, {
     onFilter: kind => {
       A.querySelectorAll("[data-staff-status]").forEach(card => {
@@ -8378,6 +8624,7 @@ function renderAdmin() {
   PUSH.settle();
   if (ui.view === "capacity" && !canSeeCapacity()) ui.view = "home";
   if (civilOn() && !civilViewAllowed(ui.view, true)) ui.view = "home";
+  if ((ui.view === "roster" || ui.view === "diary") && !civilOn()) ui.view = "home";
   if (ui.myJobs) return renderOperator();
   if ($("#dlg").open) return;          // don't redraw under an open job card
   const force = ui.forceRender; ui.forceRender = false;
@@ -8397,6 +8644,8 @@ function renderAdmin() {
   if (ui.view === "subcontract" && document.activeElement?.closest?.("#subsend, #sublink")) return;
   if (ui.view === "chat" && document.activeElement?.closest?.(".chat-compose")) return;
   if (ui.view === "staff" && document.activeElement?.closest?.("#invitef")) return;
+  if (ui.view === "roster" && !force && document.activeElement?.closest?.("#rosterform")) return;
+  if (ui.view === "diary" && !force && (ui.diaryDirty || document.activeElement?.closest?.("#diaryform"))) return;
   document.body.className = "admin";
   const fj = filtered(), und = (ui.undated || []).filter(j => jobHasType(j, ui.typeF));
   const all = [...fj, ...und.filter(u => !fj.some(j => j.id === u.id))];
@@ -8404,7 +8653,7 @@ function renderAdmin() {
   const staffHtml = ui.view === "staff" ? staffPageHtml() : null;
   paintBrand();
   refreshAutofillLists();
-  paintApp(shell(staffHtml != null ? staffHtml : ui.view === "subcontract" ? subcontractView() : ui.view === "master" ? masterView() : ui.view === "cleanup" ? cleanupView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "guide" ? (ui.guideTopic ? guideTopicHtml(ui.guideTopic, ui.guideTicks || {}) : guideHomeHtml()) : ui.view === "calcs" ? calcsHomeHtml(ui.calcId || "") : ui.view === "qa" ? qaPageHtml(ui.qaLogs || [], all.map(j => ({ id: j.id, label: j.address || j.client || j.id }))) : ui.view === "quiz" ? quizHtml(ui.quizCard || CHOICE_CARDS_EXPORT[0], ui.quizScore) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? (civilOn() ? safetyPageHtml({ swmsCount: (ui.swmsLibrary || []).length }) : safetyView()) : ui.view === "swms" ? (civilOn() ? swmsAwaitingHtml() : swmsView()) : ui.view === "clients" ? clientsView() : ui.view === "inbox" ? inboxView(all) : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "eye" ? godsEyeScreen() : ui.view === "inspect" ? inspectScreen() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
+  paintApp(shell(staffHtml != null ? staffHtml : ui.view === "subcontract" ? subcontractView() : ui.view === "master" ? masterView() : ui.view === "cleanup" ? cleanupView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "roster" ? rosterPageHtml(ui.roster || [], { editing: ui.rosterEdit || "" }) : ui.view === "diary" ? diaryPageHtml(diaryModel()) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "guide" ? (ui.guideTopic ? guideTopicHtml(ui.guideTopic, ui.guideTicks || {}) : guideHomeHtml()) : ui.view === "calcs" ? calcsHomeHtml(ui.calcId || "") : ui.view === "qa" ? qaPageHtml(ui.qaLogs || [], all.map(j => ({ id: j.id, label: j.address || j.client || j.id }))) : ui.view === "quiz" ? quizHtml(ui.quizCard || CHOICE_CARDS_EXPORT[0], ui.quizScore) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? (civilOn() ? safetyPageHtml({ swmsCount: (ui.swmsLibrary || []).length }) : safetyView()) : ui.view === "swms" ? (civilOn() ? swmsAwaitingHtml() : swmsView()) : ui.view === "clients" ? clientsView() : ui.view === "inbox" ? inboxView(all) : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "eye" ? godsEyeScreen() : ui.view === "inspect" ? inspectScreen() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
   const A = $("#app"); inboxBadge(); bindTrialBanner(A); bindMasterReturn(A); fillRainFlags(A);
   if (ui.view === "home") loadHomeWeather(true);
   CHAT.watch([...(jobs || []), ...(ui.undated || [])]);
@@ -8532,6 +8781,7 @@ async function dispatchMove(j, drop) {
     assigned: Array.isArray(j.assigned) ? j.assigned.slice() : [],
     assignedNames: Array.isArray(j.assignedNames) ? j.assignedNames.slice() : [],
     subcontractorIds: Array.isArray(j.subcontractorIds) ? j.subcontractorIds.slice() : [],
+    rosterIds: Array.isArray(j.rosterIds) ? j.rosterIds.slice() : [],
     estHours: j.estHours ?? null, estSource: j.estSource || "",
   };
   const patch = { ...plan.patch };
@@ -8539,11 +8789,13 @@ async function dispatchMove(j, drop) {
     if (civilOn()) {
       const next = reassignBoard({
         names: namesOf(j), assigned: j.assigned || [], subcontractorIds: j.subcontractorIds || [],
+        rosterIds: j.rosterIds || [],
         fromKey: plan.fromKey, toKey: plan.toKey, rows: foremanRows(),
       });
       patch.assignedNames = next.assignedNames;
       patch.assigned = next.assigned;
       patch.subcontractorIds = next.subcontractorIds;
+      patch.rosterIds = next.rosterIds;
     } else {
       const find = k => staff.find(s => skey(s) === k);
       let names = namesOf(j).slice(); const from = find(plan.fromKey), to = find(plan.toKey);
@@ -9144,7 +9396,7 @@ function editJob(j) {
       ${jobStepsHtml(j, ui.tradeSetup)}
       ${!n && certificatesEnabled(certificateTrades()) && me && ["admin", "supervisor", "manager"].includes(me.role) ? certificatePanelHtml(j, { trades: certificateTrades(), skills: staffSkills(j), canEmail: me.role === "admin" }) : ""}
       ${!n && j.date && !["Done", "Cancelled"].includes(j.status) ? `<div class="row"><button type="button" id="unschbtn" class="btn">✕ Remove from dispatch board</button><span class="sub">Back to Unscheduled (the job stays).</span></div>` : ""}
-      <fieldset class="staffs">${boardPeople().map(s => `<label class="ck"><input type="checkbox" name="assigned" value="${esc(s.key || skey(s))}" ${(namesOf(j).map(x => x.toLowerCase()).includes(String(s.name).toLowerCase()) || (s.directoryId && (j.subcontractorIds || []).includes(s.directoryId))) ? "checked" : ""}> <span class="av">${esc(String(s.name || "?")[0])}</span>${esc(s.name)}</label>`).join("")}</fieldset>
+      <fieldset class="staffs">${boardPeople().map(s => `<label class="ck"><input type="checkbox" name="assigned" value="${esc(s.key || skey(s))}" ${(civilOn() ? jobOnRow(s, namesOf(j), j.subcontractorIds || [], j.rosterIds || []) : namesOf(j).map(x => x.toLowerCase()).includes(String(s.name).toLowerCase())) ? "checked" : ""}> <span class="av">${esc(String(s.name || "?")[0])}</span>${esc(s.name)}${civilOn() && describeRow(s).line ? ` <span class="sub">${esc(describeRow(s).line)}</span>` : ""}</label>`).join("")}</fieldset>
       <p id="leavewarn" class="leave-warn" hidden></p>
       <h4>Notes</h4>
       <textarea name="notes" rows="2" placeholder="Office notes">${esc(j.notes)}</textarea>
@@ -9220,7 +9472,7 @@ function editJob(j) {
       description: f.description.value.trim(), date: f.date.value, time: f.time.value, durationHrs: parseHoursInput(f.durationHrs.value),
       timeSource: timeTouched || isManualStart(j) ? "manual" : "auto",
       assigned, assignedNames: picked.map(s => s.name), status: f.status.value, notes: f.notes.value.trim(),
-      ...(civilOn() ? { subcontractorIds: picked.map(s => s.directoryId).filter(Boolean) } : {}),
+      ...(civilOn() ? { subcontractorIds: picked.map(s => s.directoryId).filter(Boolean), rosterIds: picked.map(s => s.rosterId).filter(Boolean) } : {}),
       loads: f.loads.value === "" ? null : +f.loads.value, editedInApp: true,
       ...(String(j.poAmount ?? "") !== f.poAmount.value ? { poAmount: f.poAmount.value === "" ? null : Math.round(+f.poAmount.value * 100) / 100, poAmountBasis: f.poAmount.value === "" ? null : "entered in app (ex GST)", poAmountSource: "app" } : {}), updatedAt: serverTimestamp(), updatedBy: me.uid };
     if (importing) data.inboxId = j._inboxEmailId;
@@ -9327,6 +9579,11 @@ function syncJobFormSchedule(form, data, timeTouched) {
   if (data.assignedNames) {
     const lower = new Set(data.assignedNames.map(n => String(n).toLowerCase()));
     form.querySelectorAll("[name=assigned]").forEach(cb => {
+      if (civilOn()) {
+        const person = boardPeople().find(s => (s.key || skey(s)) === cb.value);
+        cb.checked = !!(person && jobOnRow(person, data.assignedNames, data.subcontractorIds || [], data.rosterIds || []));
+        return;
+      }
       const person = staff.find(s => skey(s) === cb.value);
       cb.checked = !!(person && lower.has(person.name.toLowerCase()));
     });
@@ -9418,19 +9675,26 @@ function openJobStaffEditor(dialog, form, job) {
   const boxes = [...form.querySelectorAll("[name=assigned]")];
   const checked = new Set(boxes.length
     ? boxes.filter(x => x.checked).map(x => x.value)
-    : staff.filter(s => cur.includes(s.name.toLowerCase())).map(s => skey(s)));
+    : (civilOn()
+      ? boardPeople().filter(s => jobOnRow(s, namesOf(job), job.subcontractorIds || [], job.rosterIds || [])).map(s => s.key)
+      : staff.filter(s => cur.includes(s.name.toLowerCase())).map(s => skey(s))));
+  const crewBoxes = civilOn()
+    ? boardPeople().map(s => `<label class="ck"><input type="checkbox" name="assigned" value="${esc(s.key)}" ${checked.has(s.key) ? "checked" : ""}> <span class="av">${esc(String(s.name || "?")[0])}</span>${esc(s.name)}${describeRow(s).line ? ` <span class="sub">${esc(describeRow(s).line)}</span>` : ""}</label>`).join("")
+    : staff.map(s => `<label class="ck"><input type="checkbox" name="assigned" value="${esc(skey(s))}" ${checked.has(skey(s)) ? "checked" : ""}> <span class="av">${esc(s.name[0])}</span>${esc(label(s.name))}</label>`).join("");
   wrap.innerHTML = `<form class="embox msheet jc-quick-box">
     <h3>Staff</h3>
-    <fieldset class="staffs">${staff.map(s => `<label class="ck"><input type="checkbox" name="assigned" value="${esc(skey(s))}" ${checked.has(skey(s)) ? "checked" : ""}> <span class="av">${esc(s.name[0])}</span>${esc(label(s.name))}</label>`).join("")}</fieldset>
+    <fieldset class="staffs">${crewBoxes}</fieldset>
     <p class="sub muted">No one ticked = Unallocated. Saved straight away.</p>
     <button type="submit" class="mbtn complete">Save</button>
     <button type="button" class="mbtn" data-x>Cancel</button></form>`;
   dialog.appendChild(wrap);
   bindJobQuickEditor(dialog, wrap, async quick => {
-    const picked = [...quick.querySelectorAll("[name=assigned]:checked")].map(x => staff.find(s => skey(s) === x.value)).filter(Boolean);
+    const people = civilOn() ? boardPeople() : staff;
+    const picked = [...quick.querySelectorAll("[name=assigned]:checked")].map(x => people.find(s => (s.key || skey(s)) === x.value)).filter(Boolean);
     return saveJobQuickPatch(job, form, {
       assigned: picked.filter(s => s.uid).map(s => s.uid),
       assignedNames: picked.map(s => s.name),
+      ...(civilOn() ? { subcontractorIds: picked.map(s => s.directoryId).filter(Boolean), rosterIds: picked.map(s => s.rosterId).filter(Boolean) } : {}),
     });
   });
 }
@@ -11829,6 +12093,7 @@ function mobileDispatch(all) {
       <div class="mdh-row"><button class="sm-btn" data-md="-1" aria-label="Previous day">‹</button>
         <div class="mdh-date"><b>${esc(dayLabel(d))}</b>${d === t0 ? '<span class="sub">Today</span>' : ""}</div>
         <button class="sm-btn" data-md="1" aria-label="Next day">›</button><button class="sm-btn" data-md="0">Today</button></div>
+      ${civilOn() ? `<div class="mdh-row"><button type="button" class="sm-btn" data-view="roster">Subcontractors &amp; contacts</button><button type="button" class="sm-btn" data-view="diary">Daily diary</button></div>` : ""}
       <div class="mstrip">${strip.map(x => { const n = sched.filter(j => j.date === x).length;
         return `<button class="drop ${x === d ? "on" : ""} ${x === t0 ? "today" : ""}" data-mday="${x}" data-date="${x}"><small>${new Date(x + "T00:00:00Z").toLocaleDateString("en-AU", { weekday: "short", timeZone: "UTC" })}</small><b>${+x.slice(8)}</b><span class="${n ? "" : "zero"}">${n}</span></button>`; }).join("")}</div></div>
     <button type="button" class="route-open" id="optorder">Optimise order</button>
@@ -11859,7 +12124,7 @@ function moveSheet(j) {
   v.innerHTML = `<form class="embox msheet"><h3>Move #${esc(jobNo(j))}</h3><p class="sub muted">${esc(j.address || "")}</p>
     <div class="row"><label>Date<input type="date" name="date" value="${esc(j.date || todayStr())}" required></label><label>Time<input type="time" name="time" value="${esc(j.time || "07:00")}"></label></div>
     <p class="sub">Change the time to pin it. Leave it and the board spaces this job.</p>
-    <fieldset class="staffs">${boardPeople().map(s => `<label class="ck"><input type="checkbox" name="st" value="${esc(s.key || skey(s))}" ${cur.includes(String(s.name).toLowerCase()) ? "checked" : ""}> ${esc(s.name)}</label>`).join("")}</fieldset>
+    <fieldset class="staffs">${boardPeople().map(s => `<label class="ck"><input type="checkbox" name="st" value="${esc(s.key || skey(s))}" ${(civilOn() ? jobOnRow(s, namesOf(j), j.subcontractorIds || [], j.rosterIds || []) : cur.includes(String(s.name).toLowerCase())) ? "checked" : ""}> ${esc(s.name)}${civilOn() && describeRow(s).line ? ` <span class="sub">${esc(describeRow(s).line)}</span>` : ""}</label>`).join("")}</fieldset>
     <p class="sub muted">No one ticked = Unallocated. Saved straight away.</p>
     <button class="mbtn complete">Save</button><button type="button" class="mbtn" data-x>Cancel</button></form>`;
   document.body.appendChild(v);
@@ -11874,7 +12139,7 @@ function moveSheet(j) {
     const touched = f.time.dataset.touched === "1";
     const u = { date: f.date.value, assignedNames: picked.map(s => s.name), assigned: picked.filter(s => s.uid).map(s => s.uid),
       editedInApp: true, updatedAt: serverTimestamp(), updatedBy: me.uid,
-      ...(civilOn() ? { subcontractorIds: picked.map(s => s.directoryId).filter(Boolean) } : {}),
+      ...(civilOn() ? { subcontractorIds: picked.map(s => s.directoryId).filter(Boolean), rosterIds: picked.map(s => s.rosterId).filter(Boolean) } : {}),
       ...(touched ? { time: f.time.value, timeSource: "manual" } : {}) };
     if (!civilOn() && !confirmIfOnLeave(u.date, u.assignedNames)) return;
     try { await updateDoc(doc(db, "jobs", j.id), u); } catch (err) { return toast("Not saved: " + (err.code || err.message)); }
