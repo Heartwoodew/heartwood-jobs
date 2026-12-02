@@ -36,7 +36,7 @@ test.before(async () => {
 
 test.after(async () => { if (env) await env.cleanup(); });
 
-test("office can save a subcontractor and rates, and crew cannot read the rates", async () => {
+test("office can save a subcontractor, crew can read it, and rates are refused", async () => {
   const directory = {
     kind: "directory", companyId: "civcorp", personKind: "subcontractor", company: "Acme Pipes", trade: "Stormwater", plant: "Excavator",
   };
@@ -44,11 +44,9 @@ test("office can save a subcontractor and rates, and crew cannot read the rates"
   await assertSucceeds(getDoc(doc(db(CREW), "companies/civcorp/foreman/acme")));
   await assertFails(setDoc(doc(db(CREW), "companies/civcorp/foreman/secret"), { kind: "directory", companyId: "civcorp", company: "Nope" }));
   await assertFails(getDoc(doc(db(OTHER), "companies/civcorp/foreman/acme")));
-  const rates = { kind: "rates", companyId: "civcorp", hourly: 120, day: 900 };
-  await assertSucceeds(setDoc(doc(db(ADMIN), "companies/civcorp/foremanRates/acme"), rates));
-  await assertFails(getDoc(doc(db(CREW), "companies/civcorp/foremanRates/acme")));
-  await assertFails(setDoc(doc(db(CREW), "companies/civcorp/foremanRates/acme"), rates));
   await assertFails(setDoc(doc(db(ADMIN), "companies/civcorp/foreman/priced"), { kind: "directory", companyId: "civcorp", hourly: 50 }));
+  await assertFails(setDoc(doc(db(ADMIN), "companies/civcorp/foremanRates/acme"), { kind: "rates", companyId: "civcorp", hourly: 120 }));
+  await assertFails(getDoc(doc(db(CREW), "companies/civcorp/foremanRates/acme")));
 });
 
 test("an admin can turn Civil Foreman mode on for that company only", async () => {

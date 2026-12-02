@@ -1,20 +1,18 @@
 ## Civil Foreman mode (v211)
 
-Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+Not deployed to hosting. Do not run a Firebase hosting deploy from this change.
 
 Civil Foreman mode is a company setting at `companies/{companyId}/foreman/settings` (`kind: "settings"`, `enabled`). It is off until an admin turns it on under Company. Turning it off brings the hidden screens back. The code is not deleted.
 
-Hidden while the mode is on: invoicing (lists, create and send, Xero draft and check queues, ready-to-invoice prompts), inbox and job email, clients (the client picker is optional; address and builder name stay plain fields; client colour badges are hidden), leave, capacity, quotes, team chat (including chat push), reimbursements and the receipt ledger, clean up old jobs, God's eye, send-to-a-company subcontract, and owner reports. The Home crew map is hidden. Rain radar is not on Home. The five-day Open-Meteo forecast is on Home. Dispatch, best route and job maps stay.
+Hidden while the mode is on: invoicing (lists, create and send, Xero draft and check queues, ready-to-invoice prompts), inbox and job email, clients (the client picker is optional; address and builder name stay plain fields; client colour badges are hidden), leave, capacity, quotes, team chat (including chat push), reimbursements and the receipt ledger, clean up old jobs, God's eye, send-to-a-company subcontract, and owner reports. The Home crew map is hidden. Weather stays the existing CallUp forecast. Dispatch, best route and job maps stay.
 
-Staff is labelled Subcontractors only in this mode. The same screen lists crew and a subcontractor directory (company, contact, trade, ABN, QBCC, public liability, WorkCover, plant, documents). Rates are `companies/{companyId}/foremanRates/{id}` and crew cannot read them. The dispatch board reuses the existing board and adds those directory rows. Cards show name, trade and plant, and flag expired tickets or insurance. The allocation still saves.
+Staff is labelled Subcontractors only in this mode. The same screen lists crew and a subcontractor directory (company, contact, trade, ABN, plant, documents). There is no rates document and no ticket or insurance expiry register. The dispatch board reuses the existing board and adds those directory rows. Cards show name, trade and plant.
 
 New field tools: guide, calculators, QA logs on a job (CSV and print), and a quiz. Safety keeps incidents and adds civil daily checks, plant prestarts, permits and toolbox prompts. The SWMS list is an empty catalogue titled "Awaiting employer SWMS". Heartwood's official SWMS documents are not changed. No SWMS body text is invented.
 
-Open-Meteo and RainViewer are called from the phone. An earlier note in this file said those free tiers are not licensed for this commercial app. Alex needs to confirm that use before any hosting deploy.
-
 Service worker for this change is `callup-shell-v211-civil-foreman`.
 
-Rules change is `cloud/firestore.production.rules` only: `companies/{companyId}/foreman/{docId}` and `companies/{companyId}/foremanRates/{docId}`. Do not publish `cloud/emulator/firestore.rules`. No functions deploy. No index change. Chat push skips a company whose foreman settings document is enabled. There is no scheduled job-invoice worker in this repo; the phone no longer queues Xero checks or drafts while the mode is on.
+Rules change is `cloud/firestore.production.rules` only: `companies/{companyId}/foreman/{docId}`. Do not publish `cloud/emulator/firestore.rules`. No functions deploy. No index change. Chat push skips a company whose foreman settings document is enabled. There is no scheduled job-invoice worker in this repo; the phone no longer queues Xero checks or drafts while the mode is on.
 
 ## Jobber completed tick (v210)
 

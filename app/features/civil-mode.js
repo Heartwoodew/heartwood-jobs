@@ -20,7 +20,7 @@ export const HIDDEN_IN_FOREMAN = Object.freeze([
   "reports",
 ]);
 
-export const FOREMAN_ONLY_NAV = Object.freeze(["guide", "calcs", "qa", "quiz", "weather"]);
+export const FOREMAN_ONLY_NAV = Object.freeze(["guide", "calcs", "qa", "quiz"]);
 
 /** What the pull request lists as hidden. The code for each one stays. */
 export const HIDDEN_FEATURE_LIST = Object.freeze([
@@ -37,10 +37,10 @@ export const HIDDEN_FEATURE_LIST = Object.freeze([
   { id: "eye", label: "God's eye", detail: "Office overview map. The crew map stays on its own screen, not on Home." },
   { id: "subcontract", label: "Send to a company", detail: "The partner subcontract send flow. The Subcontractors directory is the Staff screen, renamed." },
   { id: "reports", label: "Reports", detail: "Owner reports." },
-  { id: "home-map", label: "Home map", detail: "The Home crew map is hidden. Rain radar is not placed on Home. Dispatch, best route and job maps stay." },
+  { id: "home-map", label: "Home map", detail: "The Home crew map is hidden. Dispatch, best route and job maps stay. Weather stays the existing CallUp forecast." },
 ]);
 
-export const CIVIL_NAV_TOP = Object.freeze(["home", "guide", "calcs", "qa", "quiz", "weather", "staff", "master"]);
+export const CIVIL_NAV_TOP = Object.freeze(["home", "guide", "calcs", "qa", "quiz", "staff", "master"]);
 
 export const CIVIL_NAV_GROUPS = Object.freeze([
   ["jobs", "☰", "Jobs", ["dispatch", "jobs", "unscheduled", "completed", "myjobs", "crew"]],
@@ -85,11 +85,6 @@ export function civilViewAllowed(view, on) {
 
 export function showHomeCrewMap(on) {
   return !isCivilForeman(on);
-}
-
-/** Rain radar is never drawn on Home. The weather screen can show it. */
-export function showHomeRadar() {
-  return false;
 }
 
 export function showReadyToInvoice(on) {

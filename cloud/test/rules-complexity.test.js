@@ -53,8 +53,8 @@ test("production rules are a smaller scope tree than the file that 503s", () => 
   // dumpSites is the company tip-site list for best route.
   // siteChecks is the pre-quote site inspect record.
   // The receipt weight correction is a second receipts match so the read path stays under the expression limit.
-  // foreman and foremanRates are two more matches. 8200 is still under a third of the 22879 ruleset that 503s.
-  assert.equal(after.matches, BEFORE.matches + 15);
+  // foreman is one more match. 8200 is still under a third of the 22879 ruleset that 503s.
+  assert.equal(after.matches, BEFORE.matches + 14);
   assert.equal(after.maxMatchNesting, BEFORE.maxMatchNesting);
   // Shared helpers live on the database match so each copy is compiled once.
   // 80 is still far under the 303-function ruleset that 503s the compiler.
@@ -62,7 +62,7 @@ test("production rules are a smaller scope tree than the file that 503s", () => 
   // Requirements and clientErrors each see the shared helpers.
   // Job cleanup adds three matches (download, log, archive). siteChecks adds one.
   // Receipt weight correction is a second receipts match, which adds one copy of the shared helpers.
-  // Foreman records add two matches. 8200 is still under a third of the 22879 ruleset that 503s.
+  // Foreman records add one match. 8200 is still under a third of the 22879 ruleset that 503s.
   assert.ok(after.scopeWeight < 8200, `scope weight ${after.scopeWeight}`);
   assert.ok(after.maxFunctionsVisible < 100, `widest scope sees ${after.maxFunctionsVisible}`);
   assert.ok(after.maxCallDepth < BEFORE.maxCallDepth);

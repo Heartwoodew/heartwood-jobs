@@ -152,16 +152,6 @@ export function plantById(id) {
   return PLANT_CHECKS.find(row => row.id === id) || null;
 }
 
-export function ticketsReady(profile, required, today, expiryState) {
-  const have = new Map((profile && profile.tickets || []).map(ticket => [ticket.kind, ticket]));
-  return (required || []).map(kind => {
-    const ticket = have.get(kind) || null;
-    const state = ticket ? expiryState(ticket.expires, today) : "missing";
-    const ok = !!ticket && state !== "expired" && state !== "invalid";
-    return { kind, ok, state, name: ticket ? ticket.name : kind };
-  });
-}
-
 export function visibleSwmsIds(ids, on) {
   const list = Array.isArray(ids) ? ids : [];
   if (on !== true) return list;

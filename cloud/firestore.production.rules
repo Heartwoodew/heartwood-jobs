@@ -3827,21 +3827,18 @@ service cloud.firestore {
     }
     // END JOB CLEANUP RULES
 
-    // Civil Foreman records. One company collection. Rates are a separate
-    // collection so crew cannot read them. No invoice or quote amounts.
+    // Civil Foreman records. Direct profile checks only. Do not call callerCompany,
+    // companyOpen or isAdmin here: those blow the 1000-expression limit on other writes.
     match /companies/{companyId}/foreman/{docId} {
-      function foremanMember() {
-        return signedIn()
-          && companyId == callerCompany()
-          && companyOpen(companyId)
-          && hasProfile()
-          && profile().get("removedAt", null) == null;
+      function foremanUser() {
+        return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+          : null;
       }
-      function foremanOffice() {
-        return foremanMember() && (
-          profile().get("role", "") in ["admin", "manager", "supervisor"]
-          || (companyId == "heartwood" && isAdmin())
-        );
+      function foremanInCompany() {
+        return foremanUser() != null
+          && foremanUser().get("removedAt", null) == null
+          && foremanUser().get("companyId", "") == companyId;
       }
       function foremanShape(d) {
         return d.companyId == companyId
@@ -3850,32 +3847,15 @@ service cloud.firestore {
           && d.kind.size() <= 24
           && !d.keys().hasAny(["invoiceAmount", "quoteAmount", "poAmount", "xeroCheck", "hourly", "day"]);
       }
-      allow read: if foremanMember();
-      allow create, update: if foremanOffice() && foremanShape(docData());
-      allow create, update: if foremanMember()
+      allow read: if foremanInCompany();
+      allow create, update: if foremanInCompany()
         && foremanShape(docData())
-        && docData().kind in ["signon", "quiz", "plant", "hazard", "qa", "toolbox", "hazardReport"]
-        && docData().uid == request.auth.uid;
-      allow delete: if foremanOffice();
-    }
-    match /companies/{companyId}/foremanRates/{docId} {
-      function ratesOffice() {
-        return signedIn()
-          && companyId == callerCompany()
-          && companyOpen(companyId)
-          && hasProfile()
-          && profile().get("removedAt", null) == null
-          && (
-            profile().get("role", "") in ["admin", "manager", "supervisor"]
-            || (companyId == "heartwood" && isAdmin())
-          );
-      }
-      allow read: if ratesOffice();
-      allow create, update: if ratesOffice()
-        && docData().kind == "rates"
-        && docData().companyId == companyId
-        && !docData().keys().hasAny(["invoiceAmount", "quoteAmount", "poAmount", "xeroCheck"]);
-      allow delete: if ratesOffice();
+        && foremanUser().get("role", "") in ["admin", "manager", "supervisor"];
+      allow create, update: if foremanInCompany()
+        && foremanShape(docData())
+        && docData().uid == request.auth.uid
+        && docData().kind in ["signon", "quiz", "plant", "hazard", "qa", "toolbox", "hazardReport"];
+      allow delete: if foremanInCompany() && foremanUser().get("role", "") == "admin";
     }
 // END JOB CLEANUP RULES
   }

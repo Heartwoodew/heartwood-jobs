@@ -8,8 +8,6 @@ import {
   GRADE_FORMULA, TRENCH_FORMULA, PAD_FORMULA, LIME_FORMULA, DEWATER_FORMULA,
   COMPACTION_FORMULA, TRUCK_FORMULA, CONCRETE_FORMULA, SEEPAGE_RULE_OF_THUMB,
 } from "./foreman/calcs.js";
-import { formatDayLabel, formatDegrees, rainSentence, windSentence } from "./foreman/weather.js";
-import { expiryLabel } from "./foreman-people.js";
 import {
   DAILY_HAZARD_CHECKS, HAZARD_TYPES, PERMIT_KINDS, PLANT_CHECKS, SAFETY_REFERENCES,
   SWMS_AWAITING_BODY, SWMS_AWAITING_TITLE,
@@ -109,25 +107,6 @@ export function calcsHomeHtml(which = "") {
   return `<div class="sm-head"><h1>Field calculators</h1><p class="sub">Indicative. The drawing and the ASS or dewatering plan govern.</p></div><div class="cf-grid">${links}</div>${formula}${form}`;
 }
 
-export function weatherHomeHtml(days) {
-  if (!days || !days.length) return `<section class="hsec wx-home" id="wxhome" aria-label="Five day forecast"><div class="hsec-h">Next 5 days <small>Yatala</small></div><p class="muted pad">Forecast loads when this phone has a signal.</p></section>`;
-  const cards = days.map(day => `<article class="wx-day"><b>${esc(formatDayLabel(day.date))}</b><span>${esc(day.summary)} ${esc(formatDegrees(day.maxC))}</span><span class="sub">${esc(rainSentence(day))}</span><span class="sub">${esc(windSentence(day))}</span>${day.wet ? `<span class="qpill q-alert">Wet day</span>` : ""}${day.windy ? `<span class="qpill q-alert">Windy</span>` : ""}</article>`).join("");
-  return `<section class="hsec wx-home" id="wxhome" aria-label="Five day forecast"><div class="hsec-h">Next 5 days <small>site forecast</small></div><div class="wx-row">${cards}</div><p class="sub pad">Indicative only. Open-Meteo. No map on this card.</p></section>`;
-}
-
-export function weatherPageHtml(days) {
-  return `<div class="sm-head"><h1>Weather</h1><p class="sub">Five-day forecast. The radar below is not on Home.</p></div>
-    ${weatherHomeHtml(days)}
-    <section class="card"><h3>Rain radar</h3><p class="sub">RainViewer frames for the last two hours, then the nowcast. SEQ view.</p><div id="radarmap" class="radar-map" role="region" aria-label="Rain radar"></div><p id="radarnote" class="sub"></p></section>`;
-}
-
-export function alertStripHtml(alerts) {
-  const rows = (alerts || []).slice(0, 8);
-  if (!rows.length) return "";
-  const items = rows.map(row => `<li><b>${esc(row.who)}</b> · ${esc(row.what)} · ${esc(expiryLabel(row.state))}${row.expires ? " · " + esc(row.expires) : ""}</li>`).join("");
-  return `<section class="hsec attn"><div class="hsec-h">Tickets and insurance</div><ul>${items}</ul></section>`;
-}
-
 export function qaPageHtml(records, jobs) {
   const tabs = LOGS.map(log => `<button type="button" class="sm-btn" data-qa="${esc(log.id)}">${esc(log.title)}</button>`).join("");
   const jobOpts = `<option value="">No job</option>` + (jobs || []).slice(0, 80).map(job => `<option value="${esc(job.id)}">${esc(job.label || job.id)}</option>`).join("");
@@ -159,10 +138,10 @@ export function civilClientFieldHtml(value) {
   return `<div class="client-field"><label for="jf-client">Builder (optional)</label><input id="jf-client" name="client" value="${esc(value)}" autocomplete="off" autocapitalize="words" placeholder="Builder or principal, if you have the name"></div>`;
 }
 
-export function directorySectionHtml(rows, { canSeeRates = false } = {}) {
-  const cards = (rows || []).map(row => `<article class="card" data-directory="${esc(row.id)}"><b>${esc(row.company || "Subcontractor")}</b><div class="sub">${esc(row.trade || "")} · ${esc(row.contact || "")}</div><div class="sub">ABN ${esc(row.abn || "—")} · QBCC ${esc(row.qbcc || "—")}</div><p class="sub">${esc(row.plant || "")}</p></article>`).join("");
+export function directorySectionHtml(rows) {
+  const cards = (rows || []).map(row => `<article class="card" data-directory="${esc(row.id)}"><b>${esc(row.company || "Subcontractor")}</b><div class="sub">${esc(row.trade || "")} · ${esc(row.contact || "")}</div><div class="sub">ABN ${esc(row.abn || "—")}</div><p class="sub">${esc(row.plant || "")}</p></article>`).join("");
   return `<section class="card" id="directory"><h2>Subcontractor directory</h2>
-    <p class="sub">Companies you bring in. Own crew stay on the list above, marked crew. Rates are office only.</p>
+    <p class="sub">Companies you bring in. Own crew stay on the list above, marked crew.</p>
     <div class="seg" role="group" aria-label="Who"><button type="button" data-kindf="all">All</button><button type="button" data-kindf="crew">Crew</button><button type="button" data-kindf="subcontractor">Subcontractors</button></div>
     ${cards || `<p class="muted">No subcontractors yet.</p>`}
     <form id="dirform" class="invitef">
@@ -172,12 +151,7 @@ export function directorySectionHtml(rows, { canSeeRates = false } = {}) {
       <label>Phone<input name="phone" maxlength="40"></label>
       <label>Trade<input name="trade" maxlength="80"></label>
       <label>ABN<input name="abn" maxlength="20"></label>
-      <label>QBCC licence<input name="qbcc" maxlength="40"></label>
-      <label>QBCC expiry<input name="qbccExpiry" type="date"></label>
-      <label>Public liability expiry<input name="plExpiry" type="date"></label>
-      <label>WorkCover expiry<input name="workcoverExpiry" type="date"></label>
       <label>Plant<textarea name="plant" maxlength="400"></textarea></label>
-      ${canSeeRates ? `<label>Hourly rate<input name="hourly" inputmode="decimal"></label><label>Day rate<input name="day" inputmode="decimal"></label>` : ""}
       <button class="primary" type="submit">Save subcontractor</button>
     </form>
   </section>`;

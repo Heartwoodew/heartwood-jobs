@@ -30,14 +30,12 @@ import {
   showClientBadges, invoiceAutomationAllowed, chatPushAllowed, navTopFor, navGroupsFor, readCivilEnabled,
 } from "./features/civil-mode.js";
 import {
-  guideHomeHtml, guideTopicHtml, calcsHomeHtml, weatherHomeHtml, weatherPageHtml, alertStripHtml, qaPageHtml,
+  guideHomeHtml, guideTopicHtml, calcsHomeHtml, qaPageHtml,
   quizHtml, civilClientFieldHtml, directorySectionHtml, safetyPageHtml, swmsAwaitingHtml, CHOICE_CARDS_EXPORT, FLASH_CARDS_EXPORT,
 } from "./features/civil-screens.js";
 import { bindGuide, bindCalcs, bindQuiz, bindDirectory, bindSafety, qaFieldHtml } from "./features/civil-bind.js";
-import { forecastUrl as openMeteoUrl, parseOpenMeteoDaily } from "./features/foreman/weather.js";
-import { selectRadarFrames, radarTileUrl, initialFrameIndex, formatRadarTime } from "./features/foreman/radar.js";
-import { sanitizeDirectory, sanitizeRates, sanitizeCrewProfile, ticketAlerts, subcontractorAlerts, personKind } from "./features/foreman-people.js";
-import { foremanBoardRows, jobOnRow, describeRow, allocationFlag, reassignBoard, chipAssigneeNote } from "./features/foreman-dispatch.js";
+import { sanitizeDirectory, personKind } from "./features/foreman-people.js";
+import { foremanBoardRows, jobOnRow, describeRow, reassignBoard, chipAssigneeNote } from "./features/foreman-dispatch.js";
 import { sanitizeQaRecord, qaCsv, qaPrintHtml, qaSummary, logById } from "./features/foreman-qa.js";
 import { recordQuizAnswer } from "./features/foreman/quiz-score.js";
 import { sanitizeSwmsDoc, sanitizePermit } from "./features/civil-safety.js";
@@ -1490,11 +1488,10 @@ function dispatchChip(j, slot) {
   const noteHtml = note ? `<div class="dnote" title="${esc(note)}">${esc(note)}</div>` : "";
   const jobberChip = civilOn() ? "" : jobberChipHtml(j, { office: canSeeMoney() });
   const mailSum = civilOn() ? "" : emailSum(j);
-  const crewNote = civilOn() ? chipAssigneeNote(j, foremanRows()) : { notes: [], expired: false };
+  const crewNote = civilOn() ? chipAssigneeNote(j, foremanRows()) : { notes: [] };
   const crewHtml = crewNote.notes.length ? `<div class="sub">${crewNote.notes.map(line => esc(line)).join("<br>")}</div>` : "";
-  const flagHtml = crewNote.expired ? `<div class="qpill q-alert">Expired ticket or insurance</div>` : "";
-  return `<div class="dchip ${QCLS[q]} t-${j.type} ${tone.cls} ${finished ? "completed" : ""} ${j.status === "In progress" ? "inprog" : ""} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""} ${crewNote.expired ? "expired-alloc" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-time="${esc(time)}" title="${esc(civilOn() ? (j.address || "") : j.client)} – ${esc(j.description)}${est ? " · " + esc(est) : ""}${note ? " · " + esc(note) : ""}${late ? " · Runs past finish time" : ""}${away ? " · " + away : ""} · ${esc(hold)}">${doneTop}${ipTop(j, "sm")}
-      <b>${esc(time)}</b> ${esc((j.address || "").split(",")[0])}${mark}${noteHtml}${jobberChip}${mailSum}${crewHtml}${flagHtml}<div class="sub"><span class="est" title="${esc(why)}">${esc(est)}</span>${esc(jobTypeText(j) || TYPES[j.type] || "")} · #${esc(jobNo(j))}${span > 1 ? ` · ${span}-day block` : ""} ${civilOn() ? "" : dumpedWeightChipHtml(j, esc)}</div>${late ? `<div class="sub past-finish">Runs past finish time</div>` : ""}</div>`;
+  return `<div class="dchip ${QCLS[q]} t-${j.type} ${tone.cls} ${finished ? "completed" : ""} ${j.status === "In progress" ? "inprog" : ""} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-time="${esc(time)}" title="${esc(civilOn() ? (j.address || "") : j.client)} – ${esc(j.description)}${est ? " · " + esc(est) : ""}${note ? " · " + esc(note) : ""}${late ? " · Runs past finish time" : ""}${away ? " · " + away : ""} · ${esc(hold)}">${doneTop}${ipTop(j, "sm")}
+      <b>${esc(time)}</b> ${esc((j.address || "").split(",")[0])}${mark}${noteHtml}${jobberChip}${mailSum}${crewHtml}<div class="sub"><span class="est" title="${esc(why)}">${esc(est)}</span>${esc(jobTypeText(j) || TYPES[j.type] || "")} · #${esc(jobNo(j))}${span > 1 ? ` · ${span}-day block` : ""} ${civilOn() ? "" : dumpedWeightChipHtml(j, esc)}</div>${late ? `<div class="sub past-finish">Runs past finish time</div>` : ""}</div>`;
 }
 function inviteDisplayNow() {
   return window.HW_TODAY ? new Date(window.HW_TODAY + "T12:00:00+10:00") : new Date();
@@ -2627,7 +2624,7 @@ const jobNo = j => j.sm8JobNo ? j.sm8JobNo : companyJobPrefix(orgSettings()) + "
 const firstLine = s => String(s || "").split(/\n|\. /)[0];
 const shortDate = s => s ? new Date(s + "T00:00:00Z").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "Unscheduled";
 function civilOn() { return ui.civilForeman === true; }
-const NAV = [["home", "⌂", "Home"], ["guide", "📘", "Guide"], ["calcs", "∑", "Calculators"], ["qa", "☑", "QA logs"], ["quiz", "?", "Quiz"], ["weather", "☂", "Weather"], ["compliance", "🚐", "Compliance"], ["prestart", "☑", "Prestart"], ["take5", "✋", "Take 5s"], ["chat", "💬", "Team chat"], ["dispatch", "▦", "Dispatch Board"], ["capacity", "▦", "Capacity"], ["jobs", "☰", "Jobs"], ["unscheduled", "◷", "Unscheduled"], ["quotes", "✎", "Quotes"], ["completed", "✔", "Completed"], ["cleanup", "🧹", "Clean up old jobs"], ["crew", "⌖", "Crew map"], ["eye", "◎", "God's eye"], ["safety", "⚠", "Safety"], ["swms", "📋", "SWMS"], ["clients", "👤", "Clients"], ["subcontract", "⇄", "Subcontract"], ["staff", "👥", "Staff"], ["inbox", "✉", "Inbox"], ["forward", "📨", "Job email"],
+const NAV = [["home", "⌂", "Home"], ["guide", "📘", "Guide"], ["calcs", "∑", "Calculators"], ["qa", "☑", "QA logs"], ["quiz", "?", "Quiz"], ["compliance", "🚐", "Compliance"], ["prestart", "☑", "Prestart"], ["take5", "✋", "Take 5s"], ["chat", "💬", "Team chat"], ["dispatch", "▦", "Dispatch Board"], ["capacity", "▦", "Capacity"], ["jobs", "☰", "Jobs"], ["unscheduled", "◷", "Unscheduled"], ["quotes", "✎", "Quotes"], ["completed", "✔", "Completed"], ["cleanup", "🧹", "Clean up old jobs"], ["crew", "⌖", "Crew map"], ["eye", "◎", "God's eye"], ["safety", "⚠", "Safety"], ["swms", "📋", "SWMS"], ["clients", "👤", "Clients"], ["subcontract", "⇄", "Subcontract"], ["staff", "👥", "Staff"], ["inbox", "✉", "Inbox"], ["forward", "📨", "Job email"],
   ["invoices", "$", "Invoices"], ["reports", "📈", "Reports", 1], ["myjobs", "👷", "My jobs"], ["timesheet", "⏱", "Timesheet"], ["leave", "🌴", "Leave"], ["claims", "🧾", "Reimbursements"], ["reimb", "💵", "Receipt ledger", 0, 1], ["settings", "⚙", "Company"], ["master", "▣", "Master"]];
 ui.view = "home"; ui.queue = "All"; ui.dview = "week"; ui.wk = 0; ui.q = "";
 const PHONE = matchMedia("(max-width:760px)");
@@ -2800,8 +2797,7 @@ function completedView(all) {
 function dispatchRowName(row) {
   if (!civilOn() || !row.raw) return esc(row.name);
   const desc = describeRow(row);
-  const flag = allocationFlag(row);
-  return `<span class="dname-t">${esc(row.name)}</span><div class="sub">${esc(desc.line)}</div>${flag ? `<div class="qpill q-alert">${esc(flag.text)}</div>` : (desc.soon.length ? `<div class="sub">Expires within 30 days</div>` : "")}`;
+  return `<span class="dname-t">${esc(row.name)}</span><div class="sub">${esc(desc.line)}</div>`;
 }
 function rowsFor(all) {
   const rows = civilOn()
@@ -2853,7 +2849,7 @@ function dispatchView(all) {
       <button id="new" class="sm-btn primary">+ New Job</button></div>
     ${leaveBanner}
     ${showClientBadges(civilOn()) ? builderLegend(visible) : ""}
-    <div class="dwrap"><div class="dboard"><p class="touchhint">Tap a job to open it. Press and hold, then drag it. Scrolling still works until the hold starts.</p><div class="dgrid-scroll">${grid}</div><p class="sub muted">${civilOn() ? "Drag a job onto a crew member or a subcontractor. A row with expired tickets or insurance is flagged, and the allocation still saves. Completed jobs stay put." : "Drag a job to another day, time or person (saved straight away). On the day board, the start snaps to 15 minutes. On the week board, a drop between jobs sets the start so that order stays. Completed and invoiced jobs stay put."}</p></div>
+    <div class="dwrap"><div class="dboard"><p class="touchhint">Tap a job to open it. Press and hold, then drag it. Scrolling still works until the hold starts.</p><div class="dgrid-scroll">${grid}</div><p class="sub muted">${civilOn() ? "Drag a job onto a crew member or a subcontractor. Completed jobs stay put." : "Drag a job to another day, time or person (saved straight away). On the day board, the start snaps to 15 minutes. On the week board, a drop between jobs sets the start so that order stays. Completed and invoiced jobs stay put."}</p></div>
       </div>`;
 }
 function bestPersonSpec(id) {
@@ -6366,7 +6362,7 @@ function homeCrewCard() {
   return `<section class="hsec crew-home" aria-label="Crew on the map"><div class="hsec-h">Crew <small>last known</small></div>${crewMapScreen()}</section>`;
 }
 function foremanRows() {
-  return foremanBoardRows(staff, ui.directory || [], ui.crewProfiles || [], todayStr());
+  return foremanBoardRows(staff, ui.directory || [], ui.crewProfiles || []);
 }
 function boardPeople() {
   if (!civilOn()) return staff.map(s => ({ key: skey(s), name: s.name, raw: s.name, uid: s.uid || "", directoryId: "", personKind: "crew", trade: "", plant: "", warnings: [] }));
@@ -7289,7 +7285,7 @@ function homeBody(all, admin, btns) {
     ${js.map(homeRow).join("") || `<p class="muted pad">Nothing booked for ${esc(orgSettings().name)}.</p>`}</div>`;
   return `<div class="home"><div class="hhead"><h1>${greet()}, ${esc(String(me.name || "").split(" ")[0])}</h1><div class="muted">${esc(dayLabel(t0))} · ${esc(orgSettings().name)}</div></div>
     ${admin ? COMP.adminBannerHtml() : ""}${admin ? healthStripHtml(all) : ""}${admin ? cloudExpiryNotice(all) : ""}
-    ${swmsReminderHtml()}${locationNoticeHtml()}${civilOn() ? weatherHomeHtml(ui.forecastDays || []) + alertStripHtml(ui.civilAlerts || []) : ""}${admin ? attentionHtml(all) + (showHomeCrewMap(civilOn()) ? homeCrewCard() : "") : `<div class="hbtns opbtns"><button class="hbtn inc" data-inc=""><span class="ic">⚠</span>Report incident</button><button class="hbtn" data-go="swms"><span class="ic">📋</span>SWMS</button></div>`}
+    ${swmsReminderHtml()}${locationNoticeHtml()}${admin ? attentionHtml(all) + (showHomeCrewMap(civilOn()) ? homeCrewCard() : "") : `<div class="hbtns opbtns"><button class="hbtn inc" data-inc=""><span class="ic">⚠</span>Report incident</button><button class="hbtn" data-go="swms"><span class="ic">📋</span>SWMS</button></div>`}
     <div class="hstats hidden">${stat(today.length, "Today", "q-wo")}${stat(ip, "In progress", "ip", admin ? "q-ip" : "")}${admin ? (showReadyToInvoice(civilOn()) ? stat(ready, "Ready to invoice", "q-comp", "invoices") : "") + stat(unal, "Unallocated", "q-uns", "dispatch") : stat(tomorrow.length, "Tomorrow", "q-quote")}</div>
     <div class="hbtns hidden"><button class="hbtn inc" data-inc=""><span class="ic">⚠</span>Report incident</button>${btns.map(([go, ic, n]) => `<button class="hbtn" data-go="${go}"><span class="ic">${ic}</span>${n}</button>`).join("")}</div>
     ${showClientBadges(civilOn()) ? builderLegend([...byPlan(today), ...byPlan(tomorrow)]) : ""}
@@ -7451,10 +7447,6 @@ function watchForemanRecords() {
     ui.crewProfiles = rows.filter(row => row.kind === "crew");
     ui.qaLogs = rows.filter(row => row.kind === "qa");
     ui.swmsLibrary = rows.filter(row => row.kind === "swms");
-    ui.civilAlerts = [
-      ...ticketAlerts(ui.crewProfiles.map(row => ({ ...row, name: (staff.find(s => s.uid === row.uid) || {}).name || row.uid })), todayStr()),
-      ...subcontractorAlerts(ui.directory, todayStr()),
-    ];
     if (ui.view === "home" || ui.view === "dispatch" || ui.view === "staff" || ui.view === "qa" || ui.view === "safety") {
       if (me && me.role === "admin" && !ui.myJobs) renderAdmin();
     }
@@ -7462,45 +7454,6 @@ function watchForemanRecords() {
 }
 async function saveForemanDoc(id, data) {
   await setDoc(doc(db, "companies", myCompanyId(), "foreman", id), { ...data, companyId: myCompanyId(), updatedAt: serverTimestamp(), updatedBy: me.uid });
-}
-function loadForemanForecast() {
-  if (ui.forecastLoading || ui.forecastDays) return;
-  ui.forecastLoading = true;
-  const run = (lat, lng) => fetch(openMeteoUrl(lat, lng)).then(res => res.json()).then(payload => {
-    const parsed = parseOpenMeteoDaily(payload);
-    ui.forecastLoading = false;
-    if (!parsed.ok) return;
-    ui.forecastDays = parsed.days;
-    if (civilOn() && (ui.view === "home" || ui.view === "weather") && me && me.role === "admin" && !ui.myJobs) renderAdmin();
-  }).catch(() => { ui.forecastLoading = false; });
-  if (typeof navigator !== "undefined" && navigator.geolocation) {
-    navigator.geolocation.getCurrentPosition(
-      pos => run(pos.coords.latitude, pos.coords.longitude),
-      () => run(-27.753, 153.221),
-      { enableHighAccuracy: false, timeout: 4000, maximumAge: 600000 },
-    );
-  } else run(-27.753, 153.221);
-}
-async function mountRainRadar() {
-  const el = document.getElementById("radarmap");
-  if (!el || el.dataset.ready === "1") return;
-  el.dataset.ready = "1";
-  let L;
-  try { L = await loadLeaflet(); } catch { return; }
-  if (!el.isConnected) return;
-  const map = L.map(el).setView([-27.753, 153.221], 8);
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(map);
-  try {
-    const res = await fetch("https://api.rainviewer.com/public/weather-maps.json");
-    const sequence = selectRadarFrames(await res.json());
-    const note = document.getElementById("radarnote");
-    if (!sequence) { if (note) note.textContent = "Radar frames are not available right now."; return; }
-    const index = initialFrameIndex(sequence.frames);
-    const frame = sequence.frames[index];
-    L.tileLayer(radarTileUrl(sequence.host, frame.path), { opacity: 0.7, maxZoom: 12 }).addTo(map);
-    if (note) note.textContent = formatRadarTime(frame.time);
-  } catch { const note = document.getElementById("radarnote"); if (note) note.textContent = "Radar did not load."; }
-  setTimeout(() => map.invalidateSize(), 50);
 }
 function bindForeman(A) {
   if (!civilOn()) return;
@@ -7517,9 +7470,6 @@ function bindForeman(A) {
       const id = "d" + Math.random().toString(16).slice(2, 14);
       try {
         await saveForemanDoc(id, sanitizeDirectory({ ...data, companyId: myCompanyId() }));
-        if (canSeeMoney() && (data.hourly || data.day)) {
-          await setDoc(doc(db, "companies", myCompanyId(), "foremanRates", id), { ...sanitizeRates({ ...data, companyId: myCompanyId() }), updatedBy: me.uid });
-        }
         toast("Subcontractor saved");
       } catch (e) { toast("Not saved: " + (e.code || e.message)); }
     },
@@ -7848,7 +7798,7 @@ function staffPageHtml() {
     remindGps: canRemindLocation(me), locations: ui.staffLive || {},
     clockOnAdmin: canToggleClockOnReminder(me), clockMutes: ui.clockMutes || {},
     labels: civilOn() ? { title: "Subcontractors", invite: "Invite crew or a subcontractor", empty: "No crew or subcontractors yet.", removed: "Removed people" } : null,
-  }) + (civilOn() ? directorySectionHtml(ui.directory || [], { canSeeRates: canSeeMoney() }) : "")
+  }) + (civilOn() ? directorySectionHtml(ui.directory || []) : "")
     + titlesEditorHtml(setup.titles, { canEdit: canEditTitles() })
     + skillsEditorHtml((me && me.cloudProfile && me.cloudProfile.skills) || [], { canEdit: true });
 }
@@ -8324,7 +8274,7 @@ function renderAdmin() {
   const staffHtml = ui.view === "staff" ? staffPageHtml() : null;
   paintBrand();
   refreshAutofillLists();
-  paintApp(shell(staffHtml != null ? staffHtml : ui.view === "subcontract" ? subcontractView() : ui.view === "master" ? masterView() : ui.view === "cleanup" ? cleanupView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "guide" ? (ui.guideTopic ? guideTopicHtml(ui.guideTopic, ui.guideTicks || {}) : guideHomeHtml()) : ui.view === "calcs" ? calcsHomeHtml(ui.calcId || "") : ui.view === "qa" ? qaPageHtml(ui.qaLogs || [], all.map(j => ({ id: j.id, label: j.address || j.client || j.id }))) : ui.view === "quiz" ? quizHtml(ui.quizCard || CHOICE_CARDS_EXPORT[0], ui.quizScore) : ui.view === "weather" ? weatherPageHtml(ui.forecastDays || []) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? (civilOn() ? safetyPageHtml({ swmsCount: (ui.swmsLibrary || []).length }) : safetyView()) : ui.view === "swms" ? (civilOn() ? swmsAwaitingHtml() : swmsView()) : ui.view === "clients" ? clientsView() : ui.view === "inbox" ? inboxView(all) : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "eye" ? godsEyeScreen() : ui.view === "inspect" ? inspectScreen() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
+  paintApp(shell(staffHtml != null ? staffHtml : ui.view === "subcontract" ? subcontractView() : ui.view === "master" ? masterView() : ui.view === "cleanup" ? cleanupView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "guide" ? (ui.guideTopic ? guideTopicHtml(ui.guideTopic, ui.guideTicks || {}) : guideHomeHtml()) : ui.view === "calcs" ? calcsHomeHtml(ui.calcId || "") : ui.view === "qa" ? qaPageHtml(ui.qaLogs || [], all.map(j => ({ id: j.id, label: j.address || j.client || j.id }))) : ui.view === "quiz" ? quizHtml(ui.quizCard || CHOICE_CARDS_EXPORT[0], ui.quizScore) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? (civilOn() ? safetyPageHtml({ swmsCount: (ui.swmsLibrary || []).length }) : safetyView()) : ui.view === "swms" ? (civilOn() ? swmsAwaitingHtml() : swmsView()) : ui.view === "clients" ? clientsView() : ui.view === "inbox" ? inboxView(all) : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "eye" ? godsEyeScreen() : ui.view === "inspect" ? inspectScreen() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
   const A = $("#app"); inboxBadge(); bindTrialBanner(A); bindMasterReturn(A); fillRainFlags(A);
   CHAT.watch([...(jobs || []), ...(ui.undated || [])]);
   if (ui.view === "chat") CHAT.mount(A);
@@ -8342,8 +8292,6 @@ function renderAdmin() {
   if (ui.view === "compliance" || ui.view === "prestart") COMP.bind(A);
   if (ui.view === "settings") bindSettings(A);
   bindForeman(A);
-  if (civilOn() && (ui.view === "home" || ui.view === "weather")) loadForemanForecast();
-  if (ui.view === "weather") mountRainRadar();
   PUSH.mount(A);
   refreshDesktopBanner();
   if (ui.view === "master") bindMaster(A);
@@ -8456,7 +8404,6 @@ async function dispatchMove(j, drop) {
     estHours: j.estHours ?? null, estSource: j.estSource || "",
   };
   const patch = { ...plan.patch };
-  let allocFlag = null;
   if (plan.staffChanged) {
     if (civilOn()) {
       const next = reassignBoard({
@@ -8466,7 +8413,6 @@ async function dispatchMove(j, drop) {
       patch.assignedNames = next.assignedNames;
       patch.assigned = next.assigned;
       patch.subcontractorIds = next.subcontractorIds;
-      allocFlag = next.flag;
     } else {
       const find = k => staff.find(s => skey(s) === k);
       let names = namesOf(j).slice(); const from = find(plan.fromKey), to = find(plan.toKey);
@@ -8491,7 +8437,6 @@ async function dispatchMove(j, drop) {
   if (mine && patch.timeSource !== "manual") Object.assign(patch, { time: mine.time, timeSource: "auto", estHours: mine.estHours, estSource: mine.estSource });
   const saved = await saveJobQuickPatch(j, jobFormFor(j), patch, { timeTouched: patch.timeSource === "manual" });
   if (!saved) return;
-  if (allocFlag) toast("Allocated, but " + allocFlag.text + ".");
   if (ui.undated) ui.undated = ui.undated.filter(x => x.id !== j.id);
   if (PHONE.matches && nextDate) ui.mday = nextDate;
   const when = patch.time || j.time || "";
@@ -9068,7 +9013,7 @@ function editJob(j) {
       ${jobStepsHtml(j, ui.tradeSetup)}
       ${!n && certificatesEnabled(certificateTrades()) && me && ["admin", "supervisor", "manager"].includes(me.role) ? certificatePanelHtml(j, { trades: certificateTrades(), skills: staffSkills(j), canEmail: me.role === "admin" }) : ""}
       ${!n && j.date && !["Done", "Cancelled"].includes(j.status) ? `<div class="row"><button type="button" id="unschbtn" class="btn">✕ Remove from dispatch board</button><span class="sub">Back to Unscheduled (the job stays).</span></div>` : ""}
-      <fieldset class="staffs">${boardPeople().map(s => `<label class="ck"><input type="checkbox" name="assigned" value="${esc(s.key || skey(s))}" ${(namesOf(j).map(x => x.toLowerCase()).includes(String(s.name).toLowerCase()) || (s.directoryId && (j.subcontractorIds || []).includes(s.directoryId))) ? "checked" : ""}> <span class="av">${esc(String(s.name || "?")[0])}</span>${esc(s.name)}${civilOn() && allocationFlag(s) ? ` <span class="qpill q-alert">${esc(allocationFlag(s).text)}</span>` : ""}</label>`).join("")}</fieldset>
+      <fieldset class="staffs">${boardPeople().map(s => `<label class="ck"><input type="checkbox" name="assigned" value="${esc(s.key || skey(s))}" ${(namesOf(j).map(x => x.toLowerCase()).includes(String(s.name).toLowerCase()) || (s.directoryId && (j.subcontractorIds || []).includes(s.directoryId))) ? "checked" : ""}> <span class="av">${esc(String(s.name || "?")[0])}</span>${esc(s.name)}</label>`).join("")}</fieldset>
       <p id="leavewarn" class="leave-warn" hidden></p>
       <h4>Notes</h4>
       <textarea name="notes" rows="2" placeholder="Office notes">${esc(j.notes)}</textarea>
@@ -9139,7 +9084,6 @@ function editJob(j) {
     const roster = boardPeople();
     const picked = [...f.querySelectorAll("[name=assigned]:checked")].map(x => roster.find(s => (s.key || skey(s)) === x.value)).filter(Boolean);
     const assigned = picked.filter(s => s.uid).map(s => s.uid);
-    const allocFlags = civilOn() ? picked.map(allocationFlag).filter(Boolean) : [];
     const timeTouched = f.time.dataset.touched === "1";
     const data = { client: canonicalClientName(f.client.value.trim()), address: f.address.value.trim(), type: typ, po: f.po.value.trim().toUpperCase().replace(/\s+/g, ""),
       description: f.description.value.trim(), date: f.date.value, time: f.time.value, durationHrs: parseHoursInput(f.durationHrs.value),
@@ -9208,7 +9152,7 @@ function editJob(j) {
         suburb: f.isuburb && f.isuburb.value,
       });
       if (importing && !r.queued) await markInboxImported(j._inboxEmailId, newRef.id).catch(e => toast("Job saved. Inbox not marked: " + (e.code || e.message)));
-      d.close(); toast(r.queued ? "Saved on this phone. It uploads when you have signal." : "Saved"); if (allocFlags.length) toast("Allocated, but " + allocFlags.map(flag => flag.text).join("; ") + "."); refreshAfterImport();
+      d.close(); toast(r.queued ? "Saved on this phone. It uploads when you have signal." : "Saved"); refreshAfterImport();
       const savedId = (j && j.id) || (newRef && newRef.id);
       if (!r.queued) rememberSeries(savedId, data, repeat).catch(() => {});
       if (!r.queued && qldOfficeUser(me) && !qldPick && shouldAutoVerify(j, data.address)) confirmQldJob(savedId, data.address);
@@ -11714,13 +11658,13 @@ function mobileDispatch(all) {
   const card = (j, slot) => {
     const away = civilOn() ? "" : assignmentWarning(ui.leave || [], j.date, leavePeople(namesOf(j)));
     const time = slot ? slot.time : (j.time || "--:--");
-    const crewNote = civilOn() ? chipAssigneeNote(j, foremanRows()) : { notes: [], expired: false };
+    const crewNote = civilOn() ? chipAssigneeNote(j, foremanRows()) : { notes: [] };
     const est = slot ? formatEstimate(slot.estHours) : "";
     const late = slot && slot.pastFinish;
     const locked = dragBlockReason(j);
     const span = blockDays(j);
     const tone = civilOn() ? { cls: "", attr: "" } : builderTone(builderNameOf(j));
-    return `<div class="mdc ${QCLS[queueOf(j)]} ${tone.cls} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""} ${crewNote.expired ? "expired-alloc" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-time="${esc(time)}">
+    return `<div class="mdc ${QCLS[queueOf(j)]} ${tone.cls} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-time="${esc(time)}">
       <div class="mdc-top"><b class="mdc-time">${esc(time)}</b><span class="mdc-no">#${esc(jobNo(j))}</span><span class="pstack">${ipPill(j, "sm")}<span class="qpill ${QCLS[queueOf(j)]}">${esc(queueOf(j))}</span></span></div>
       ${civilOn() ? "" : `<div class="mdc-cl">${esc(j.client || "")}</div>`}
       <a class="mdc-addr" href="${jobNavHref(j)}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>📍 ${esc(j.address || "-")}</a>
@@ -11728,7 +11672,6 @@ function mobileDispatch(all) {
       <span class="rain-flag" data-rain-for="${esc(j.id || "")}"></span>
       <div class="mdc-desc">${esc(firstLine(crewText(j.description)))}</div>
       ${civilOn() && crewNote.notes.length ? `<div class="sub">${crewNote.notes.map(line => esc(line)).join("<br>")}</div>` : ""}
-      ${crewNote.expired ? `<div class="qpill q-alert">Expired ticket or insurance</div>` : ""}
       ${civilOn() ? "" : emailSum(j)}
       ${est ? `<div class="sub est">${esc(est)}</div>` : ""}
       ${span > 1 ? `<p class="sub">${span}-day block</p>` : ""}
@@ -11776,7 +11719,7 @@ function moveSheet(j) {
   v.innerHTML = `<form class="embox msheet"><h3>Move #${esc(jobNo(j))}</h3><p class="sub muted">${esc(j.address || "")}</p>
     <div class="row"><label>Date<input type="date" name="date" value="${esc(j.date || todayStr())}" required></label><label>Time<input type="time" name="time" value="${esc(j.time || "07:00")}"></label></div>
     <p class="sub">Change the time to pin it. Leave it and the board spaces this job.</p>
-    <fieldset class="staffs">${boardPeople().map(s => `<label class="ck"><input type="checkbox" name="st" value="${esc(s.key || skey(s))}" ${cur.includes(String(s.name).toLowerCase()) ? "checked" : ""}> ${esc(s.name)}${civilOn() && allocationFlag(s) ? ` <span class="qpill q-alert">${esc(allocationFlag(s).text)}</span>` : ""}</label>`).join("")}</fieldset>
+    <fieldset class="staffs">${boardPeople().map(s => `<label class="ck"><input type="checkbox" name="st" value="${esc(s.key || skey(s))}" ${cur.includes(String(s.name).toLowerCase()) ? "checked" : ""}> ${esc(s.name)}</label>`).join("")}</fieldset>
     <p class="sub muted">No one ticked = Unallocated. Saved straight away.</p>
     <button class="mbtn complete">Save</button><button type="button" class="mbtn" data-x>Cancel</button></form>`;
   document.body.appendChild(v);
@@ -11789,7 +11732,6 @@ function moveSheet(j) {
     const roster = boardPeople();
     const picked = [...f.querySelectorAll("[name=st]:checked")].map(x => roster.find(s => (s.key || skey(s)) === x.value)).filter(Boolean);
     const touched = f.time.dataset.touched === "1";
-    const flags = civilOn() ? picked.map(allocationFlag).filter(Boolean) : [];
     const u = { date: f.date.value, assignedNames: picked.map(s => s.name), assigned: picked.filter(s => s.uid).map(s => s.uid),
       editedInApp: true, updatedAt: serverTimestamp(), updatedBy: me.uid,
       ...(civilOn() ? { subcontractorIds: picked.map(s => s.directoryId).filter(Boolean) } : {}),
@@ -11799,7 +11741,7 @@ function moveSheet(j) {
     const prevDate = j.date;
     Object.assign(j, u);
     queueDispatchPersist([...(jobs || []).filter(x => x.id !== j.id), { ...j, ...u }], [prevDate, u.date].filter(Boolean));
-    v.remove(); ui.mday = u.date; toast(`Moved to ${shortDate(u.date)} ${u.time || j.time || ""} · ${u.assignedNames.join(", ") || "Unallocated"}`); if (flags.length) toast("Allocated, but " + flags.map(flag => flag.text).join("; ") + "."); renderAdmin();
+    v.remove(); ui.mday = u.date; toast(`Moved to ${shortDate(u.date)} ${u.time || j.time || ""} · ${u.assignedNames.join(", ") || "Unallocated"}`); renderAdmin();
   };
 }
 
