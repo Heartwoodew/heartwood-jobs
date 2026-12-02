@@ -1,3 +1,18 @@
+## QLD lot equal to the street number (v211)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+A stored address such as "Lot 60 (60) Peony Lane, Deebing Heights" repeats one number as the lot and the street number. The address query kept the suburb and the street and dropped both numbers, so it searched the whole street. A nearby parcel, 62 Peony Lane (lot 66 on SP350906), could then be saved as the pin. When the two numbers are the same, the query now requires that lot or that street number: lot 60, or street number 60. A result whose lot and street number are both a different number is not auto-pinned. "Lot 59 (62) Peony Lane" still pins to 62 / 59SP350906. "Lot 3 (7) Eagle St" still pins to 7. The other auto-pin rules are unchanged.
+
+Service worker for this change is `callup-shell-v211-qld-lot-fix`.
+
+No rules change. No index change. The backfill script uses the same matcher. It is not a Cloud Function.
+
+Deploy, after review, from a fresh clone of the merge commit. Do not deploy rules. Do not deploy from `cloud/`.
+
+1. Functions. Copy `cloud/functions` (it includes `shared/qld-globe.js`) into a fresh isolated functions folder, run `npm ci` there, and deploy only `qldGlobeVerify`: `firebase deploy --only functions:qldGlobeVerify --project heartwood-9f37f`. No other function.
+2. Hosting, from that same commit, so phones pick up `callup-shell-v211-qld-lot-fix`.
+
 ## Jobber completed tick (v210)
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.

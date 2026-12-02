@@ -213,7 +213,7 @@ test("only the office gets the check panel, and crew stay on the existing direct
   assert.match(app, /function confirmQldJob/);
   assert.match(app, /shouldAutoVerify\(j, data\.address\)/);
   assert.match(app, /data-qld-layer/);
-  assert.match(sw, /callup-shell-v210-jobber-complete/);
+  assert.match(sw, /callup-shell-v211-qld-lot-fix/);
   assert.match(sw, /features\/qld-globe\.js/);
   assert.doesNotMatch(sw, /spatial-gis|spatial-img|qldglobe|openstreetmap/i);
   assert.match(sw, /if \(!sameOrigin && !sdk\) return/);
@@ -415,6 +415,103 @@ test("live-shaped QLD results auto-verify one property and leave a tie or a miss
   const suburbPatch = buildVerifyPatch("Springfield Lakes QLD 4300", suburb, "2026-12-02T00:00:00.000Z");
   assert.equal(suburbPatch.geoStatus, "suburb-only");
   assert.equal(suburbPatch.geo, undefined);
+});
+
+test("the same lot and street number still requires that number, and a neighbour is not pinned", async () => {
+  assert.equal(
+    addressWhere(parsePlaceQuery("Lot 60 (60) Peony Lane, Deebing Heights")),
+    "UPPER(locality)='DEEBING HEIGHTS' AND UPPER(street_name)='PEONY' AND (lot='60' OR street_number='60')",
+  );
+  assert.equal(
+    addressWhere(parsePlaceQuery("Lot 59 (62) Peony Lane")),
+    "UPPER(street_name)='PEONY' AND lot='59' AND street_number='62'",
+  );
+  assert.equal(
+    addressWhere(parsePlaceQuery("Lot 3 (7) Eagle St")),
+    "UPPER(street_name)='EAGLE' AND lot='3' AND street_number='7'",
+  );
+  assert.equal(
+    addressWhere(parsePlaceQuery("Lot 63 (54) Peony Lane, Suburb")),
+    "UPPER(locality)='SUBURB' AND UPPER(street_name)='PEONY' AND lot='63' AND street_number='54'",
+  );
+
+  const neighbour = {
+    candidates: [{
+      address: "62 Peony Lane, Deebing Heights, Queensland",
+      score: 98.5,
+      location: { x: 152.7601, y: -27.6781 },
+      attributes: { Match_addr: "62 Peony Lane, Deebing Heights, Queensland", Addr_type: "PointAddress", Score: 98.5, City: "Deebing Heights", AddNum: "62" },
+    }],
+  };
+  const neighbourLot = {
+    features: [{
+      attributes: {
+        lot: "66", plan: "SP350906", lotplan: "66SP350906",
+        address: "62 Peony Lane Deebing Heights QLD", locality: "Deebing Heights",
+        street_number: "62", street_name: "Peony",
+        latitude: -27.6781, longitude: 152.7601,
+      },
+    }],
+  };
+  const wrong = await searchQld("Lot 60 (60) Peony Lane, Deebing Heights", async url => {
+    if (String(url).includes("findAddressCandidates")) return jsonResponse(neighbour);
+    return jsonResponse(neighbourLot);
+  });
+  assert.equal(wrong.auto, null);
+  assert.equal(wrong.matches.some(row => row.lotPlan === "66SP350906"), true);
+  assert.equal(buildVerifyPatch("Lot 60 (60) Peony Lane, Deebing Heights", wrong, "2026-12-02T00:00:00.000Z").geo, undefined);
+
+  const sameNumber = await searchQld("Lot 60 (60) Peony Lane, Deebing Heights", async url => {
+    if (String(url).includes("findAddressCandidates")) return jsonResponse({ candidates: [] });
+    return jsonResponse({
+      features: [{
+        attributes: {
+          lot: "60", plan: "SP350906", lotplan: "60SP350906",
+          address: "60 Peony Lane Deebing Heights QLD", locality: "Deebing Heights",
+          street_number: "60", latitude: -27.677817, longitude: 152.759898,
+        },
+      }],
+    });
+  });
+  assert.equal(sameNumber.auto && sameNumber.auto.lotPlan, "60SP350906");
+
+  const lot59 = await searchQld("Lot 59 (62) Peony Lane", async url => {
+    if (String(url).includes("findAddressCandidates")) return jsonResponse({ candidates: [] });
+    return jsonResponse({
+      features: [{
+        attributes: {
+          lot: "59", plan: "SP350906", lotplan: "59SP350906",
+          address: "62 Peony Lane Deebing Heights QLD", locality: "Deebing Heights",
+          street_number: "62", street_name: "Peony",
+          latitude: -27.6782, longitude: 152.7602,
+        },
+      }],
+    });
+  });
+  assert.equal(lot59.auto.lotPlan, "59SP350906");
+  assert.equal(lot59.auto.streetNumber, "62");
+  assert.equal(lot59.auto.label, "62 Peony Lane Deebing Heights QLD");
+  const lot59Patch = buildVerifyPatch("Lot 59 (62) Peony Lane", lot59, "2026-12-02T00:00:00.000Z");
+  assert.equal(lot59Patch.geoStatus, "verified");
+  assert.equal(lot59Patch.geo.lotPlan, "59SP350906");
+  assert.equal(lot59Patch.geo.label, "62 Peony Lane Deebing Heights QLD");
+
+  const eagle = await searchQld("Lot 3 (7) Eagle St", async url => {
+    if (String(url).includes("findAddressCandidates")) return jsonResponse({ candidates: [] });
+    return jsonResponse({
+      features: [{
+        attributes: {
+          lot: "3", plan: "SP111", lotplan: "3SP111",
+          address: "7 Eagle Street Brisbane QLD", locality: "Brisbane",
+          street_number: "7", street_name: "Eagle",
+          latitude: -27.47, longitude: 153.03,
+        },
+      }],
+    });
+  });
+  assert.equal(eagle.auto.streetNumber, "7");
+  assert.equal(eagle.auto.label, "7 Eagle Street Brisbane QLD");
+  assert.equal(buildVerifyPatch("Lot 3 (7) Eagle St", eagle, "2026-12-02T00:00:00.000Z").geo.lotPlan, "3SP111");
 });
 
 test("the background check does not overwrite a manual pin or a test company", async () => {
