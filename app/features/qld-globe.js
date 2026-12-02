@@ -361,9 +361,18 @@ export function addressWhere(parsed) {
   const num = sqlQuote(parsed.number);
   // "Lot 57 Peony Lane" with no suburb: street name and lot number only.
   if (!loc && name && lot && !num) return `UPPER(street_name)=${name} AND lot=${lot}`;
+  // "Lot 59 (62) Peony Lane" has no suburb either. Keep both numbers.
+  // "Lot 60 (60) Peony Lane" repeats one number: lot 60 or street number 60.
+  if (!loc && name && lot && num) {
+    const filter = lot === num ? `(lot=${lot} OR street_number=${num})` : `lot=${lot} AND street_number=${num}`;
+    return `UPPER(street_name)=${name} AND ${filter}`;
+  }
   if (!loc || !name) return "";
   let where = `UPPER(locality)=${loc} AND UPPER(street_name)=${name}`;
   if (lot && num && lot !== num) where += ` AND lot=${lot} AND street_number=${num}`;
+  // The same number in both places is still that number. Dropping both
+  // searches the whole street and a neighbour can be saved as the pin.
+  else if (lot && num) where += ` AND (lot=${lot} OR street_number=${num})`;
   else if (lot && !num) where += ` AND (lot=${lot} OR street_number=${lot})`;
   else if (num && !lot) where += ` AND street_number=${num}`;
   return where;
@@ -516,12 +525,16 @@ export function matchesFromLocator(json) {
     const attrs = c.attributes || {};
     const type = String(attrs.Addr_type || "");
     const kind = POINT_TYPES.has(type) ? "point" : type === "StreetName" ? "street" : type === "Locality" ? "locality" : "other";
+    const label = String(attrs.Match_addr || c.address || "").trim();
+    const addNum = String(attrs.AddNum || attrs.AddNumFrom || "").trim();
+    const fromLabel = (label.match(/^(\d{1,5}[a-z]?)\b/i) || [])[1] || "";
     out.push({
-      label: String(attrs.Match_addr || c.address || "").trim(),
+      label,
       lat, lng,
       score: Number(c.score != null ? c.score : attrs.Score) || 0,
       kind,
       lot: "", plan: "", lotPlan: "",
+      streetNumber: addNum || fromLabel,
       locality: String(attrs.Nbrhd || attrs.City || "").replace(/,.*$/, "").trim(),
       source: QLD_SOURCE,
       exactNumber: false,
@@ -542,7 +555,8 @@ export function matchesFromAddress(json, parsed) {
     const lot = String(a.lot || "").trim();
     const plan = String(a.plan || "").trim();
     const lotPlan = String(a.lotplan || (lot && plan ? lot + plan : "")).trim();
-    const exactNumber = !!(wanted && (lot.toUpperCase() === wanted || String(a.street_number || "").toUpperCase() === wanted));
+    const streetNumber = String(a.street_number || "").trim();
+    const exactNumber = !!(wanted && (lot.toUpperCase() === wanted || streetNumber.toUpperCase() === wanted));
     const exactLotPlan = !!(wantedPlan && lotPlan.toUpperCase() === wantedPlan);
     let score = 50;
     if (exactLotPlan) score = 100;
@@ -550,7 +564,7 @@ export function matchesFromAddress(json, parsed) {
     out.push({
       label: String(a.address || "").trim(),
       lat, lng, score, kind: "point",
-      lot, plan, lotPlan,
+      lot, plan, lotPlan, streetNumber,
       locality: String(a.locality || "").trim(),
       source: QLD_SOURCE,
       exactNumber, exactLotPlan,
@@ -600,6 +614,7 @@ export function mergeMatches(list) {
       prev.plan = m.plan || prev.plan;
       if (Number.isFinite(+m.lat) && Number.isFinite(+m.lng)) { prev.lat = m.lat; prev.lng = m.lng; }
     }
+    if (m.streetNumber && (m.lotPlan || !prev.streetNumber)) prev.streetNumber = m.streetNumber;
     if (m.exactLotPlan) prev.exactLotPlan = true;
     if (m.exactNumber) prev.exactNumber = true;
     if (m.exactPlace) prev.exactPlace = true;
@@ -610,14 +625,32 @@ export function mergeMatches(list) {
   return out.sort((a, b) => (b.score || 0) - (a.score || 0) || String(a.label).localeCompare(String(b.label)));
 }
 
+function requestedNumbers(parsed) {
+  const lot = String(parsed && parsed.lotWord || "").trim().toUpperCase();
+  const num = String(parsed && parsed.number || "").trim().toUpperCase();
+  const out = [];
+  if (lot) out.push(lot);
+  if (num && num !== lot) out.push(num);
+  return out;
+}
+
+/** A hit whose lot and street number are both some other number. */
+function differentNumber(parsed, match) {
+  const wanted = requestedNumbers(parsed);
+  if (!wanted.length || !match) return false;
+  const have = [String(match.lot || "").trim().toUpperCase(), String(match.streetNumber || "").trim().toUpperCase()].filter(Boolean);
+  if (!have.length) return false;
+  return !have.some(value => wanted.includes(value));
+}
+
 /**
  * A confident match is one of:
  * a single point at 90 or above with nothing else at 85 or above,
  * one lot-on-plan, or one lot (or street number) on that street and locality.
- * A road with several houses is not.
+ * A road with several houses is not. A different house number is not.
  */
-export function pickAutoMatch(matches) {
-  const list = matches || [];
+export function pickAutoMatch(matches, parsed) {
+  const list = (matches || []).filter(m => !differentNumber(parsed, m));
   const exact = list.filter(m => m.exactLotPlan && m.kind === "point");
   if (exact.length === 1) return exact[0];
   const place = list.filter(m => m.exactPlace && m.kind === "point");
@@ -670,7 +703,7 @@ export async function searchQld(query, fetchImpl) {
       const rows = matchesFromAddress(json, parsed);
       const features = (json && json.features) || [];
       const specific = !!(parsed.lotWord || parsed.number || parsed.lotplan);
-      if (specific && rows.length === 1 && features.length === 1 && !(json && json.exceededTransferLimit)) rows[0].exactPlace = true;
+      if (specific && rows.length === 1 && features.length === 1 && !(json && json.exceededTransferLimit) && !differentNumber(parsed, rows[0])) rows[0].exactPlace = true;
       return rows;
     });
   }
@@ -691,7 +724,7 @@ export async function searchQld(query, fetchImpl) {
     ok: true,
     status: matches.length ? "matches" : "not-found",
     matches,
-    auto: pickAutoMatch(matches),
+    auto: pickAutoMatch(matches, parsed),
     more,
     onlySuburb,
   };
