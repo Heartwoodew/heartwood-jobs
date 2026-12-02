@@ -28,6 +28,7 @@ import {
   bestRouteHtml, canPlanRoute, crewRoute, decorateGaps, fetchRoadCosts, fetchRoadLine, jobsForRoute, placeTip, planDayRoute, rankDumpSites, stopFromJob, straightLeg, wasteForGap,
 } from "./features/best-route.js";
 import { DUMP_NAME_HINTS, WASTE_TYPES, cleanDumpSite, dumpSiteFromDoc, importDumpSites, wasteLabel } from "./features/dump-sites.js";
+import { dumpedWeightChipHtml, dumpedWeightDetailHtml, receiptShowsWeight, receiptWeightUnread } from "./features/dump-weight.js";
 import {
   bindDescriptionPicker, collectSuggestions, descriptionPickerHtml, detailsFromClient, emailsFromRecipientDoc,
   inputAttrs, listsHtml, loadBook, matchClient, prefillPatch, pushRecentEmail, rememberBook, saveBook, unionEmails,
@@ -260,7 +261,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v202-crew-date";
+let SHELL_VERSION = "callup-shell-v204-dump-weight";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -1454,7 +1455,7 @@ function dispatchChip(j, slot) {
   const hold = locked === "invoiced" ? "Invoiced jobs can't be moved" : locked === "completed" ? "Completed jobs can't be moved" : "Drag to another day, time or person";
   const mark = q === "Completed" ? `<span class="bstat done">Done</span>` : q === "Quote" ? `<span class="bstat quote">Quote</span>` : "";
   return `<div class="dchip ${QCLS[q]} t-${j.type} ${tone.cls} ${j.status === "In progress" ? "inprog" : ""} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-time="${esc(time)}" title="${esc(j.client)} – ${esc(j.description)}${est ? " · " + esc(est) : ""}${late ? " · Runs past finish time" : ""}${away ? " · " + away : ""} · ${esc(hold)}">${ipTop(j, "sm")}
-      <b>${esc(time)}</b> ${esc((j.address || "").split(",")[0])}${mark}<div class="sub"><span class="est" title="${esc(why)}">${esc(est)}</span>${esc(jobTypeText(j) || TYPES[j.type] || "")} · #${esc(jobNo(j))}${span > 1 ? ` · ${span}-day block` : ""}</div>${late ? `<div class="sub past-finish">Runs past finish time</div>` : ""}</div>`;
+      <b>${esc(time)}</b> ${esc((j.address || "").split(",")[0])}${mark}<div class="sub"><span class="est" title="${esc(why)}">${esc(est)}</span>${esc(jobTypeText(j) || TYPES[j.type] || "")} · #${esc(jobNo(j))}${span > 1 ? ` · ${span}-day block` : ""} ${dumpedWeightChipHtml(j, esc)}</div>${late ? `<div class="sub past-finish">Runs past finish time</div>` : ""}</div>`;
 }
 function inviteDisplayNow() {
   return window.HW_TODAY ? new Date(window.HW_TODAY + "T12:00:00+10:00") : new Date();
@@ -2629,7 +2630,7 @@ function jobRow(j) {
   const swatch = tone.cls ? `<span class="bswatch" aria-hidden="true"></span>` : "";
   return `<tr class="jr ${QCLS[q]} ${tone.cls}" data-id="${j.id}" draggable="true"${tone.attr}><td><span class="qdot ${QCLS[q]}" title="${q}"></span></td>
     <td class="jn">#${esc(jobNo(j))}${jobPhotosIcon(j)}</td><td>${swatch}<b>${esc(j.client || "")}</b><div class="sub">${esc(j.address || "-")}</div></td>
-    <td>${esc(firstLine(j.description))}${mixedBadge(j)}<div class="sub">${esc(jobTypeText(j) || TYPES[j.type] || "")}${j.po ? " · PO " + esc(j.po) : ""}</div></td>
+    <td>${esc(firstLine(j.description))}${mixedBadge(j)}<div class="sub">${esc(jobTypeText(j) || TYPES[j.type] || "")}${j.po ? " · PO " + esc(j.po) : ""} ${dumpedWeightChipHtml(j, esc)}</div></td>
     <td>${esc(shortDate(j.date))}<div class="sub">${esc(j.time || "")}${j.durationHrs ? " · " + esc(j.durationHrs) + "h" : ""}</div></td>
     <td>${names ? esc(names) : `<span class="unal">Unallocated</span>`}</td>
     <td><span class="pstack">${ipPill(j)}<span class="qpill ${QCLS[q]}">${q}</span></span></td></tr>`;
@@ -3759,6 +3760,25 @@ function receiptTonnesLabel(r) {
   const m = formatReceiptMeasure({ tonnes: r && r.tonnes }, () => "");
   return m ? ` <span class="sub">${esc(m)}</span>` : "";
 }
+function receiptWeightBits(r) {
+  if (!receiptShowsWeight(r)) return "";
+  const parts = [];
+  if (receiptWeightUnread(r)) parts.push(`<span class="dump-unread">weight not read</span>`);
+  else if (Number(r.weightTonnes) > 0 && Number(r.weightTonnes) !== Number(r.tonnes)) parts.push(`${Number(r.weightTonnes).toFixed(2)} t`);
+  const note = parts.length ? ` · ${parts.join(" · ")}` : "";
+  if (!me || me.role !== "admin") return note;
+  const current = Number(r.weightTonnes) > 0 ? ` value="${esc(r.weightTonnes)}"` : "";
+  return `${note}<form class="rweight" data-rid="${esc(r.id)}"><label class="sub">Weight t <input name="wt" type="number" step="0.001" min="0" max="80" inputmode="decimal" placeholder="Weight t"${current}></label> <button class="sm-btn" type="submit">Save weight</button></form>`;
+}
+async function saveReceiptWeight(id, value) {
+  const n = Math.round(Number(value) * 1000) / 1000;
+  if (!(n > 0) || n > 80) { toast("Enter a weight in tonnes, greater than 0."); return; }
+  await updateDoc(doc(db, "receipts", id), {
+    weightTonnes: n, weightSource: "manual", confidence: 1,
+    weightUpdatedBy: me.uid, weightUpdatedAt: serverTimestamp(),
+  });
+  toast("Weight saved");
+}
 function receiptAmountInput(r) {
   const id = (r && (r.receiptId || r.id)) || "";
   return `<form class="raddamt" data-rid="${esc(id)}"><input name="amt" type="number" step="0.01" min="0" inputmode="decimal" placeholder="$ amount" required><button class="sm-btn">Save amount</button></form>`;
@@ -3895,6 +3915,7 @@ function receiptDialog(j) {
   };
 }
 // Job card: Upload receipt + that job's receipts. Workers see their own; Alex sees all (rules enforce the same).
+// The site-clean total is dumpedWeightDetailHtml on the job. It lists tonnes only.
 const jobReceiptsHtml = j => `<h4>Receipts</h4><button type="button" class="sm-btn" id="jrcbtn">🧾 Upload receipt</button><div id="jrc" class="jrc sub">Loading…</div>`;
 async function loadJobReceipts(j) {
   const box = $("#jrc"); if (!box) return;
@@ -3904,8 +3925,10 @@ async function loadJobReceipts(j) {
     ui.jobReceiptRows = L;
     refreshAutofillLists();
     if ($("#jrc") !== box) return;
-    box.innerHTML = L.map(r => `<div class="rrow"><span>🧾 ${esc(String(r.createdAtIso || "").slice(0, 10))}${(() => { const m = formatReceiptMeasure(r, $$); const need = isOwner() && receiptNeedsAmount(r) ? "needs $" : ""; const shown = [m, need].filter(Boolean).join(" · "); return shown ? ` · <b>${esc(shown)}</b>` : ""; })()} · ${esc(r.supplier || "")}${isOwner() ? ` · ${esc(r.workerName || "")}${r.paidPersonally ? (receiptNeedsAmount(r) ? " (to reimburse · needs $)" : " (to reimburse)") : ""}` : ""}</span>
+    box.innerHTML = L.map(r => `<div class="rrow"><span>🧾 ${esc(String(r.createdAtIso || "").slice(0, 10))}${(() => { const m = formatReceiptMeasure(r, $$); const need = isOwner() && receiptNeedsAmount(r) ? "needs $" : ""; const shown = [m, need].filter(Boolean).join(" · "); return shown ? ` · <b>${esc(shown)}</b>` : ""; })()} · ${esc(r.supplier || "")}${receiptWeightBits(r)}${isOwner() ? ` · ${esc(r.workerName || "")}${r.paidPersonally ? (receiptNeedsAmount(r) ? " (to reimburse · needs $)" : " (to reimburse)") : ""}` : ""}</span>
       <span class="qpill ${r.status === "filed" ? "q-comp" : ""}">${r.status === "filed" ? "Filed" : "Queued"}</span></div>`).join("") || "No receipts on this job yet.";
+    box.querySelectorAll(".rweight").forEach(f => f.onsubmit = ev => { ev.preventDefault();
+      saveReceiptWeight(f.dataset.rid, f.wt.value).catch(e => toast("Not saved: " + (e.code || e.message))); });
   } catch (e) { box.textContent = "Receipts not available yet (" + (e.code || e.message) + ")"; }
 }
 function wireJobReceipts(j) { const b = $("#jrcbtn"); if (!b) return; b.onclick = () => receiptDialog(j); loadJobReceipts(j); }
@@ -8723,6 +8746,7 @@ function editJob(j) {
         ${Array.isArray(j.types) && j.types.length > 1 ? `<p class="hint">Categories on this job: ${esc(jobTypeText(j))}.</p>` : ""}
         <label>Purchase Order #<input name="po" value="${esc(j.po)}"></label>
         <label>Loads<input type="number" min="0" name="loads" value="${esc(j.loads ?? "")}"></label></div>
+      ${!n ? dumpedWeightDetailHtml(j, esc) : ""}
       ${canSeeMoney() ? `<div class="row"><label>PO value $ (ex GST)<input type="number" step="0.01" min="0" name="poAmount" value="${esc(j.poAmount ?? "")}" placeholder="from the PO"></label></div>
       ${j.poAmount != null ? `<p class="hint">PO value $${esc(Number(j.poAmount).toFixed(2))} ex GST${j.poAmountBasis ? " · " + esc(j.poAmountBasis) : ""}${j.poAmountSource ? " · " + esc(j.poAmountSource) : ""}</p>` : ""}
       ${!n && overBy(j, invAmountDefault(j)) ? `<p class="hint"><span class="overpo">Over PO by ${$$(overBy(j, invAmountDefault(j)))}</span> (charged ${$$(invAmountDefault(j))} ex GST)</p>` : ""}
@@ -9049,7 +9073,7 @@ function jobTabs(d, j) {
     ${jobFactTile("when", jobFactWhenInner(j), canEditFacts, "Edit date, start time and hours")}
     ${jobFactTile("staff", jobFactStaffInner(j), canEditFacts, "Edit staff")}
     <div class="kf"><small>PO</small><b>${j.po ? esc(j.po) : `<span class="nopo">No PO</span>`}</b></div>
-    <div class="kf"><small>Status</small><b class="pstack">${st}</b></div>${canXero() && q === "Completed" ? `<div class="kf kf-xero"><small>Xero</small><b>${xcCell(j)}</b></div>` : ""}</div>
+    <div class="kf"><small>Status</small><b class="pstack">${st}</b></div>${dumpedWeightChipHtml(j, esc) ? `<div class="kf"><small>Dumped</small><b>${dumpedWeightChipHtml(j, esc)}</b></div>` : ""}${canXero() && q === "Completed" ? `<div class="kf kf-xero"><small>Xero</small><b>${xcCell(j)}</b></div>` : ""}</div>
     <div class="jc-tabs" role="tablist">${[["details", "Details"], ["req", "Requirements"], ["chat", "Chat"], ["photos", "Photos"], ["sup", "Supervisor"], ["safety", "Safety"], ["hist", "History"]].map(([k, l]) => `<button type="button" role="tab" data-jt="${k}">${l}${k === "chat" ? CHAT.badge("job_" + j.id) : ""}</button>`).join("")}</div>`);
   const pane = k => { const x = document.createElement("div"); x.className = "jc-pane"; x.dataset.pane = k; return x; };
   const P = { details: pane("details"), req: pane("req"), chat: pane("chat"), photos: pane("photos"), sup: pane("sup"), safety: pane("safety"), hist: pane("hist") };
@@ -10170,7 +10194,7 @@ function opCard(j) {
       <a class="mnav" href="${esc(jobNavHref(j))}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>Get directions</a>
       <div class="mdesc">${esc(p.locality || j.client || "")}</div>
       ${workAmountsHtml(j, "mamt")}
-      <div class="mst ${st}">${esc(crew.length ? crew.join(", ") : "Unallocated")}<span class="sub"> · #${esc(jobNo(j))}</span></div></div>
+      <div class="mst ${st}">${esc(crew.length ? crew.join(", ") : "Unallocated")}<span class="sub"> · #${esc(jobNo(j))}</span> ${dumpedWeightChipHtml(j, esc)}</div></div>
     <div class="chev" aria-hidden="true"></div></div>`;
 }
 function bindOp(mine) {
@@ -10546,6 +10570,7 @@ function renderOpDetail(j) {
         <div><dt>Scheduled</dt><dd>${esc(j.date ? longDate(j.date) : "Unscheduled")}${slotFor(j).time ? " · " + esc(phoneTime(slotFor(j).time)) : ""} · ${esc(formatEstimate(slotFor(j).estHours))}</dd></div>
         <div><dt>Crew</dt><dd>${esc(crew.length ? crew.join(", ") : "—")}</dd></div>
         <div><dt>Purchase order</dt><dd><b>${esc(j.po || "—")}</b></dd></div>
+        ${dumpedWeightDetailHtml(j, esc) ? `<div class="scope"><dt>Dumped</dt><dd>${dumpedWeightDetailHtml(j, esc)}</dd></div>` : ""}
         <div class="scope"><dt>Scope</dt><dd>${esc(crewText(j.description) || "—")}</dd></div>
         ${Array.isArray(j.workAmounts) && j.workAmounts.length ? `<div class="scope"><dt>Amounts</dt><dd>${workAmountsHtml(j, "det-amt")}</dd></div>` : ""}
         ${jobStepsHtml(j, ui.tradeSetup) ? `<div class="scope"><dt>${esc(jobStepsScopeLabel(j, ui.tradeSetup))}</dt><dd>${jobStepsHtml(j, ui.tradeSetup)}</dd></div>` : ""}
@@ -11156,7 +11181,7 @@ function mobileDispatch(all) {
       ${span > 1 ? `<p class="sub">${span}-day block</p>` : ""}
       ${late ? `<p class="sub past-finish">Runs past finish time</p>` : ""}
       ${away ? `<p class="leave-chip">${esc(away)}</p>` : ""}
-      <div class="mdc-foot"><span class="sub">${j.po ? "PO " + esc(j.po) : "No PO"}${est ? " · " + esc(est) : ""}</span>
+      <div class="mdc-foot"><span class="sub">${j.po ? "PO " + esc(j.po) : "No PO"}${est ? " · " + esc(est) : ""} ${dumpedWeightChipHtml(j, esc)}</span>
         <span><button type="button" class="sm-btn mdc-unsch" data-unsch="${j.id}" title="Remove from dispatch board (back to Unscheduled)">✕ Off board</button> <button type="button" class="sm-btn mdc-move" data-move="${j.id}">⇄ Move</button></span></div></div>`;
   };
   const groups = rowsFor(all).map(r => {

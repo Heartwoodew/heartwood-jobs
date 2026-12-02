@@ -98,7 +98,7 @@ test("a saved contact is updated in place, not duplicated", () => {
 
 test("the shell is v183 and the ticket button is office-only", () => {
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v202-crew-date/);
+  assert.match(sw, /callup-shell-v204-dump-weight/);
   assert.match(sw, /features\/job-supervisor\.js/);
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
   assert.match(app, /data-supedit/);
