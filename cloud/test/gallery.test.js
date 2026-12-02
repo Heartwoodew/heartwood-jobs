@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { planJobPhotoMirrors, resolveMembership, canReadObject, listedJobPhoto, JOB_PHOTO_MIMES, storageErrorCode, summarizePhotoListing } from "../../app/features/cloud-storage.js";
 import { SCHEDULING_APPROVED, operationalExpiresAfter } from "../../app/features/cloud-retention.js";
 import { buildOperationalExport } from "../../app/features/cloud-retention.js";
-import { buildJobGallery, stampExpiresAfter, galleryExportPhotos, photoSlotHtml, galleryHtml, cloudEmptyCopy, lightboxHtml, photoGridHtml, photoBytesVerdict, sniffPhotoBytes, photoErrorCode, photoFailureText } from "../../app/features/photo-gallery.js";
+import { buildJobGallery, stampExpiresAfter, galleryExportPhotos, photoSlotHtml, galleryHtml, cloudEmptyCopy, lightboxHtml, photoGridHtml, photoBytesVerdict, sniffPhotoBytes, photoErrorCode, photoFailureText, unreadablePhotosNote } from "../../app/features/photo-gallery.js";
 
 const staff = resolveMembership({ uid: "op1", profile: { role: "operator", name: "Sam" } });
 const stranger = resolveMembership({ uid: "idle", profile: { role: "operator", name: "Idle" } });
@@ -329,7 +329,7 @@ test("gallery code does not schedule deletion or rewrite retention anchors", () 
   assert.match(leaveDownload, /getDownloadURL/);
   assert.doesNotMatch(app.slice(0, app.indexOf("async function downloadLeaveCert")), /getDownloadURL/);
 
-  assert.match(readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8"), /callup-shell-v211-qld-lot-fix/);  const mirror = app.slice(app.indexOf("async function mirrorJobPhotos"), app.indexOf("function galleryNow"));
+  assert.match(readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8"), /callup-shell-v212-photo-restore-verify/);  const mirror = app.slice(app.indexOf("async function mirrorJobPhotos"), app.indexOf("function galleryNow"));
   assert.match(mirror, /cloudPhotosAt/);
   assert.match(app, /stampExpiresAfter\(/);
   assert.match(app, /buildJobGallery\(/);
@@ -384,4 +384,51 @@ test("app wires the byte check before a blob URL and keeps one bad photo out of 
   assert.match(app, /const code = photoErrorCode\(e\);/);
   const dl = app.slice(app.indexOf("async function downloadGalleryCopy"), app.indexOf("function mirrorReceipt"));
   assert.match(dl, /catch \{ skipped \+= 1; \}/);
+});
+
+test("a photo smaller than 64 bytes is hidden, and only an admin is told how many", () => {
+  const job = {
+    id: "job1", status: "Done", completedAt: "2026-08-06T00:00:00+10:00",
+    client: "Orbit Homes (Qld) Pty Ltd", assigned: ["op1"],
+  };
+  const path = name => `tenants/heartwood/jobs/job1/photos/${name}`;
+  assert.equal(listedJobPhoto({ membership: staff, job, path: path("p9"), contentType: "image/jpeg", size: 9, customMetadata: { purpose: "job-photo" } }).reason, "empty-file");
+  assert.equal(listedJobPhoto({ membership: staff, job, path: path("p63"), contentType: "image/jpeg", size: 63, customMetadata: { purpose: "job-photo" } }).reason, "empty-file");
+  assert.equal(listedJobPhoto({ membership: staff, job, path: path("p0"), contentType: "image/jpeg", size: 0, customMetadata: { purpose: "job-photo" } }).reason, "empty-file");
+  assert.equal(listedJobPhoto({ membership: staff, job, path: path("pok"), contentType: "image/jpeg", size: 64, customMetadata: { purpose: "job-photo" } }).ok, true);
+  assert.equal(unreadablePhotosNote(0), "");
+  assert.equal(unreadablePhotosNote(1), "1 unreadable photo hidden");
+  assert.equal(unreadablePhotosNote(10), "10 unreadable photos hidden");
+  const listing = [
+    photo(path("pgood")),
+    photo(path("pbad1"), { size: 9 }),
+    photo(path("pbad2"), { size: 9, timeCreated: "2026-08-06T02:00:00.000Z" }),
+    photo(path("pshort"), { size: 40 }),
+  ];
+  const crew = buildJobGallery({ membership: staff, job, listing, now: new Date("2026-11-06T12:00:00+10:00") });
+  assert.deepEqual(crew.photos.map(p => p.name), ["pgood"]);
+  assert.equal(crew.unreadableHidden, 3);
+  assert.equal(crew.unreadableNote, "");
+  const office = buildJobGallery({ membership: admin, job, listing, now: new Date("2026-11-06T12:00:00+10:00") });
+  assert.equal(office.unreadableNote, "3 unreadable photos hidden");
+  const html = photoSlotHtml({
+    jobId: job.id, status: "ready", count: office.photos.length, role: "cloud",
+    photos: office.photos.map(p => ({ path: p.path, thumb: "blob:ok" })),
+    unreadableNote: office.unreadableNote,
+  });
+  assert.match(html, /data-unreadable-hidden="1"/);
+  assert.match(html, /3 unreadable photos hidden/);
+  assert.match(html, /blob:ok/);
+  const crewHtml = photoSlotHtml({
+    jobId: job.id, status: "ready", count: 0, role: "cloud", emailedCount: 6, unreadableNote: "",
+  });
+  assert.doesNotMatch(crewHtml, /unreadable photo/);
+  const onlyHidden = photoSlotHtml({
+    jobId: job.id, status: "ready", count: 0, role: "cloud", emailedCount: 0,
+    unreadableNote: "10 unreadable photos hidden",
+  });
+  assert.match(onlyHidden, /10 unreadable photos hidden/);
+  assert.match(onlyHidden, /No cloud copies on this job yet/);
+  const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
+  assert.match(app, /unreadableNote: row\?\.gallery\?\.unreadableNote \|\| ""/);
 });

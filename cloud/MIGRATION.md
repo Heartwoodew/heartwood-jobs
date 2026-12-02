@@ -1,3 +1,19 @@
+## Restore photo check (v212)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+Restore photos (no stamp) was leaving some files as 9-byte objects with content type image/jpeg. The gallery showed a broken tile (`photo-notimage kind=unknown type=image/jpeg size=9`). Only some of a batch rendered, and choosing the same photos again created another object, because each restore used a new random name.
+
+`uploadBytesResumable` in Firebase JS 10.14.1 stores the 9-byte text `undefined` when the value is not a Blob, Uint8Array or ArrayBuffer. The multipart upload builds `new Blob([header, missingPart, footer])`, and the Blob constructor stringifies a missing part with `String(undefined)`. The file input was removed before the photo bytes were copied, so the File from that input could be detached before the upload. Restore does not convert HEIC and does not draw the photo onto a canvas.
+
+The chosen files are now read in full while the input is still on the page. The upload is a new File built from those bytes. The object name is `p` plus the first 16 hex characters of the SHA-256 of those bytes, so a second restore of the same file hits the same object. If that object is already the same size, it is left as it is. If the size does not match, it is overwritten. After the upload, the stored size must equal the file size. The toast that stays on screen names any file that failed.
+
+A stored photo smaller than 64 bytes is not shown. An admin sees how many unreadable photos were hidden. Crew do not see that note. The objects stay in Storage. This does not delete them.
+
+Service worker for this change is `callup-shell-v212-photo-restore-verify`.
+
+No rules change. No functions deploy. No index change. Hosting is what phones pick up. `cloud/functions/shared/cloud-storage.js` is the same file as the hosting copy, so the 64-byte hide is in both. A later functions deploy would also leave those objects out of a job email. This branch does not deploy functions.
+
 ## QLD lot equal to the street number (v211)
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
