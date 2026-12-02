@@ -122,7 +122,7 @@ import {
 } from "./features/qld-globe.js";
 import { formatMeasure } from "./features/site-measure.js";
 import { straightRuns } from "./features/site-routes.js";
-import { forecastUrl, rainCacheKey, rainHelpText, summariseForecast, RAIN_CACHE_MS, MET_CREDIT } from "./features/site-weather.js";
+import { forecastUrl, rainCacheKey, rainHelpText, summariseForecast, RAIN_CACHE_MS, MET_CREDIT, homeForecast, addressCacheKey, forecastAddressFrom, homeGeoCacheHit, homeWeatherCardHtml } from "./features/site-weather.js";
 import { lotBox, searchBody, pickScene, STAC_SEARCH, COPERNICUS_CREDIT } from "./features/site-satellite.js";
 import { terrainTile, tilePixel, drawTerrain, decodeTerrarium, TERRAIN_CREDIT } from "./features/site-terrain.js";
 import {
@@ -286,7 +286,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v214-civil-foreman";
+let SHELL_VERSION = "callup-shell-v215-home-weather";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -2249,6 +2249,7 @@ function bindSettings(A) {
       } catch (e) { toast(logoFailureText("upload")); return; }
     }
     if (form.logoUrl) form.logoUrl.value = logoUrl;
+    const prevAddressKey = addressCacheKey(org.address);
     const checked = companyDetailPatch(org, {
       name: form.name.value, legalName: form.legalName.value, abn: form.abn.value,
       street: form.street.value, suburb: form.suburb.value, state: form.state.value, postcode: form.postcode.value,
@@ -2260,12 +2261,14 @@ function bindSettings(A) {
     try {
       if (Object.keys(checked.patch).length) await updateDoc(doc(db, "companies", org.companyId), checked.patch);
       setActiveCompany({ ...org, ...checked.value, companyId: org.companyId });
+      if (addressCacheKey(checked.value.address) !== prevAddressKey) clearHomeGeo();
       paintBrand();
       toast("Company details saved");
     } catch (e) {
       if (org.companyId === "heartwood") {
         saveOrgSettings(checked.value);
         setActiveCompany(null);
+        if (addressCacheKey(checked.value.address) !== prevAddressKey) clearHomeGeo();
         paintBrand();
         toast("Saved on this phone until the company record is published");
         return;
@@ -7275,6 +7278,125 @@ function healthStripHtml(all) {
   const seen = new Set(), pool = [...all, ...(ui.done || [])].filter(j => !seen.has(j.id) && seen.add(j.id));
   return healthLineHtml(healthItems({ exports: ui.hxList || [], jobs: pool, xero: canXero() && invoiceAutomationAllowed(civilOn()) }), esc);
 }
+const HOME_GEO_KEY = "callup-home-geo:v1";
+// Company page address, the same source as the depot. Do not read companies/{id}.address
+// unless settings have no address (signup value still on the loaded company record).
+function forecastAddress() {
+  const settingsAddress = orgSettings().address;
+  const record = ui.companyRecord;
+  return forecastAddressFrom(settingsAddress, record && record.address);
+}
+function readHomeGeo(address) {
+  const key = addressCacheKey(address);
+  if (!key) return null;
+  ui.homeGeo = ui.homeGeo || {};
+  if (ui.homeGeo[key]) return ui.homeGeo[key];
+  let stored = null;
+  try { stored = JSON.parse(localStorage.getItem(HOME_GEO_KEY) || "null"); } catch { stored = null; }
+  const checked = homeGeoCacheHit(stored, address);
+  if (checked.stale) {
+    ui.homeGeo = {};
+    try { localStorage.removeItem(HOME_GEO_KEY); } catch { /* private mode */ }
+  }
+  if (!checked.hit) return null;
+  ui.homeGeo[key] = checked.hit;
+  return checked.hit;
+}
+function writeHomeGeo(address, hit) {
+  const query = String(address || "").replace(/\s+/g, " ").trim();
+  const key = addressCacheKey(query);
+  if (!key || !hit || !Number.isFinite(+hit.lat) || !Number.isFinite(+hit.lng)) return;
+  const point = { lat: +hit.lat, lng: +hit.lng, source: hit.source || "", query };
+  ui.homeGeo = { [key]: point };
+  try { localStorage.setItem(HOME_GEO_KEY, JSON.stringify(point)); } catch { /* private mode */ }
+}
+function clearHomeGeo() {
+  ui.homeGeo = {};
+  ui.homeWeather = null;
+  ui.homeWeatherGen = (ui.homeWeatherGen || 0) + 1;
+  try { localStorage.removeItem(HOME_GEO_KEY); } catch { /* private mode */ }
+}
+async function locateForecast(address) {
+  const cached = readHomeGeo(address);
+  if (cached) return cached;
+  const hit = await locateBase(address);
+  if (!hit || !Number.isFinite(+hit.lat) || !Number.isFinite(+hit.lng)) return null;
+  writeHomeGeo(address, hit);
+  return { lat: +hit.lat, lng: +hit.lng, source: hit.source || "" };
+}
+function homeWeatherHtml(admin) {
+  if (!civilOn()) return "";
+  const key = addressCacheKey(forecastAddress());
+  if (ui.homeWeather && ui.homeWeather.addressKey !== key) ui.homeWeather = null;
+  const state = ui.homeWeather;
+  if (!key || (state && (state.status === "missing" || state.status === "ungeocoded"))) {
+    if (!admin) return "";
+    return homeWeatherCardHtml(null, { hint: "Set the company address to show the forecast." });
+  }
+  if (state && state.status === "error") return homeWeatherCardHtml(null, { hint: "Forecast unavailable." });
+  if (state && state.status === "ready" && state.forecast) return homeWeatherCardHtml(state.forecast);
+  if (!admin) return `<section class="hsec home-wx" data-home-wx hidden></section>`;
+  return homeWeatherCardHtml(null);
+}
+function refreshHomeWeatherCard(admin) {
+  const node = document.querySelector("[data-home-wx]");
+  if (!node) return;
+  const html = homeWeatherHtml(!!admin);
+  if (!html) { node.remove(); return; }
+  const holder = document.createElement("div");
+  holder.innerHTML = html;
+  const next = holder.firstElementChild;
+  if (next) node.replaceWith(next);
+}
+async function loadHomeWeather(admin) {
+  if (!civilOn()) return;
+  const address = forecastAddress();
+  const key = addressCacheKey(address);
+  const today = todayStr();
+  const state = ui.homeWeather;
+  if (state && state.addressKey === key && (state.status === "missing" || state.status === "ungeocoded" || (state.status === "ready" && state.day === today && state.forecast))) {
+    refreshHomeWeatherCard(admin);
+    return;
+  }
+  const gen = (ui.homeWeatherGen = (ui.homeWeatherGen || 0) + 1);
+  if (!key) {
+    ui.homeWeather = { status: "missing", addressKey: "" };
+    refreshHomeWeatherCard(admin);
+    return;
+  }
+  const point = await locateForecast(address);
+  if (gen !== ui.homeWeatherGen) return;
+  if (!point) {
+    ui.homeWeather = { status: "ungeocoded", addressKey: key };
+    refreshHomeWeatherCard(admin);
+    return;
+  }
+  const timeZone = companyTimeZone(orgSettings());
+  const cacheKey = "home|" + rainCacheKey(point.lat, point.lng) + "|" + today;
+  let forecast = readRainCache(cacheKey);
+  if (!forecast || forecast.summary == null) {
+    const url = forecastUrl(point.lat, point.lng);
+    if (!url) {
+      ui.homeWeather = { status: "ungeocoded", addressKey: key };
+      refreshHomeWeatherCard(admin);
+      return;
+    }
+    try {
+      const res = await qldFetch(url, { headers: { Accept: "application/json" } });
+      if (!res.ok) throw new Error("met");
+      forecast = homeForecast(await res.json(), { now: new Date(), timeZone, today });
+      writeRainCache(cacheKey, forecast);
+    } catch {
+      if (gen !== ui.homeWeatherGen) return;
+      ui.homeWeather = { status: "error", addressKey: key };
+      refreshHomeWeatherCard(admin);
+      return;
+    }
+  }
+  if (gen !== ui.homeWeatherGen) return;
+  ui.homeWeather = { status: "ready", addressKey: key, day: today, forecast };
+  refreshHomeWeatherCard(admin);
+}
 function homeBody(all, admin, btns) {
   const { live, today, tomorrow, t0, t1 } = homeLists(all, admin);
   const plan = homePlanFor([...today, ...tomorrow]);
@@ -7291,6 +7413,7 @@ function homeBody(all, admin, btns) {
   const sec = (title, d, js) => `<div class="hsec"><div class="hsec-h">${title} <small>${esc(dayLabel(d))}</small> <span class="cnt">${js.length}</span></div>
     ${js.map(homeRow).join("") || `<p class="muted pad">Nothing booked for ${esc(orgSettings().name)}.</p>`}</div>`;
   return `<div class="home"><div class="hhead"><h1>${greet()}, ${esc(String(me.name || "").split(" ")[0])}</h1><div class="muted">${esc(dayLabel(t0))} · ${esc(orgSettings().name)}</div></div>
+    ${homeWeatherHtml(admin)}
     ${admin ? COMP.adminBannerHtml() : ""}${admin ? healthStripHtml(all) : ""}${admin ? cloudExpiryNotice(all) : ""}
     ${swmsReminderHtml()}${locationNoticeHtml()}${admin ? attentionHtml(all) + (showHomeCrewMap(civilOn()) ? homeCrewCard() : "") : `<div class="hbtns opbtns"><button class="hbtn inc" data-inc=""><span class="ic">⚠</span>Report incident</button><button class="hbtn" data-go="swms"><span class="ic">📋</span>SWMS</button></div>`}
     <div class="hstats hidden">${stat(today.length, "Today", "q-wo")}${stat(ip, "In progress", "ip", admin ? "q-ip" : "")}${admin ? (showReadyToInvoice(civilOn()) ? stat(ready, "Ready to invoice", "q-comp", "invoices") : "") + stat(unal, "Unallocated", "q-uns", "dispatch") : stat(tomorrow.length, "Tomorrow", "q-quote")}</div>
@@ -8283,6 +8406,7 @@ function renderAdmin() {
   refreshAutofillLists();
   paintApp(shell(staffHtml != null ? staffHtml : ui.view === "subcontract" ? subcontractView() : ui.view === "master" ? masterView() : ui.view === "cleanup" ? cleanupView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "guide" ? (ui.guideTopic ? guideTopicHtml(ui.guideTopic, ui.guideTicks || {}) : guideHomeHtml()) : ui.view === "calcs" ? calcsHomeHtml(ui.calcId || "") : ui.view === "qa" ? qaPageHtml(ui.qaLogs || [], all.map(j => ({ id: j.id, label: j.address || j.client || j.id }))) : ui.view === "quiz" ? quizHtml(ui.quizCard || CHOICE_CARDS_EXPORT[0], ui.quizScore) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? (civilOn() ? safetyPageHtml({ swmsCount: (ui.swmsLibrary || []).length }) : safetyView()) : ui.view === "swms" ? (civilOn() ? swmsAwaitingHtml() : swmsView()) : ui.view === "clients" ? clientsView() : ui.view === "inbox" ? inboxView(all) : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "eye" ? godsEyeScreen() : ui.view === "inspect" ? inspectScreen() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
   const A = $("#app"); inboxBadge(); bindTrialBanner(A); bindMasterReturn(A); fillRainFlags(A);
+  if (ui.view === "home") loadHomeWeather(true);
   CHAT.watch([...(jobs || []), ...(ui.undated || [])]);
   if (ui.view === "chat") CHAT.mount(A);
   if (ui.view === "invoices") bindInvoices(A);
@@ -10748,11 +10872,13 @@ function renderOperator() {
       ${swmsReminderHtml()}
       ${COMP.prestartReminder(ui.prestartNotices)}
       ${locationNoticeHtml()}
+      ${homeWeatherHtml(false)}
       ${homeCrewCard()}
       ${builderLegend(todayJobs)}
       <div class="mob-list">${todayJobs.map(opCard).join("") || `<p class="muted pad">Nothing booked for ${esc(orgSettings().name)}.</p>`}</div>
       ${opTabs("today")}</div>`);
     bindOp(mine);
+    loadHomeWeather(false);
     if (!ui.holdSideWork && homeCrewSlot(me) === "crew") openCrewScreen();
     return;
   }

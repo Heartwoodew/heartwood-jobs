@@ -12,6 +12,10 @@ import { qaCsv, sanitizeQaRecord } from "../../app/features/foreman-qa.js";
 import { runWorkedExamples } from "../../app/features/foreman/examples.js";
 import { SWMS_AWAITING_TITLE, swmsLibraryEmpty, visibleSwmsIds } from "../../app/features/civil-safety.js";
 import { staffViewHtml } from "../../app/features/staff-invites.js";
+import {
+  addressCacheKey, conditionFromSymbol, currentConditions, dayRainMm, forecastAddressFrom,
+  homeForecast, homeGeoCacheHit, homeWeatherCardHtml, MET_CREDIT,
+} from "../../app/features/site-weather.js";
 
 const TODAY = "2026-12-02";
 
@@ -43,9 +47,94 @@ test("foreman mode hides invoicing, inbox, clients, leave, capacity, quotes and 
 test("foreman mode does not add a new weather provider", () => {
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
+  const weather = readFileSync(new URL("../../app/features/site-weather.js", import.meta.url), "utf8");
   assert.doesNotMatch(app, /open-meteo\.com|rainviewer\.com|weatherHomeHtml|weatherPageHtml/);
+  assert.doesNotMatch(weather, /open-meteo\.com|rainviewer\.com/);
   assert.doesNotMatch(sw, /features\/foreman\/weather\.js|features\/foreman\/radar\.js/);
   assert.match(app, /site-weather\.js/);
+  assert.match(app, /homeWeatherHtml/);
+  assert.match(weather, /api\.met\.no/);
+  assert.match(weather, /homeForecast/);
+});
+
+test("home forecast reports temperature, conditions, today's rain and a short summary", () => {
+  const series = [
+    {
+      time: "2026-12-01T22:00:00Z",
+      data: {
+        instant: { details: { air_temperature: 24.4 } },
+        next_1_hours: { summary: { symbol_code: "lightrain" }, details: { precipitation_amount: 1.2 } },
+        next_6_hours: { summary: { symbol_code: "rain" }, details: { precipitation_amount: 9 } },
+      },
+    },
+    {
+      time: "2026-12-01T23:00:00Z",
+      data: {
+        instant: { details: { air_temperature: 23 } },
+        next_1_hours: { summary: { symbol_code: "rain" }, details: { precipitation_amount: 2 } },
+      },
+    },
+    {
+      time: "2026-12-03T02:00:00Z",
+      data: {
+        instant: { details: { air_temperature: 26 } },
+        next_1_hours: { summary: { symbol_code: "fair_day" }, details: { precipitation_amount: 0 } },
+      },
+    },
+  ];
+  const json = { properties: { timeseries: series } };
+  const now = new Date("2026-12-01T22:00:00Z");
+  const current = currentConditions(json, { now, today: "2026-12-02", timeZone: "Australia/Brisbane" });
+  assert.equal(current.temperature, 24);
+  assert.equal(current.symbol, "lightrain");
+  assert.equal(current.condition, "Light rain");
+  assert.equal(current.rainMm, 3.2);
+  assert.equal(conditionFromSymbol("heavyrainshowers_day"), "Heavy showers");
+  const blocks = [
+    { time: "2026-12-01T20:00:00Z", data: { next_6_hours: { details: { precipitation_amount: 4 } } } },
+    { time: "2026-12-01T21:00:00Z", data: { next_6_hours: { details: { precipitation_amount: 4 } } } },
+    { time: "2026-12-02T02:00:00Z", data: { next_6_hours: { details: { precipitation_amount: 1 } } } },
+  ];
+  assert.equal(dayRainMm(blocks, { date: "2026-12-02", timeZone: "Australia/Brisbane" }), 5);
+  const home = homeForecast(json, { now, today: "2026-12-02", timeZone: "Australia/Brisbane" });
+  assert.equal(home.rainMm, 3.2);
+  assert.match(home.summary, /Today: Rain, 3\.2 mm/);
+  assert.match(home.summary, /Tomorrow: Fair, dry/);
+  assert.equal(home.credit, MET_CREDIT);
+  assert.doesNotMatch(home.summary, /\$|price|civcorp/i);
+  const card = homeWeatherCardHtml(home);
+  assert.match(card, /24°/);
+  assert.match(card, /Forecast from MET Norway/);
+  assert.match(card, /3\.2 mm rain today/);
+  assert.doesNotMatch(card, /\$/);
+  const hint = homeWeatherCardHtml(null, { hint: "Set the company address to show the forecast." });
+  assert.match(hint, /Set the company address/);
+  assert.doesNotMatch(hint, /\$|24°/);
+});
+
+test("the home card prefers the company settings address and invalidates a stale pin", () => {
+  assert.equal(forecastAddressFrom("12 Yard St, Ipswich QLD", "1 Signup Rd"), "12 Yard St, Ipswich QLD");
+  assert.equal(forecastAddressFrom("  ", "1 Signup Rd"), "1 Signup Rd");
+  assert.equal(forecastAddressFrom("", ""), "");
+  assert.equal(addressCacheKey(" 12  Yard St "), addressCacheKey("12 Yard St"));
+  const old = { query: "1 Old St", lat: -27.5, lng: 152.9 };
+  assert.equal(homeGeoCacheHit(old, "2 New St").hit, null);
+  assert.equal(homeGeoCacheHit(old, "2 New St").stale, true);
+  assert.equal(homeGeoCacheHit(old, "1 Old St").hit.lat, -27.5);
+  const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
+  const fn = app.slice(app.indexOf("function forecastAddress"), app.indexOf("function readHomeGeo"));
+  assert.match(fn, /orgSettings\(\)\.address/);
+  assert.ok(fn.indexOf("orgSettings().address") < fn.indexOf("companyRecord"));
+  assert.doesNotMatch(fn, /getDoc|doc\(db/);
+  const card = app.slice(app.indexOf("function forecastAddress"), app.indexOf("function homeBody"));
+  assert.doesNotMatch(card, /setDoc|updateDoc|addDoc|civcorp/i);
+  assert.match(card, /localStorage\.removeItem\(HOME_GEO_KEY\)/);
+  assert.match(card, /if \(!admin\) return ""/);
+  assert.match(app, /homeWeatherHtml\(admin\)/);
+  assert.match(app, /homeWeatherHtml\(false\)/);
+  const save = app.slice(app.indexOf("const prevAddressKey"), app.indexOf("function masterView"));
+  assert.match(save, /clearHomeGeo\(\)/);
+  assert.equal((save.match(/clearHomeGeo\(\)/g) || []).length, 2);
 });
 
 test("staff stays Staff until foreman labels are passed", () => {
@@ -107,11 +196,11 @@ test("foreman SWMS catalogue starts empty and does not rewrite the Heartwood lis
   assert.equal(visibleSwmsIds(["mobile-plant", "site-cleaning"], false).includes("site-cleaning"), true);
 });
 
-test("the shell version is the civil foreman shell", () => {
+test("the shell version is the home weather shell", () => {
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v214-civil-foreman/);
-  assert.match(app, /callup-shell-v214-civil-foreman/);
+  assert.match(sw, /callup-shell-v215-home-weather/);
+  assert.match(app, /callup-shell-v215-home-weather/);
   assert.match(sw, /features\/foreman-dispatch\.js/);
   assert.match(app, /foremanBoardRows/);
   assert.doesNotMatch(app, /Expired ticket or insurance/);
