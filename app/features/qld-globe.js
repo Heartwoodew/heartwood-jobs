@@ -22,6 +22,8 @@ const CADASTRE = GIS + "/PlanningCadastre/QSCF_LandParcelPropertyFramework/MapSe
 export const QLD_LOCATOR = GIS + "/Location/QldCompositeLocator/GeocodeServer/findAddressCandidates";
 export const QLD_ADDRESS_QUERY = CADASTRE + "/0/query";
 export const QLD_PARCEL_QUERY = CADASTRE + "/115/query";
+export const QLD_TIMEOUT_MS = 8000;
+export const QLD_MAX_CANDIDATES = 5;
 export const QLD_CADASTRE_EXPORT = CADASTRE + "/export";
 export const QLD_CONTOURS_EXPORT = GIS + "/Elevation/Contours/MapServer/export";
 export const QLD_FLOOD_EXPORT = GIS + "/FloodCheck/RapidHazardAssessment/MapServer/export";
@@ -158,10 +160,7 @@ export function jobPlaceLabel(job) {
 
 export function verifiedStatus(job) {
   const point = qldVerifiedPoint(job);
-  if (point) {
-    const lot = lotPlanText(point);
-    return { state: "verified", text: lot ? `Verified by QLD Globe · ${lot}` : "Verified by QLD Globe" };
-  }
+  if (point) return { state: "verified", text: verifiedBadge(point) };
   const g = job && job.geo;
   const addr = normAddress(job && job.address);
   if (g && g.source === QLD_SOURCE && addr && normAddress(g.query) && normAddress(g.query) !== addr) {
@@ -171,14 +170,28 @@ export function verifiedStatus(job) {
 }
 
 export function verifiedNote(job) {
-  return qldVerifiedPoint(job) ? "Verified by QLD Globe" : "";
+  const point = qldVerifiedPoint(job);
+  return point ? verifiedBadge(point) : "";
 }
 
-/** Skip another lookup when this address is already verified. */
+/** Skip another lookup when this address already has a manual pin or a QLD Globe pin. A Nominatim pin is not verified. */
 export function shouldAutoVerify(job, address) {
   const next = { ...(job || {}), address: address == null ? (job && job.address) : address };
   if (!normAddress(next.address)) return false;
-  return !savedPoint(next);
+  const point = savedPoint(next);
+  if (!point) return true;
+  return point.source !== QLD_SOURCE && point.source !== "manual";
+}
+
+/** Office badge and the crew "Verified by QLD Globe" line. Official label, then lot/plan. */
+export function verifiedBadge(hit) {
+  if (!hit) return "";
+  const lot = lotPlanText(hit);
+  const label = String(hit.label || "").replace(/\s+/g, " ").trim();
+  const bits = ["Verified by QLD Globe"];
+  if (label) bits.push(label);
+  if (lot) bits.push(lot);
+  return bits.join(" · ");
 }
 
 export function verifiedGeoPatch(address, hit) {
@@ -306,15 +319,34 @@ export function parsePlaceQuery(raw) {
     street = num[2];
   } else if (parenNumber) number = String(parenNumber).toUpperCase();
   const words = street.split(" ").filter(Boolean);
-  if (words.length >= 2 && STREET_TYPES[words[words.length - 1].toLowerCase()]) words.pop();
+  let typeAt = -1;
+  for (let i = 0; i < words.length; i++) {
+    if (STREET_TYPES[words[i].toLowerCase()]) typeAt = i;
+  }
+  let streetWords = words;
+  if (typeAt >= 0) {
+    if (!locality && typeAt < words.length - 1) locality = words.slice(typeAt + 1).join(" ");
+    streetWords = words.slice(0, typeAt);
+  }
   return {
     text,
     locality: tidyName(locality),
-    streetName: tidyName(words.join(" ")),
+    streetName: tidyName(streetWords.join(" ")),
     number,
     lotWord,
     lotplan,
   };
+}
+
+const STREET_TYPE_RE = new RegExp("\\b(" + Object.keys(STREET_TYPES).join("|") + ")\\b", "i");
+
+/** Hipages-style "Springfield Lakes QLD 4300": a locality, no lot and no street. */
+export function isSuburbOnlyAddress(raw) {
+  const parsed = parsePlaceQuery(raw);
+  if (!parsed.text) return false;
+  if (parsed.number || parsed.lotWord || parsed.lotplan) return false;
+  if (STREET_TYPE_RE.test(parsed.text)) return false;
+  return true;
 }
 
 /** Attribute query for the address layer. Empty when it would scan the whole state. */
@@ -325,15 +357,15 @@ export function addressWhere(parsed) {
   }
   const loc = sqlQuote(parsed.locality);
   const name = sqlQuote(parsed.streetName);
-  if (!loc || !name) return "";
-  let where = `UPPER(locality)=${loc} AND UPPER(street_name)=${name}`;
   const lot = sqlQuote(parsed.lotWord);
   const num = sqlQuote(parsed.number);
+  // "Lot 57 Peony Lane" with no suburb: street name and lot number only.
+  if (!loc && name && lot && !num) return `UPPER(street_name)=${name} AND lot=${lot}`;
+  if (!loc || !name) return "";
+  let where = `UPPER(locality)=${loc} AND UPPER(street_name)=${name}`;
   if (lot && num && lot !== num) where += ` AND lot=${lot} AND street_number=${num}`;
-  else if (lot || num) {
-    const one = lot || num;
-    where += ` AND (lot=${one} OR street_number=${one})`;
-  }
+  else if (lot && !num) where += ` AND (lot=${lot} OR street_number=${lot})`;
+  else if (num && !lot) where += ` AND street_number=${num}`;
   return where;
 }
 
@@ -341,7 +373,7 @@ export function locatorUrl(text) {
   const q = new URLSearchParams({
     SingleLine: String(text || "").slice(0, 200),
     outSR: "4326",
-    maxLocations: "5",
+    maxLocations: String(QLD_MAX_CANDIDATES),
     f: "json",
     outFields: "Match_addr,Addr_type,Score,ShortLabel,LongLabel,City,Nbrhd,StName,AddNum",
   });
@@ -351,7 +383,7 @@ export function locatorUrl(text) {
 export function addressQueryUrl(where) {
   const q = new URLSearchParams({
     where: String(where || ""),
-    outFields: "lot,plan,lotplan,address,locality,street_full,street_number,latitude,longitude",
+    outFields: "lot,plan,lotplan,address,locality,local_authority,street_full,street_name,street_number,latitude,longitude",
     returnGeometry: "false",
     orderByFields: "address",
     resultRecordCount: "8",
@@ -570,6 +602,7 @@ export function mergeMatches(list) {
     }
     if (m.exactLotPlan) prev.exactLotPlan = true;
     if (m.exactNumber) prev.exactNumber = true;
+    if (m.exactPlace) prev.exactPlace = true;
     if (m.kind === "point") prev.kind = "point";
     if (m.label && (m.lotPlan || !prev.label)) prev.label = m.label;
     if (!prev.locality && m.locality) prev.locality = m.locality;
@@ -578,15 +611,17 @@ export function mergeMatches(list) {
 }
 
 /**
- * One point-address at 90 or above, with nothing else close, is saved on its own.
- * A single lot-on-plan hit is saved on its own. A road with several houses is not.
+ * A confident match is one of:
+ * a single point at 90 or above with nothing else at 85 or above,
+ * one lot-on-plan, or one lot (or street number) on that street and locality.
+ * A road with several houses is not.
  */
 export function pickAutoMatch(matches) {
   const list = matches || [];
   const exact = list.filter(m => m.exactLotPlan && m.kind === "point");
   if (exact.length === 1) return exact[0];
-  const numbered = list.filter(m => m.exactNumber && m.kind === "point");
-  if (numbered.length === 1 && list.length === 1) return numbered[0];
+  const place = list.filter(m => m.exactPlace && m.kind === "point");
+  if (place.length === 1) return place[0];
   const points = list.filter(m => m.kind === "point" && (m.score || 0) >= 90);
   if (points.length !== 1) return null;
   const best = points[0];
@@ -595,14 +630,23 @@ export function pickAutoMatch(matches) {
 }
 
 async function fetchJson(url, fetchImpl) {
-  const res = await fetchImpl(url, { headers: { Accept: "application/json" } });
-  if (!res || !res.ok) throw new Error("qld-http");
-  return res.json();
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), QLD_TIMEOUT_MS) : null;
+  try {
+    const res = await fetchImpl(url, { headers: { Accept: "application/json" }, signal: ctrl ? ctrl.signal : undefined });
+    if (!res || !res.ok) throw new Error("qld-http");
+    return res.json();
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export async function searchQld(query, fetchImpl) {
   const parsed = parsePlaceQuery(query);
   if (!parsed.text) return { ok: true, status: "empty", matches: [], auto: null, more: false };
+  if (isSuburbOnlyAddress(query)) {
+    return { ok: true, status: "suburb-only", matches: [], auto: null, more: false, onlySuburb: true };
+  }
   const fetchFn = fetchImpl || fetch;
   const found = [];
   let failures = 0;
@@ -621,7 +665,15 @@ export async function searchQld(query, fetchImpl) {
   };
   await pull(locatorUrl(parsed.text), matchesFromLocator);
   const where = addressWhere(parsed);
-  if (where) await pull(addressQueryUrl(where), json => matchesFromAddress(json, parsed));
+  if (where) {
+    await pull(addressQueryUrl(where), json => {
+      const rows = matchesFromAddress(json, parsed);
+      const features = (json && json.features) || [];
+      const specific = !!(parsed.lotWord || parsed.number || parsed.lotplan);
+      if (specific && rows.length === 1 && features.length === 1 && !(json && json.exceededTransferLimit)) rows[0].exactPlace = true;
+      return rows;
+    });
+  }
   if (parsed.lotplan) {
     const url = parcelUrl(parsed.lotplan);
     if (url) await pull(url, matchesFromParcel);
@@ -664,28 +716,30 @@ export function geocodeIsPrecise(hit) {
 }
 
 /**
- * Current geocoder first. QLD open data only when that result is missing or only a street/suburb.
- * A single confident QLD point is `pin`. Several matches stay in `matches` for the person to pick.
+ * Verification always searches QLD Globe. A confident QLD point is `pin` with source qld-globe.
+ * Nominatim is only `fallback`, for the crew map, and never counts as verified.
  */
 export async function resolveSite(address, options = {}) {
   const fetchImpl = options.fetch || fetch;
-  let hit = null;
-  if (typeof options.geocode === "function") {
-    try { hit = await options.geocode(address); } catch { hit = null; }
-  }
-  if (geocodeIsPrecise(hit)) {
-    return { ok: true, status: "geocoded", pin: { ...hit, source: hit.source || "geocode" }, matches: [], auto: null };
-  }
   const qld = await searchQld(address, fetchImpl);
-  if (!qld.ok) return { ok: false, status: "unavailable", pin: null, matches: [], auto: null, onlySuburb: false };
+  let fallback = null;
+  if ((!qld.ok || !qld.auto) && typeof options.geocode === "function") {
+    try {
+      const hit = await options.geocode(address);
+      if (hit && validPoint(+hit.lat, +hit.lng)) fallback = { ...hit, source: hit.source || "nominatim" };
+    } catch { fallback = null; }
+  }
+  if (!qld.ok) return { ok: false, status: "unavailable", pin: null, matches: [], auto: null, onlySuburb: false, fallback };
+  const pin = qld.auto ? { ...qld.auto, source: QLD_SOURCE } : null;
   return {
     ok: true,
-    status: qld.status,
-    pin: qld.auto || null,
+    status: qld.onlySuburb ? "suburb-only" : qld.status,
+    pin,
     matches: qld.matches || [],
-    auto: qld.auto || null,
+    auto: pin,
     onlySuburb: !!qld.onlySuburb,
     more: !!qld.more,
+    fallback,
   };
 }
 
@@ -693,8 +747,7 @@ export function searchStatusText(result) {
   if (!result || result.status === "unavailable") return "QLD Globe is unavailable. The address is saved as typed.";
   if (result && result.onlySuburb) return "QLD Globe found the suburb, not a lot. The address is saved as typed.";
   if (!result || result.status === "not-found" || result.status === "empty") return "Not found in QLD Globe. The address is saved as typed.";
-  const lot = result.auto ? lotPlanText(result.auto) : "";
-  if (result.auto) return lot ? `Verified by QLD Globe · ${lot}` : "Verified by QLD Globe";
+  if (result.auto) return verifiedBadge(result.auto);
   if ((result.matches || []).length > 1) return "Several QLD matches. Pick one to save the pin.";
   return "QLD Globe found a place. Pick it to save the pin.";
 }

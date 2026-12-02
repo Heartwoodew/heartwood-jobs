@@ -29,6 +29,7 @@ import {
   bestRouteHtml, canPlanRoute, crewRoute, decorateGaps, fetchRoadCosts, fetchRoadLine, jobsForRoute, placeTip, planDayRoute, rankDumpSites, stopFromJob, straightLeg, wasteForGap,
 } from "./features/best-route.js";
 import { DUMP_NAME_HINTS, WASTE_TYPES, cleanDumpSite, dumpSiteFromDoc, importDumpSites, wasteLabel } from "./features/dump-sites.js";
+import { dumpedWeightChipHtml, dumpedWeightDetailHtml, receiptShowsWeight, receiptWeightUnread } from "./features/dump-weight.js";
 import {
   bindDescriptionPicker, collectSuggestions, descriptionPickerHtml, detailsFromClient, emailsFromRecipientDoc,
   inputAttrs, listsHtml, loadBook, matchClient, prefillPatch, pushRecentEmail, rememberBook, saveBook, unionEmails,
@@ -101,7 +102,7 @@ import {
 import {
   QLD_LAYERS, exportTileUrl, geocodeIsPrecise, identifyCard, identifyCardHtml, identifyUrl, jobLotLabel, jobMapsHref, jobNavHref, jobNavTitle, jobPlaceLabel, matchesHtml, parcelRingsLatLng,
   parcelUrl, qldGlobeHref, qldLayerBarHtml, qldLinksHtml, qldOfficeUser, qldPanelHtml, qldVerifiedPoint, readLayerFlags, resolveSite, savedPoint, searchQld, searchStatusText,
-  shouldAutoVerify, verifiedGeoPatch, verifiedNote, writeLayerFlags, imageryTileAt,
+  shouldAutoVerify, verifiedBadge, verifiedGeoPatch, verifiedNote, writeLayerFlags, imageryTileAt,
 } from "./features/qld-globe.js";
 import { formatMeasure } from "./features/site-measure.js";
 import { straightRuns } from "./features/site-routes.js";
@@ -159,6 +160,13 @@ let galleryExportPhotos = () => [];
 let photoSlotHtml = () => "";
 let lightboxHtml = () => "";
 let photoFailureText = () => "";
+let photoErrorCode = () => "storage/unknown";
+let photoBytesVerdict = () => ({ ok: true, type: "", kind: "image" });
+let canRestorePhotos = () => false;
+let planPhotoRestore = () => ({ ok: false, reason: "loading", uploads: [] });
+let restoreLogText = (n, name) => `Photos restored (${Number(n) || 0}) by ${name || "admin"}`;
+let freshPhotoId = () => "";
+let restoreImageKind = () => "";
 let decidePhotoEmail = () => ({ send: false });
 let mountDocuments = () => {};
 let unmountDocuments = () => {};
@@ -295,7 +303,7 @@ let featuresOn = false;
 let packPromise = null;
 function loadFeaturePack() {
   if (!packPromise) packPromise = (async () => {
-    const [quotes, help, capacity, cloudStorage, retention, jobEmail, gallery, capture, documents, chatUi, push, compliance, performance, take5, exportsMod, receipts, leave, hours, claims, inbox, desktop, inbound, supportTickets, requirements, jobCleanup] = await Promise.all([
+    const [quotes, help, capacity, cloudStorage, retention, jobEmail, gallery, capture, photoRestore, documents, chatUi, push, compliance, performance, take5, exportsMod, receipts, leave, hours, claims, inbox, desktop, inbound, supportTickets, requirements, jobCleanup] = await Promise.all([
       import("./features/quotes.js"),
       import("./features/help.js"),
       import("./features/capacity.js"),
@@ -304,6 +312,7 @@ function loadFeaturePack() {
       import("./features/job-email.js"),
       import("./features/photo-gallery.js"),
       import("./features/photo-capture.js"),
+      import("./features/photo-restore.js"),
       import("./features/job-documents.js"),
       import("./features/chat-ui.js"),
       import("./features/push.js"),
@@ -328,8 +337,9 @@ function loadFeaturePack() {
     ({ planJobPhotoMirrors, planStaffReceiptCapture, resolveMembership, putPlanned, jobPhotoPrefix, storageErrorCode, summarizePhotoListing } = cloudStorage);
     ({ buildOperationalExport, retentionAdminText, retentionView } = retention);
     ({ buildJobEmail, compressImageBlob, deviceCanShareFiles, emailSendPlan, emailSheetHtml, jpegName, mailtoHref, parseEmailRecipients, photoBudget, photosZip, selectEmailAttachments, shareText, suggestRecipient, uniqueNames } = jobEmail);
-    ({ buildJobGallery, stampExpiresAfter, galleryExportPhotos, photoSlotHtml, lightboxHtml, photoFailureText } = gallery);
+    ({ buildJobGallery, stampExpiresAfter, galleryExportPhotos, photoSlotHtml, lightboxHtml, photoFailureText, photoErrorCode, photoBytesVerdict } = gallery);
     ({ decidePhotoEmail, readFileKind } = capture);
+    ({ canRestorePhotos, planPhotoRestore, restoreLogText, freshPhotoId, restoreImageKind } = photoRestore);
     ({ mountDocuments, unmountDocuments, openDocumentBlob, canManageDocuments, flushDocumentQueue, sharedQueue } = documents);
     ({ installChatApp } = chatUi);
     ({ installPush } = push);
@@ -1460,7 +1470,7 @@ function dispatchChip(j, slot) {
   const doneTop = finished ? `<div class="ptop"><span class="bstat done qpill completed">✔ Completed</span></div>` : "";
   const noteHtml = note ? `<div class="dnote" title="${esc(note)}">${esc(note)}</div>` : "";
   return `<div class="dchip ${QCLS[q]} t-${j.type} ${tone.cls} ${finished ? "completed" : ""} ${j.status === "In progress" ? "inprog" : ""} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-time="${esc(time)}" title="${esc(j.client)} – ${esc(j.description)}${est ? " · " + esc(est) : ""}${note ? " · " + esc(note) : ""}${late ? " · Runs past finish time" : ""}${away ? " · " + away : ""} · ${esc(hold)}">${doneTop}${ipTop(j, "sm")}
-      <b>${esc(time)}</b> ${esc((j.address || "").split(",")[0])}${mark}${noteHtml}<div class="sub"><span class="est" title="${esc(why)}">${esc(est)}</span>${esc(jobTypeText(j) || TYPES[j.type] || "")} · #${esc(jobNo(j))}${span > 1 ? ` · ${span}-day block` : ""}</div>${late ? `<div class="sub past-finish">Runs past finish time</div>` : ""}</div>`;
+      <b>${esc(time)}</b> ${esc((j.address || "").split(",")[0])}${mark}${noteHtml}<div class="sub"><span class="est" title="${esc(why)}">${esc(est)}</span>${esc(jobTypeText(j) || TYPES[j.type] || "")} · #${esc(jobNo(j))}${span > 1 ? ` · ${span}-day block` : ""} ${dumpedWeightChipHtml(j, esc)}</div>${late ? `<div class="sub past-finish">Runs past finish time</div>` : ""}</div>`;
 }
 function inviteDisplayNow() {
   return window.HW_TODAY ? new Date(window.HW_TODAY + "T12:00:00+10:00") : new Date();
@@ -2635,7 +2645,7 @@ function jobRow(j) {
   const swatch = tone.cls ? `<span class="bswatch" aria-hidden="true"></span>` : "";
   return `<tr class="jr ${QCLS[q]} ${tone.cls}" data-id="${j.id}" draggable="true"${tone.attr}><td><span class="qdot ${QCLS[q]}" title="${q}"></span></td>
     <td class="jn">#${esc(jobNo(j))}${jobPhotosIcon(j)}</td><td>${swatch}<b>${esc(j.client || "")}</b><div class="sub">${esc(j.address || "-")}</div></td>
-    <td>${esc(firstLine(j.description))}${mixedBadge(j)}<div class="sub">${esc(jobTypeText(j) || TYPES[j.type] || "")}${j.po ? " · PO " + esc(j.po) : ""}</div></td>
+    <td>${esc(firstLine(j.description))}${mixedBadge(j)}<div class="sub">${esc(jobTypeText(j) || TYPES[j.type] || "")}${j.po ? " · PO " + esc(j.po) : ""} ${dumpedWeightChipHtml(j, esc)}</div></td>
     <td>${esc(shortDate(j.date))}<div class="sub">${esc(j.time || "")}${j.durationHrs ? " · " + esc(j.durationHrs) + "h" : ""}</div></td>
     <td>${names ? esc(names) : `<span class="unal">Unallocated</span>`}</td>
     <td><span class="pstack">${ipPill(j)}<span class="qpill ${QCLS[q]}">${q}</span></span></td></tr>`;
@@ -3553,16 +3563,38 @@ function queuePhotoThumbs(root) {
 }
 async function blobForPhoto(path) {
   if (ui.photoBlobs[path]) return ui.photoBlobs[path];
-  const blob = await getBlob(storageRef(storage, path));
+  let blob = await getBlob(storageRef(storage, path));
+  // The listing trusts the stored content type. Check the bytes before they become an <img>:
+  // an empty, HTML/JSON or HEIC body would otherwise show as a broken tile with no reason.
+  const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
+  const verdict = photoBytesVerdict(head);
+  if (!verdict.ok) {
+    reportClientError(`${verdict.code} kind=${verdict.kind} type=${String(blob.type || "none").slice(0, 40)} size=${blob.size}`, "photo");
+    throw Object.assign(new Error(verdict.code), { code: verdict.code });
+  }
+  if (blob.type !== verdict.type) blob = new Blob([blob], { type: verdict.type });
   ui.photoBlobs[path] = blob;
   if (!ui.photoUrls[path]) ui.photoUrls[path] = URL.createObjectURL(blob);
   return blob;
+}
+async function urlDecodes(url) {
+  try {
+    const probe = new Image();
+    probe.src = url;
+    await probe.decode();
+    return true;
+  } catch { return false; }
 }
 async function thumbUrlFor(path) {
   if (ui.photoThumbs[path]) return ui.photoThumbs[path];
   const blob = await blobForPhoto(path);
   const bmp = await createImageBitmap(blob, { imageOrientation: "from-image" }).catch(() => null);
   if (!bmp) {
+    // Raw fallback only when the browser can actually draw it. Otherwise say so instead of a broken tile.
+    if (!(await urlDecodes(ui.photoUrls[path]))) {
+      reportClientError(`photo-corrupt type=${String(blob.type || "none").slice(0, 40)} size=${blob.size}`, "photo");
+      throw Object.assign(new Error("photo-corrupt"), { code: "photo-corrupt" });
+    }
     ui.photoThumbs[path] = ui.photoUrls[path];
     return ui.photoThumbs[path];
   }
@@ -3592,7 +3624,7 @@ function loadThumb(img) {
   if (ui.photoThumbs[path]) { paint(ui.photoThumbs[path]); return Promise.resolve(); }
   if (!ui.photoThumbTasks[path]) {
     ui.photoThumbTasks[path] = thumbUrlFor(path).catch(e => {
-      const code = storageErrorCode(e);
+      const code = photoErrorCode(e);
       ui.photoErrors = ui.photoErrors || {};
       ui.photoErrors[path] = code;
       document.querySelectorAll("button.pth").forEach(btn => {
@@ -3630,7 +3662,7 @@ async function openPhotoLightbox(j, path, index) {
     await blobForPhoto(photo.path);
     src = ui.photoUrls[photo.path] || "";
   } catch (e) {
-    caption = photoFailureText(storageErrorCode(e));
+    caption = photoFailureText(photoErrorCode(e));
   }
   const host = lightboxHost();
   host.querySelectorAll(".pview").forEach(node => node.remove());
@@ -3670,11 +3702,17 @@ async function downloadGalleryCopy(j) {
   const gallery = ui.photoLists[j.id]?.gallery;
   if (!gallery?.ok) return toast("Couldn't build the download.");
   const blobs = {};
+  let skipped = 0;
   for (const p of gallery.photos) {
-    const blob = await blobForPhoto(p.path);
-    blobs[p.path] = new Uint8Array(await blob.arrayBuffer());
+    // One undecodable photo must not stop the rest of the copy.
+    try {
+      const blob = await blobForPhoto(p.path);
+      blobs[p.path] = new Uint8Array(await blob.arrayBuffer());
+    } catch { skipped += 1; }
   }
-  return downloadCloudCopy(j, galleryExportPhotos(gallery, blobs, j));
+  const done = await downloadCloudCopy(j, galleryExportPhotos(gallery, blobs, j));
+  if (skipped) toast(`${skipped} photo${skipped === 1 ? "" : "s"} couldn't be read and ${skipped === 1 ? "was" : "were"} left out of the copy.`);
+  return done;
 }
 function mirrorReceipt(receiptId, b64, job, written) {
   const blob = b64ToBlob(b64, "image/jpeg");
@@ -3764,6 +3802,25 @@ async function shrinkImage(file, max = 1600, q = 0.72) {
 function receiptTonnesLabel(r) {
   const m = formatReceiptMeasure({ tonnes: r && r.tonnes }, () => "");
   return m ? ` <span class="sub">${esc(m)}</span>` : "";
+}
+function receiptWeightBits(r) {
+  if (!receiptShowsWeight(r)) return "";
+  const parts = [];
+  if (receiptWeightUnread(r)) parts.push(`<span class="dump-unread">weight not read</span>`);
+  else if (Number(r.weightTonnes) > 0 && Number(r.weightTonnes) !== Number(r.tonnes)) parts.push(`${Number(r.weightTonnes).toFixed(2)} t`);
+  const note = parts.length ? ` · ${parts.join(" · ")}` : "";
+  if (!me || me.role !== "admin") return note;
+  const current = Number(r.weightTonnes) > 0 ? ` value="${esc(r.weightTonnes)}"` : "";
+  return `${note}<form class="rweight" data-rid="${esc(r.id)}"><label class="sub">Weight t <input name="wt" type="number" step="0.001" min="0" max="80" inputmode="decimal" placeholder="Weight t"${current}></label> <button class="sm-btn" type="submit">Save weight</button></form>`;
+}
+async function saveReceiptWeight(id, value) {
+  const n = Math.round(Number(value) * 1000) / 1000;
+  if (!(n > 0) || n > 80) { toast("Enter a weight in tonnes, greater than 0."); return; }
+  await updateDoc(doc(db, "receipts", id), {
+    weightTonnes: n, weightSource: "manual", confidence: 1,
+    weightUpdatedBy: me.uid, weightUpdatedAt: serverTimestamp(),
+  });
+  toast("Weight saved");
 }
 function receiptAmountInput(r) {
   const id = (r && (r.receiptId || r.id)) || "";
@@ -3901,6 +3958,7 @@ function receiptDialog(j) {
   };
 }
 // Job card: Upload receipt + that job's receipts. Workers see their own; Alex sees all (rules enforce the same).
+// The site-clean total is dumpedWeightDetailHtml on the job. It lists tonnes only.
 const jobReceiptsHtml = j => `<h4>Receipts</h4><button type="button" class="sm-btn" id="jrcbtn">🧾 Upload receipt</button><div id="jrc" class="jrc sub">Loading…</div>`;
 async function loadJobReceipts(j) {
   const box = $("#jrc"); if (!box) return;
@@ -3910,8 +3968,10 @@ async function loadJobReceipts(j) {
     ui.jobReceiptRows = L;
     refreshAutofillLists();
     if ($("#jrc") !== box) return;
-    box.innerHTML = L.map(r => `<div class="rrow"><span>🧾 ${esc(String(r.createdAtIso || "").slice(0, 10))}${(() => { const m = formatReceiptMeasure(r, $$); const need = isOwner() && receiptNeedsAmount(r) ? "needs $" : ""; const shown = [m, need].filter(Boolean).join(" · "); return shown ? ` · <b>${esc(shown)}</b>` : ""; })()} · ${esc(r.supplier || "")}${isOwner() ? ` · ${esc(r.workerName || "")}${r.paidPersonally ? (receiptNeedsAmount(r) ? " (to reimburse · needs $)" : " (to reimburse)") : ""}` : ""}</span>
+    box.innerHTML = L.map(r => `<div class="rrow"><span>🧾 ${esc(String(r.createdAtIso || "").slice(0, 10))}${(() => { const m = formatReceiptMeasure(r, $$); const need = isOwner() && receiptNeedsAmount(r) ? "needs $" : ""; const shown = [m, need].filter(Boolean).join(" · "); return shown ? ` · <b>${esc(shown)}</b>` : ""; })()} · ${esc(r.supplier || "")}${receiptWeightBits(r)}${isOwner() ? ` · ${esc(r.workerName || "")}${r.paidPersonally ? (receiptNeedsAmount(r) ? " (to reimburse · needs $)" : " (to reimburse)") : ""}` : ""}</span>
       <span class="qpill ${r.status === "filed" ? "q-comp" : ""}">${r.status === "filed" ? "Filed" : "Queued"}</span></div>`).join("") || "No receipts on this job yet.";
+    box.querySelectorAll(".rweight").forEach(f => f.onsubmit = ev => { ev.preventDefault();
+      saveReceiptWeight(f.dataset.rid, f.wt.value).catch(e => toast("Not saved: " + (e.code || e.message))); });
   } catch (e) { box.textContent = "Receipts not available yet (" + (e.code || e.message) + ")"; }
 }
 function wireJobReceipts(j) { const b = $("#jrcbtn"); if (!b) return; b.onclick = () => receiptDialog(j); loadJobReceipts(j); }
@@ -5729,6 +5789,7 @@ function rememberQldPick(form, address, match) {
   form.dataset.qldPick = JSON.stringify({
     addressKey: String(address || "").replace(/\s+/g, " ").trim().toLowerCase(),
     lat: match.lat, lng: match.lng,
+    source: /^(qld-globe|manual|nominatim|geocode)$/.test(String(match.source || "")) ? String(match.source) : "qld-globe",
     lot: match.lot || "", plan: match.plan || "", lotPlan: match.lotPlan || "",
     locality: match.locality || "", label: match.label || "",
     accessNote: noteEl ? noteEl.value : (match.accessNote || ""),
@@ -5767,7 +5828,7 @@ function paintQldResult(form, result, address) {
       rememberQldPick(form, address, match);
       if (status) {
         status.classList.add("ok");
-        status.textContent = match.lot && match.plan ? `Verified by QLD Globe · Lot ${match.lot} on ${match.plan}` : (match.lotPlan ? `Verified by QLD Globe · ${match.lotPlan}` : "Verified by QLD Globe");
+        status.textContent = verifiedBadge(match);
       }
       if (links) links.innerHTML = qldLinksHtml(match);
       if (mapEl) mountJobSiteMap(mapEl, match, form);
@@ -5825,7 +5886,7 @@ function bindQldPanel(form, job) {
     const status = panel.querySelector("[data-qld-status]");
     const live = qldVerifiedPoint({ ...job, address: addressInput.value });
     if (status && live) {
-      status.textContent = live.lot && live.plan ? `Verified by QLD Globe · Lot ${live.lot} on ${live.plan}` : "Verified by QLD Globe";
+      status.textContent = verifiedBadge(live);
       status.classList.add("ok");
       return;
     }
@@ -5845,24 +5906,19 @@ function bindQldPanel(form, job) {
     try {
       const result = await resolveSite(address, { fetch: qldFetch, geocode: geocodeForQld });
       if (!form.isConnected) return;
-      if (result && result.status === "geocoded" && result.pin) {
-        rememberQldPick(form, address, result.pin);
-        const mapEl = panel.querySelector("[data-qld-map]");
-        if (mapEl) mountJobSiteMap(mapEl, result.pin, form);
-        if (status) { status.textContent = "Pinned from the address search. Drag the pin if the gate is different."; status.classList.add("ok"); }
-        const links = panel.querySelector("[data-qld-links]");
-        if (links) links.innerHTML = qldLinksHtml(result.pin);
-        const url = identifyUrl(result.pin.lat, result.pin.lng);
-        if (url) {
-          qldFetch(url, { headers: { Accept: "application/json" } }).then(r => r.ok ? r.json() : null).then(json => {
-            const card = identifyCard(json, result.pin.lat, result.pin.lng);
-            if (!card || !form.isConnected) return;
-            const pick = readQldPick(form, address) || result.pin;
-            rememberQldPick(form, address, { ...pick, lot: card.lot, plan: card.plan, lotPlan: card.lotPlan, locality: card.locality || pick.locality, areaText: card.areaText });
-            const box = panel.querySelector("[data-qld-card]");
-            if (box) { box.hidden = false; box.innerHTML = identifyCardHtml({ ...card, lat: result.pin.lat, lng: result.pin.lng }); }
-          }).catch(() => {});
+      if (result && result.auto) {
+        paintQldResult(form, result, address);
+        return;
+      }
+      if (result && result.fallback && geocodeIsPrecise(result.fallback)) {
+        if (status) {
+          status.textContent = "Map pin from the address search. Not verified by QLD Globe.";
+          status.classList.remove("ok");
         }
+        const mapEl = panel.querySelector("[data-qld-map]");
+        if (mapEl) mountJobSiteMap(mapEl, result.fallback, form);
+        const links = panel.querySelector("[data-qld-links]");
+        if (links) links.innerHTML = qldLinksHtml(result.fallback);
         return;
       }
       paintQldResult(form, result, address);
@@ -5875,16 +5931,20 @@ function bindQldPanel(form, job) {
 }
 function confirmQldJob(id, address) {
   if (!id || !deviceOnline()) return;
-  resolveSite(address, { fetch: qldFetch, geocode: geocodeForQld }).then(result => {
-    const match = result && (result.pin || result.auto);
-    if (!match || !geocodeIsPrecise(match)) return;
+  resolveSite(address, { fetch: qldFetch }).then(result => {
+    const match = result && result.auto;
+    if (!match || match.source !== "qld-globe") return;
     const wanted = String(address || "").replace(/\s+/g, " ").trim().toLowerCase();
     const row = (jobs || []).find(j => j.id === id);
     if (row && String(row.address || "").replace(/\s+/g, " ").trim().toLowerCase() !== wanted) return;
+    const geo = row && row.geo;
+    const query = geo ? String(geo.query || "").replace(/\s+/g, " ").trim().toLowerCase() : "";
+    if (geo && query === wanted && (geo.source === "manual" || geo.source === "qld-globe")) return;
     const patch = verifiedGeoPatch(address, match);
+    if (patch.geo.source !== "qld-globe") return;
     return updateDoc(doc(db, "jobs", id), patch).then(() => {
-      const row = (jobs || []).find(j => j.id === id);
-      if (row && String(row.address || "").replace(/\s+/g, " ").trim().toLowerCase() === String(address || "").replace(/\s+/g, " ").trim().toLowerCase()) row.geo = patch.geo;
+      const live = (jobs || []).find(j => j.id === id);
+      if (live && String(live.address || "").replace(/\s+/g, " ").trim().toLowerCase() === wanted) live.geo = patch.geo;
       toast("QLD Globe verified this address");
     });
   }).catch(err => { console.warn("qld globe", err && (err.message || err)); });
@@ -6772,14 +6832,15 @@ async function pinCrewJobs(list, generation) {
     const key = normCrewAddr(job.address);
     let hit = seenAddr.get(key);
     if (hit === undefined) {
-      try { hit = await geocodeAddress(job.address, cfg, fetchImpl, sleep); }
-      catch { hit = null; }
-      if (hit && !geocodeIsPrecise(hit)) hit = null;
+      try {
+        const qld = await searchQld(job.address, fetchImpl);
+        if (qld && qld.auto && qld.auto.source === "qld-globe") hit = qld.auto;
+      } catch { hit = null; }
       if (!hit) {
-        try {
-          const qld = await searchQld(job.address, fetchImpl);
-          if (qld && qld.auto) hit = qld.auto;
-        } catch { hit = null; }
+        try { hit = await geocodeAddress(job.address, cfg, fetchImpl, sleep); }
+        catch { hit = null; }
+        if (hit && !geocodeIsPrecise(hit)) hit = null;
+        if (hit) hit = { ...hit, source: hit.source || "nominatim" };
       }
       if (!hit || !Number.isFinite(+hit.lat) || !Number.isFinite(+hit.lng) || Math.abs(+hit.lat) > 90 || Math.abs(+hit.lng) > 180) hit = null;
       seenAddr.set(key, hit);
@@ -8730,6 +8791,7 @@ function editJob(j) {
         ${Array.isArray(j.types) && j.types.length > 1 ? `<p class="hint">Categories on this job: ${esc(jobTypeText(j))}.</p>` : ""}
         <label>Purchase Order #<input name="po" value="${esc(j.po)}"></label>
         <label>Loads<input type="number" min="0" name="loads" value="${esc(j.loads ?? "")}"></label></div>
+      ${!n ? dumpedWeightDetailHtml(j, esc) : ""}
       ${canSeeMoney() ? `<div class="row"><label>PO value $ (ex GST)<input type="number" step="0.01" min="0" name="poAmount" value="${esc(j.poAmount ?? "")}" placeholder="from the PO"></label></div>
       ${j.poAmount != null ? `<p class="hint">PO value $${esc(Number(j.poAmount).toFixed(2))} ex GST${j.poAmountBasis ? " · " + esc(j.poAmountBasis) : ""}${j.poAmountSource ? " · " + esc(j.poAmountSource) : ""}</p>` : ""}
       ${!n && overBy(j, invAmountDefault(j)) ? `<p class="hint"><span class="overpo">Over PO by ${$$(overBy(j, invAmountDefault(j)))}</span> (charged ${$$(invAmountDefault(j))} ex GST)</p>` : ""}
@@ -8754,7 +8816,7 @@ function editJob(j) {
       <div class="diary">${(j.log || []).map(l => `<div class="de"><span class="av">${esc((l.byName || "?")[0])}</span><div><small>${esc(l.byName)} · ${esc(l.at)}</small><div>${esc(l.text)}</div></div></div>`).join("")}
         ${hist.map(([w, t]) => `<div class="de sys"><span class="av">i</span><div><small>${esc(w)}</small><div>${esc(t)}</div></div></div>`).join("")}
         ${!(j.log || []).length && !hist.length ? `<p class="muted sub">No diary entries yet. Site notes from staff appear here.</p>` : ""}</div>
-      ${!n ? `<h4>Photos</h4>${aerialThumbHtml(j)}<button type="button" class="sm-btn" id="emailph">Add photos</button> <span data-photoslot="${esc(j.id)}" data-photorole="cloud" data-photovariant="sm"></span> ${emailedPhotosNote(j)} <button type="button" class="sm-btn incbtn" data-inc="${j.id}">⚠ Report incident</button>${companyHasSwms() ? ` <button type="button" class="sm-btn" data-swms="${j.id}">📋 View SWMS</button>` : ""}${jobReceiptsHtml(j)}${cloudRetentionHtml(j)}` : ""}
+      ${!n ? `<h4>Photos</h4>${aerialThumbHtml(j)}<button type="button" class="sm-btn" id="emailph">Add photos</button> ${canRestorePhotos(me, ui.companyRecord) && !ui.myJobs ? `<button type="button" class="sm-btn" id="restoreph">Restore photos (no stamp)</button> ` : ""}<span data-photoslot="${esc(j.id)}" data-photorole="cloud" data-photovariant="sm"></span> ${emailedPhotosNote(j)} <button type="button" class="sm-btn incbtn" data-inc="${j.id}">⚠ Report incident</button>${companyHasSwms() ? ` <button type="button" class="sm-btn" data-swms="${j.id}">📋 View SWMS</button>` : ""}${jobReceiptsHtml(j)}${cloudRetentionHtml(j)}` : ""}
     </div></div>
     <p id="ferr" class="err"></p>
     <div class="btns jc-foot"><div class="jc-foot-secondary">${n ? "" : `<button type="button" class="sm-btn" id="emailjob">Email job</button>`}${!n && me && me.role === "admin" ? `<button type="button" class="sm-btn" id="sendco">Send to a company</button>` : ""}${!n && take5EntryVisible({ enabled: ui.take5On !== false }) ? take5StartButtonHtml({ enabled: true, done: hasTake5(ui.take5s, me && me.uid, j.id) }) : ""}${canQuote() ? `<button type="button" class="sm-btn" id="quotethis">Quote this job</button>` : ""}</div><button value="cancel" formnovalidate class="sm-btn">Close</button><button value="save" class="sm-btn primary">Save Job</button></div></form>`;
@@ -8765,7 +8827,7 @@ function editJob(j) {
   loadClients().then(() => { if (document.getElementById("jf")) { refreshAutofillLists(); refreshOpenClientMenu(); } }).catch(() => {});
   if (!n) jobTabs(d, j);
   wireJobClientMenu(d);
-  if (!n) { rememberJob(j); $("#emailph").onclick = () => emailPhotos(j); const emailJobBtn = $("#emailjob"); if (emailJobBtn) emailJobBtn.onclick = () => { openJobEmail(j).catch(e => toast(e.message || "Couldn't open the email")); }; const sendCo = $("#sendco"); if (sendCo) sendCo.onclick = () => { openSubcontractSend(j).catch(e => toast(e.message || "Couldn't open send")); }; watchJobPhotos(j); paintPhotoSlots(); wireJobDocuments(d.querySelector("[data-job-docs]"), j); }
+  if (!n) { rememberJob(j); $("#emailph").onclick = () => emailPhotos(j); const restoreBtn = $("#restoreph"); if (restoreBtn) restoreBtn.onclick = () => restorePhotos(j); const emailJobBtn = $("#emailjob"); if (emailJobBtn) emailJobBtn.onclick = () => { openJobEmail(j).catch(e => toast(e.message || "Couldn't open the email")); }; const sendCo = $("#sendco"); if (sendCo) sendCo.onclick = () => { openSubcontractSend(j).catch(e => toast(e.message || "Couldn't open send")); }; watchJobPhotos(j); paintPhotoSlots(); wireJobDocuments(d.querySelector("[data-job-docs]"), j); }
   if (!n && $("#cloudexport")) $("#cloudexport").onclick = () => downloadGalleryCopy(j).catch(e => toast(e.message || "Download failed"));
   if (!n) { wireFindPo(j); supervisors(); wireJobReceipts(j); fillSupCard(j); }
   if (!n && $("#unschbtn")) $("#unschbtn").onclick = ev => { if (!armBtn(ev.currentTarget, "✕ Remove from dispatch board", "Tap again to remove from the board")) return;
@@ -9062,7 +9124,7 @@ function jobTabs(d, j) {
     ${jobFactTile("when", jobFactWhenInner(j), canEditFacts, "Edit date, start time and hours")}
     ${jobFactTile("staff", jobFactStaffInner(j), canEditFacts, "Edit staff")}
     <div class="kf"><small>PO</small><b>${j.po ? esc(j.po) : `<span class="nopo">No PO</span>`}</b></div>
-    <div class="kf"><small>Status</small><b class="pstack">${st}</b></div>${canXero() && q === "Completed" ? `<div class="kf kf-xero"><small>Xero</small><b>${xcCell(j)}</b></div>` : ""}</div>
+    <div class="kf"><small>Status</small><b class="pstack">${st}</b></div>${dumpedWeightChipHtml(j, esc) ? `<div class="kf"><small>Dumped</small><b>${dumpedWeightChipHtml(j, esc)}</b></div>` : ""}${canXero() && q === "Completed" ? `<div class="kf kf-xero"><small>Xero</small><b>${xcCell(j)}</b></div>` : ""}</div>
     <div class="jc-tabs" role="tablist">${jobTabList(!!body.querySelector("[data-qld-panel]")).map(([k, l]) => `<button type="button" role="tab" data-jt="${k}">${l}${k === "chat" ? CHAT.badge("job_" + j.id) : ""}</button>`).join("")}</div>`);
   const pane = k => { const x = document.createElement("div"); x.className = "jc-pane"; x.dataset.pane = k; return x; };
   const P = { details: pane("details"), req: pane("req"), chat: pane("chat"), photos: pane("photos"), sup: pane("sup"), safety: pane("safety"), hist: pane("hist") };
@@ -10184,7 +10246,7 @@ function opCard(j) {
       <a class="mnav" href="${esc(jobNavHref(j))}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>Get directions</a>
       <div class="mdesc">${esc(p.locality || j.client || "")}</div>
       ${workAmountsHtml(j, "mamt")}
-      <div class="mst ${st}">${esc(crew.length ? crew.join(", ") : "Unallocated")}<span class="sub"> · #${esc(jobNo(j))}</span></div></div>
+      <div class="mst ${st}">${esc(crew.length ? crew.join(", ") : "Unallocated")}<span class="sub"> · #${esc(jobNo(j))}</span> ${dumpedWeightChipHtml(j, esc)}</div></div>
     <div class="chev" aria-hidden="true"></div></div>`;
 }
 function bindOp(mine) {
@@ -10566,6 +10628,7 @@ function renderOpDetail(j) {
         <div><dt>Scheduled</dt><dd>${esc(j.date ? longDate(j.date) : "Unscheduled")}${slotFor(j).time ? " · " + esc(phoneTime(slotFor(j).time)) : ""} · ${esc(formatEstimate(slotFor(j).estHours))}</dd></div>
         <div><dt>Crew</dt><dd>${esc(crew.length ? crew.join(", ") : "—")}</dd></div>
         <div><dt>Purchase order</dt><dd><b>${esc(j.po || "—")}</b></dd></div>
+        ${dumpedWeightDetailHtml(j, esc) ? `<div class="scope"><dt>Dumped</dt><dd>${dumpedWeightDetailHtml(j, esc)}</dd></div>` : ""}
         <div class="scope"><dt>Scope</dt><dd>${esc(crewText(j.description) || "—")}</dd></div>
         ${Array.isArray(j.workAmounts) && j.workAmounts.length ? `<div class="scope"><dt>Amounts</dt><dd>${workAmountsHtml(j, "det-amt")}</dd></div>` : ""}
         ${jobStepsHtml(j, ui.tradeSetup) ? `<div class="scope"><dt>${esc(jobStepsScopeLabel(j, ui.tradeSetup))}</dt><dd>${jobStepsHtml(j, ui.tradeSetup)}</dd></div>` : ""}
@@ -11048,6 +11111,135 @@ async function stampPhoto(f, j, info, max) {
     return b ? new File([b], `job${jobNo(j)}_${f.name.replace(/\.[^.]+$/, "")}.jpg`, { type: "image/jpeg" }) : f;
   } catch { return f; }       // a format the browser can't decode: send the original unstamped
 }
+function newRestoreId(taken) {
+  try {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+    let body = "";
+    for (const n of bytes) body += alphabet[n % alphabet.length];
+    return freshPhotoId(body, taken);
+  } catch {
+    return "";
+  }
+}
+function takenPhotoNames(j) {
+  const names = new Set();
+  const photos = (j && ui.photoLists[j.id] && ui.photoLists[j.id].gallery && ui.photoLists[j.id].gallery.photos) || [];
+  for (const p of photos) {
+    const name = String((p && (p.name || p.path)) || "").split("/").pop();
+    if (name) names.add(name);
+  }
+  return names;
+}
+// Original bytes only. A name already on the job is skipped, so nothing already stored is replaced.
+async function uploadRestoredPhotos(j, accepted) {
+  if (!j || !j.id || ui.myJobs || !canRestorePhotos(me, ui.companyRecord)) return { ok: false, reason: "not-admin" };
+  if (!deviceOnline()) {
+    toast("No signal. Nothing was restored.");
+    return { ok: false, reason: "offline" };
+  }
+  const existing = takenPhotoNames(j);
+  const used = new Set(existing);
+  const files = [];
+  const bodies = [];
+  for (const row of accepted) {
+    const id = newRestoreId(used);
+    if (!id || !row || !row.file || !row.file.size) continue;
+    used.add(id);
+    files.push({ name: row.file.name || id, type: row.kind, size: row.file.size, photoId: id });
+    bodies.push(row.file);
+  }
+  const plan = planPhotoRestore({
+    membership: cloudMembership(),
+    job: j,
+    files,
+    now: galleryNow(),
+    reservedNames: existing,
+    actor: me,
+    company: ui.companyRecord,
+  });
+  if (!plan.ok) {
+    const why = plan.reason === "missing-anchor"
+      ? "These photos were not restored. This job has no completion or activity date to keep."
+      : plan.reason === "not-admin"
+        ? "Only a company admin can restore photos."
+        : "Couldn't restore those photos.";
+    toast(why);
+    return plan;
+  }
+  const uploaded = [];
+  let skipped = (plan.skipped || []).length;
+  for (const target of plan.uploads || []) {
+    const file = bodies[target.sourceIndex];
+    if (!file) { skipped += 1; continue; }
+    try {
+      const item = storageRef(storage, target.path);
+      try {
+        await getMetadata(item);
+        skipped += 1;
+        continue;
+      } catch (e) {
+        if (storageErrorCode(e) !== "storage/object-not-found") throw e;
+      }
+      await uploadJobPhoto(target, file);
+      uploaded.push(target);
+    } catch (e) {
+      console.warn("photo restore", storageErrorCode(e));
+      skipped += 1;
+    }
+  }
+  if (!uploaded.length) {
+    toast("Couldn't restore those photos. Existing photos were left as they are.");
+    return { ok: false, uploaded, skipped };
+  }
+  try {
+    await updateDoc(doc(db, "jobs", j.id), {
+      log: arrayUnion(logEntry(restoreLogText(uploaded.length, me && me.name))),
+      updatedAt: serverTimestamp(),
+      updatedBy: me.uid,
+    });
+  } catch (e) {
+    toast("Photos restored, but the diary was not updated: " + (e.code || e.message));
+  }
+  ensurePhotoList(j, true).then(paintPhotoSlots);
+  toast(skipped
+    ? `Restored ${uploaded.length}. ${skipped} could not be restored. Existing photos were left as they are.`
+    : `Restored ${uploaded.length} photo${uploaded.length === 1 ? "" : "s"}.`);
+  return { ok: true, uploaded, skipped };
+}
+function restorePhotos(j) {
+  if (!j || !j.id || ui.myJobs || !canRestorePhotos(me, ui.companyRecord)) return;
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.accept = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
+  inp.multiple = true;
+  inp.style.cssText = "position:fixed;left:-9999px;opacity:0";
+  document.body.appendChild(inp);
+  inp.onchange = async () => {
+    const picked = [...(inp.files || [])];
+    inp.remove();
+    if (!picked.length) return;
+    const accepted = [];
+    let rejected = 0;
+    for (const file of picked) {
+      let kind = "";
+      try {
+        const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+        kind = restoreImageKind(head);
+      } catch { kind = ""; }
+      if (!kind) { rejected += 1; continue; }
+      accepted.push({ file, kind });
+    }
+    if (!accepted.length) {
+      toast("Those files aren't JPEG, PNG or WebP photos. Nothing was restored.");
+      return;
+    }
+    if (rejected) toast(`${rejected} file${rejected === 1 ? "" : "s"} skipped. Only JPEG, PNG and WebP can be restored, unchanged.`);
+    await uploadRestoredPhotos(j, accepted);
+  };
+  inp.click();
+}
 function recordPhotosCaptured(j, n, o = {}) {
   updateDoc(doc(db, o.coll || "jobs", j.id), { photosEmailedAt: new Date().toISOString(), photosEmailedCount: (j.photosEmailedCount || 0) + n, updatedAt: serverTimestamp(), updatedBy: me.uid })
     .catch(e => console.warn("photosEmailed flag not saved", e.code || e.message));
@@ -11179,7 +11371,7 @@ function mobileDispatch(all) {
       ${span > 1 ? `<p class="sub">${span}-day block</p>` : ""}
       ${late ? `<p class="sub past-finish">Runs past finish time</p>` : ""}
       ${away ? `<p class="leave-chip">${esc(away)}</p>` : ""}
-      <div class="mdc-foot"><span class="sub">${j.po ? "PO " + esc(j.po) : "No PO"}${est ? " · " + esc(est) : ""}</span>
+      <div class="mdc-foot"><span class="sub">${j.po ? "PO " + esc(j.po) : "No PO"}${est ? " · " + esc(est) : ""} ${dumpedWeightChipHtml(j, esc)}</span>
         <span><button type="button" class="sm-btn mdc-unsch" data-unsch="${j.id}" title="Remove from dispatch board (back to Unscheduled)">✕ Off board</button> <button type="button" class="sm-btn mdc-move" data-move="${j.id}">⇄ Move</button></span></div></div>`;
   };
   const groups = rowsFor(all).map(r => {

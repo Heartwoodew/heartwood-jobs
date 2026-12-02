@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   QLD_ATTRIBUTION, QLD_IMAGERY_TILES, QLD_LAYERS, QLD_SOURCE, addressWhere, defaultLayerFlags, drivingDirectionsHref, exportTileUrl, formatArea, parsePlaceQuery, qldGlobeHref, savedPoint,
-  geocodeIsPrecise, identifyCard, identifyCardHtml, identifyLabel, jobLotLabel, jobMapsHref, jobNavHref, jobNavTitle, jobPlaceLabel, mergeMatches, parcelRingsLatLng, parcelUrl, pickAutoMatch, readLayerFlags, resolveSite, writeLayerFlags,
+  geocodeIsPrecise, identifyCard, identifyCardHtml, identifyLabel, isSuburbOnlyAddress, jobLotLabel, jobMapsHref, jobNavHref, jobNavTitle, jobPlaceLabel, mergeMatches, parcelRingsLatLng, parcelUrl, pickAutoMatch, readLayerFlags, resolveSite, writeLayerFlags,
   qldOfficeUser, qldPanelHtml, qldVerifiedPoint, searchQld, searchStatusText, shouldAutoVerify,
-  tileBbox3857, verifiedGeoPatch, verifiedNote, verifiedStatus,
+  tileBbox3857, verifiedBadge, verifiedGeoPatch, verifiedNote, verifiedStatus,
 } from "../../app/features/qld-globe.js";
 import { geoPatch } from "../../app/features/route-order.js";
+import { applyQldVerify, backfillSkip, buildVerifyPatch, needsQldCheck, protectedPin, tenantSkipped } from "../functions/shared/qld-verify.js";
+import { runBackfill } from "../../tools/backfill-qld-geo.mjs";
 
 const peony = {
   candidates: [{
@@ -53,7 +55,8 @@ test("a single QLD point address becomes driving directions, and a guess does no
   };
   assert.equal(jobNavHref(job), "https://www.google.com/maps/dir/?api=1&destination=-27.677817,152.759898&travelmode=driving");
   assert.equal(jobNavTitle(job), "Directions to the entry pin");
-  assert.equal(verifiedNote(job), "Verified by QLD Globe");
+  assert.equal(verifiedNote(job), "Verified by QLD Globe · 60 Peony Lane Deebing Heights QLD · Lot 60 on SP350906");
+  assert.equal(verifiedStatus(job).text, verifiedNote(job));
   assert.equal(verifiedStatus(job).state, "verified");
   assert.match(verifiedStatus(job).text, /Lot 60 on SP350906/);
   const nominatim = { address: "Lot 60 Peony Lane, Deebing Heights", geo: { lat: -27.6, lng: 152.7, query: "Lot 60 Peony Lane, Deebing Heights", source: "nominatim" } };
@@ -139,6 +142,7 @@ test("a verified pin is stored on geo without changing the nominatim cache shape
   assert.equal(qldVerifiedPoint({ address: gate.geo.query, geo: gate.geo }).accessNote, "Enter off the back lane");
   assert.equal(shouldAutoVerify({ address: patch.geo.query, geo: patch.geo }, patch.geo.query), false);
   assert.equal(shouldAutoVerify({ address: "Somewhere else", geo: patch.geo }, "Somewhere else"), true);
+  assert.equal(shouldAutoVerify({ address: plain.geo.query, geo: plain.geo }, plain.geo.query), true);
   assert.equal(shouldAutoVerify({ address: "" }, ""), false);
   assert.throws(() => verifiedGeoPatch("x", { lat: 999, lng: 0 }));
 });
@@ -242,28 +246,31 @@ test("builder lot addresses and a device's layer choice", () => {
   assert.equal(QLD_LAYERS.find(layer => layer.id === "contours").exportUrl.includes("Elevation/Contours"), true);
 });
 
-test("a coarse geocode falls back to QLD, and a house pin does not", async () => {
+test("a nominatim house pin does not block a QLD lot, and is only a fallback", async () => {
   const calls = [];
   const fetchImpl = async url => {
     calls.push(String(url));
     if (String(url).includes("findAddressCandidates")) return jsonResponse(peony);
     return jsonResponse(peonyLot);
   };
-  const house = await resolveSite("60 Peony Lane, Deebing Heights", {
+  const house = await resolveSite("Lot 60 Peony Lane, Deebing Heights", {
     fetch: fetchImpl,
     geocode: async () => ({ lat: -27.67, lng: 152.76, source: "nominatim", precision: "point", addresstype: "house" }),
   });
-  assert.equal(house.status, "geocoded");
-  assert.equal(house.pin.source, "nominatim");
-  assert.equal(calls.length, 0);
+  assert.equal(house.pin.source, "qld-globe");
+  assert.equal(house.pin.lotPlan, "60SP350906");
+  assert.equal(house.fallback, null);
+  assert.ok(calls.some(url => url.includes("QldCompositeLocator")));
   assert.equal(geocodeIsPrecise({ lat: -27.5, lng: 153, addresstype: "road", class: "highway", place_rank: 26 }), false);
   assert.equal(geocodeIsPrecise({ lat: -27.5, lng: 153, kind: "locality" }), false);
-  const missed = await resolveSite("Lot 60 Peony Lane, Deebing Heights", {
-    fetch: fetchImpl,
-    geocode: async () => ({ lat: -27.5, lng: 153, source: "nominatim", precision: "place", addresstype: "road" }),
+  const onlyHouse = await resolveSite("Lot 900 New Estate Boulevard, Ripley", {
+    fetch: async () => jsonResponse({ candidates: [], features: [] }),
+    geocode: async () => ({ lat: -27.6, lng: 152.8, source: "nominatim", precision: "point", addresstype: "house" }),
   });
-  assert.equal(missed.pin.lotPlan, "60SP350906");
-  assert.ok(calls.some(url => url.includes("QldCompositeLocator")));
+  assert.equal(onlyHouse.pin, null);
+  assert.equal(onlyHouse.auto, null);
+  assert.equal(onlyHouse.fallback.source, "nominatim");
+  assert.equal(onlyHouse.fallback.source === "qld-globe", false);
   const down = await resolveSite("Lot 60 Peony Lane", {
     fetch: async () => { throw new Error("offline"); },
     geocode: async () => null,
@@ -296,4 +303,232 @@ test("identify names the lot, area and locality, and Globe opens on that spot", 
   assert.match(jobNavHref(job), /destination=-27\.68,152\.76/);
   assert.match(jobMapsHref(job), /query=-27\.68,152\.76/);
   assert.doesNotMatch(jobMapsHref(job), /Peony/);
+});
+
+const williamAddress = {
+  features: [{
+    attributes: {
+      lot: "1", plan: "SP287539", lotplan: "1SP287539",
+      address: "1 William Street Brisbane City QLD", locality: "Brisbane City",
+      street_number: "1", street_name: "William",
+      latitude: -27.47520376, longitude: 153.02579034, local_authority: "Brisbane City",
+    },
+  }],
+};
+const adelaide = {
+  candidates: ["Brisbane City", "Carina", "Clayfield"].map((city, i) => ({
+    address: `64 Adelaide Street, ${city}, QLD`,
+    score: 96.67,
+    location: { x: 153.02 + i / 50, y: -27.46 - i / 50 },
+    attributes: { Match_addr: `64 Adelaide Street, ${city}, QLD`, Addr_type: "PointAddress", Score: 96.67, City: city },
+  })),
+};
+const lot57Locator = {
+  candidates: [{
+    address: "Peony Lane", score: 78.57, location: { x: 152.76000283, y: -27.67765399 },
+    attributes: { Match_addr: "Peony Lane", Addr_type: "POI", Score: 78.57, City: "Deebing Heights" },
+  }],
+};
+const lot57Address = {
+  features: [{
+    attributes: {
+      lot: "57", plan: "SP350906", lotplan: "57SP350906",
+      address: "66 Peony Lane Deebing Heights QLD", locality: "Deebing Heights",
+      street_number: "66", street_name: "Peony",
+      latitude: -27.67800005, longitude: 152.76003885, local_authority: "Ipswich City",
+    },
+  }],
+};
+
+test("live-shaped QLD results auto-verify one property and leave a tie or a missing lot", async () => {
+  assert.equal(addressWhere(parsePlaceQuery("1 William Street, Brisbane City")), "UPPER(locality)='BRISBANE CITY' AND UPPER(street_name)='WILLIAM' AND street_number='1'");
+  assert.equal(parsePlaceQuery("1 William Street Brisbane City").locality, "Brisbane City");
+  assert.equal(addressWhere(parsePlaceQuery("Lot 57 Peony Lane")), "UPPER(street_name)='PEONY' AND lot='57'");
+  assert.equal(parsePlaceQuery("64 Adelaide Street Brisbane").locality, "Brisbane");
+  assert.equal(isSuburbOnlyAddress("Springfield Lakes QLD 4300"), true);
+  assert.equal(isSuburbOnlyAddress("Lot 57 Peony Lane"), false);
+
+  const williamHit = await searchQld("1 William Street, Brisbane City", async url => {
+    const text = String(url);
+    if (text.includes("findAddressCandidates")) return jsonResponse(william);
+    if (text.includes("/0/query")) return jsonResponse(williamAddress);
+    return jsonResponse({ features: [] });
+  });
+  assert.equal(williamHit.auto.lotPlan, "1SP287539");
+  assert.equal(williamHit.auto.label, "1 William Street Brisbane City QLD");
+  assert.match(verifiedBadge(williamHit.auto), /1 William Street Brisbane City QLD/);
+  assert.match(verifiedBadge(williamHit.auto), /Lot 1 on SP287539/);
+  const williamPatch = buildVerifyPatch("1 William Street, Brisbane City", williamHit, "2026-12-02T00:00:00.000Z");
+  assert.equal(williamPatch.geoStatus, "verified");
+  assert.equal(williamPatch.geo.source, "qld-globe");
+  assert.equal(williamPatch.geo.query, "1 William Street, Brisbane City");
+  assert.equal("geo" in williamPatch && williamPatch.geo.lat, -27.47520376);
+
+  const tie = await searchQld("64 Adelaide Street Brisbane", async url => {
+    if (String(url).includes("findAddressCandidates")) return jsonResponse(adelaide);
+    return jsonResponse({ features: [] });
+  });
+  assert.equal(tie.auto, null);
+  assert.equal(tie.matches.length, 3);
+  assert.ok(tie.matches.every(row => row.score === 96.67));
+  const tiePatch = buildVerifyPatch("64 Adelaide Street Brisbane", tie, "2026-12-02T00:00:00.000Z");
+  assert.equal(tiePatch.geoStatus, "several");
+  assert.equal(tiePatch.geo, undefined);
+
+  const lot60 = await searchQld("Lot 60 Peony Lane, Deebing Heights", async url => {
+    if (String(url).includes("findAddressCandidates")) return jsonResponse(peony);
+    return jsonResponse(peonyLot);
+  });
+  assert.equal(lot60.auto.lot, "60");
+  assert.equal(lot60.auto.plan, "SP350906");
+  assert.equal(buildVerifyPatch("Lot 60 Peony Lane, Deebing Heights", lot60, "2026-12-02T00:00:00.000Z").geo.lotPlan, "60SP350906");
+
+  const lot57 = await searchQld("Lot 57 Peony Lane", async url => {
+    if (String(url).includes("findAddressCandidates")) return jsonResponse(lot57Locator);
+    return jsonResponse(lot57Address);
+  });
+  assert.equal(lot57.auto.lot, "57");
+  assert.equal(lot57.auto.plan, "SP350906");
+  assert.equal(lot57.auto.lotPlan, "57SP350906");
+  assert.equal(lot57.auto.label, "66 Peony Lane Deebing Heights QLD");
+  assert.equal(lot57.auto.locality, "Deebing Heights");
+  const lotPatch = buildVerifyPatch("Lot 57 Peony Lane", lot57, "2026-12-02T00:00:00.000Z");
+  assert.equal(lotPatch.geo.query, "Lot 57 Peony Lane");
+  assert.equal(lotPatch.geo.label, "66 Peony Lane Deebing Heights QLD");
+  assert.equal(lotPatch.geo.lot, "57");
+  assert.equal(lotPatch.geo.plan, "SP350906");
+  assert.equal(lotPatch.geo.source, "qld-globe");
+  assert.equal(verifiedNote({ address: lotPatch.geo.query, geo: lotPatch.geo }), "Verified by QLD Globe · 66 Peony Lane Deebing Heights QLD · Lot 57 on SP350906");
+
+  const missing = await searchQld("Lot 900 New Estate Boulevard, Ripley", async () => jsonResponse({ candidates: [], features: [] }));
+  assert.equal(missing.status, "not-found");
+  assert.equal(missing.auto, null);
+  const missingPatch = buildVerifyPatch("Lot 900 New Estate Boulevard, Ripley", missing, "2026-12-02T00:00:00.000Z");
+  assert.equal(missingPatch.geoStatus, "not-found");
+  assert.equal(missingPatch.geo, undefined);
+
+  let suburbFetched = false;
+  const suburb = await searchQld("Springfield Lakes QLD 4300", async () => { suburbFetched = true; return jsonResponse({ candidates: [] }); });
+  assert.equal(suburbFetched, false);
+  assert.equal(suburb.onlySuburb, true);
+  assert.equal(suburb.auto, null);
+  const suburbPatch = buildVerifyPatch("Springfield Lakes QLD 4300", suburb, "2026-12-02T00:00:00.000Z");
+  assert.equal(suburbPatch.geoStatus, "suburb-only");
+  assert.equal(suburbPatch.geo, undefined);
+});
+
+test("the background check does not overwrite a manual pin or a test company", async () => {
+  const manual = {
+    address: "1 William Street, Brisbane City",
+    geo: { lat: -27.4752, lng: 153.0258, query: "1 William Street, Brisbane City", source: "manual" },
+  };
+  assert.equal(protectedPin(manual), true);
+  assert.equal(needsQldCheck(null, manual), false);
+  assert.equal(needsQldCheck({ address: "Old Street" }, manual), false);
+  const left = await applyQldVerify({
+    before: null, after: manual, company: { isTest: false },
+    search: async () => { throw new Error("searched a manual pin"); },
+  });
+  assert.equal(left.action, "skip");
+  const globe = {
+    address: "Lot 60 Peony Lane, Deebing Heights", status: "Scheduled",
+    geo: { lat: -27.6778, lng: 152.7599, query: "Lot 60 Peony Lane, Deebing Heights", source: "qld-globe" },
+  };
+  assert.equal(needsQldCheck(globe, { ...globe, status: "Done" }), false);
+  assert.equal(needsQldCheck(null, { address: "Lot 57 Peony Lane" }), true);
+  assert.equal(backfillSkip(manual), "manual");
+  assert.equal(backfillSkip(globe), "qld-globe");
+  assert.equal(backfillSkip({ address: "Lot 57 Peony Lane" }), "");
+  assert.equal(tenantSkipped({ isTest: true }, { address: "12 Test Street" }), true);
+  assert.equal(tenantSkipped(null, { demo: true, address: "12 Test Street" }), true);
+  assert.equal(tenantSkipped({ isTest: false }, { address: "1 William Street, Brisbane City" }), false);
+  const demo = await applyQldVerify({
+    before: null, after: { address: "12 Test Street", demo: true, companyId: "yarddemo" }, company: { isTest: true },
+    search: async () => { throw new Error("searched a test company"); },
+  });
+  assert.equal(demo.reason, "test");
+
+  const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
+  const confirm = app.slice(app.indexOf("function confirmQldJob"), app.indexOf("function eyeDay"));
+  assert.match(confirm, /result\.auto/);
+  assert.match(confirm, /match\.source !== "qld-globe"/);
+  assert.match(confirm, /QLD Globe verified this address/);
+  assert.doesNotMatch(confirm, /geocoded/);
+  const check = app.slice(app.indexOf("const runCheck"), app.indexOf("function confirmQldJob"));
+  assert.match(check, /Not verified by QLD Globe/);
+  const fn = readFileSync(new URL("../functions/qld-verify.js", import.meta.url), "utf8");
+  assert.match(fn, /document: "jobs\/\{jobId\}"/);
+  assert.match(fn, /region: REGION/);
+  assert.match(fn, /australia-southeast1/);
+  assert.match(fn, /NODE_TEST_CONTEXT/);
+  assert.match(fn, /refuse-live-deploy/);
+  assert.doesNotMatch(fn, /console\.log/);
+  assert.doesNotMatch(fn, /updatedAt|assignedNames|description/);
+  const index = readFileSync(new URL("../functions/index.js", import.meta.url), "utf8");
+  assert.match(index, /export \{ qldGlobeVerify \}/);
+  const appGlobe = readFileSync(new URL("../../app/features/qld-globe.js", import.meta.url), "utf8");
+  const fnGlobe = readFileSync(new URL("../functions/shared/qld-globe.js", import.meta.url), "utf8");
+  assert.equal(fnGlobe, appGlobe);
+  assert.match(appGlobe, /QLD_TIMEOUT_MS = 8000/);
+  assert.match(appGlobe, /maxLocations/);
+  const guard = readFileSync(new URL("../scripts/refuse-live-deploy.js", import.meta.url), "utf8");
+  assert.match(guard, /process\.exit\(1\)/);
+});
+
+test("the backfill dry run lists an unpinned job and writes nothing", async () => {
+  const lot57 = await searchQld("Lot 57 Peony Lane", async url => {
+    if (String(url).includes("findAddressCandidates")) return jsonResponse(lot57Locator);
+    return jsonResponse(lot57Address);
+  });
+  const writes = [];
+  const backups = [];
+  const sleeps = [];
+  const jobs = [
+    { id: "lot57", sm8JobNo: "HW-57", address: "Lot 57 Peony Lane" },
+    { id: "manual", sm8JobNo: "HW-1", address: "1 William Street, Brisbane City", geo: { lat: -27.4752, lng: 153.0258, query: "1 William Street, Brisbane City", source: "manual" } },
+    { id: "globe", sm8JobNo: "HW-60", address: "Lot 60 Peony Lane, Deebing Heights", geo: { lat: -27.6778, lng: 152.7599, query: "Lot 60 Peony Lane, Deebing Heights", source: "qld-globe" } },
+  ];
+  const dry = await runBackfill(jobs, {
+    search: async () => lot57,
+    apply: false,
+    sleep: async ms => { sleeps.push(ms); },
+    write: async () => { writes.push("write"); },
+    backup: async () => { backups.push("backup"); },
+    now: "2026-12-02T00:00:00.000Z",
+  });
+  assert.equal(writes.length, 0);
+  assert.equal(backups.length, 0);
+  assert.equal(dry.applied, false);
+  assert.equal(dry.wrote, 0);
+  assert.equal(dry.rows.length, 1);
+  assert.equal(dry.rows[0].id, "lot57");
+  assert.equal(dry.rows[0].number, "HW-57");
+  assert.equal(dry.rows[0].address, "Lot 57 Peony Lane");
+  assert.equal(dry.rows[0].status, "verified");
+  assert.equal(dry.rows[0].source, "qld-globe");
+  assert.equal(dry.rows[0].label, "66 Peony Lane Deebing Heights QLD");
+  assert.deepEqual(sleeps, [300]);
+
+  const order = [];
+  const applied = await runBackfill([{ id: "lot57", sm8JobNo: "HW-57", address: "Lot 57 Peony Lane" }], {
+    search: async () => lot57,
+    apply: true,
+    sleep: async () => {},
+    now: "2026-12-02T00:00:00.000Z",
+    backup: async docs => {
+      order.push("backup");
+      assert.equal(docs.length, 1);
+      assert.equal(docs[0].id, "lot57");
+      assert.equal(docs[0].data.address, "Lot 57 Peony Lane");
+    },
+    write: async (id, patch) => {
+      order.push("write");
+      assert.equal(id, "lot57");
+      assert.equal(patch.geo.source, "qld-globe");
+      assert.equal(patch.geoStatus, "verified");
+      assert.equal(patch.geo.query, "Lot 57 Peony Lane");
+    },
+  });
+  assert.deepEqual(order, ["backup", "write"]);
+  assert.equal(applied.wrote, 1);
 });

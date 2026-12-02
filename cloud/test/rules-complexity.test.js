@@ -52,14 +52,17 @@ test("production rules are a smaller scope tree than the file that 503s", () => 
   // Job cleanup adds cleanupExports, jobCleanupLog and jobCleanupArchive.
   // dumpSites is the company tip-site list for best route.
   // siteChecks is the pre-quote site inspect record.
-  assert.equal(after.matches, BEFORE.matches + 12);
+  // The receipt weight correction is a second receipts match so the read path stays under the expression limit.
+  assert.equal(after.matches, BEFORE.matches + 13);
   assert.equal(after.maxMatchNesting, BEFORE.maxMatchNesting);
   // Shared helpers live on the database match so each copy is compiled once.
   // 80 is still far under the 303-function ruleset that 503s the compiler.
   assert.ok(after.rootFunctions < 80, `database scope still has ${after.rootFunctions} functions`);
   // Requirements and clientErrors each see the shared helpers.
-  // Job cleanup adds three matches (download, log, archive). siteChecks adds one. 7400 is still under a third of the 22879 ruleset that 503s.
-  assert.ok(after.scopeWeight < 7400, `scope weight ${after.scopeWeight}`);
+  // Job cleanup adds three matches (download, log, archive). siteChecks adds one.
+  // Receipt weight correction is a second receipts match, which adds one copy of the shared helpers.
+  // 7500 is still under a third of the 22879 ruleset that 503s.
+  assert.ok(after.scopeWeight < 7500, `scope weight ${after.scopeWeight}`);
   assert.ok(after.maxFunctionsVisible < 100, `widest scope sees ${after.maxFunctionsVisible}`);
   assert.ok(after.maxCallDepth < BEFORE.maxCallDepth);
   assert.ok(after.bytes < 245000, "rules source must stay under ~245000 bytes");

@@ -823,19 +823,23 @@ service cloud.firestore {
       }
       function syncDeniedJobKeys() { return ["invoiceAmount", "xeroCheck"]; }
       function jobMoneyKeys() { return ["poAmount", "poAmountBasis", "poAmountSource", "quoteAmount", "poLookupCandidates", "invoiceAmount", "xeroCheck"]; }
-      function syncJobCreateOk() { return !docData().keys().hasAny(syncDeniedJobKeys()); }
+      function syncJobCreateOk() { return !docData().keys().hasAny(syncDeniedJobKeys()) && !docData().keys().hasAny(["dumpedWeight"]); }
       function syncJobUpdateOk() {
         let df = docData().diff(prevData());
-        return !df.addedKeys().hasAny(syncDeniedJobKeys()) && !df.changedKeys().hasAny(syncDeniedJobKeys());
+        return !df.addedKeys().hasAny(syncDeniedJobKeys()) && !df.changedKeys().hasAny(syncDeniedJobKeys())
+          && !df.affectedKeys().hasAny(["dumpedWeight"]);
       }
       function quotePriceKeys() { return ["totalEx", "gst", "totalInc", "lines", "priceOverrides", "ratesSnapshot"]; }
       function jobQuoteNoPrices(d) { return !(d.get("quote", null) is map) || !d.quote.keys().hasAny(quotePriceKeys()); }
+      // dumpedWeight is tonnes tipped on a site clean, not a price. Assigned crew read it on the job.
+      // Only the dump-weight function (Admin SDK) writes it. A client update cannot add or change it.
       function jobMoneyFreeCreate() {
-        return !docData().keys().hasAny(jobMoneyKeys()) && jobQuoteNoPrices(docData());
+        return !docData().keys().hasAny(jobMoneyKeys()) && !docData().keys().hasAny(["dumpedWeight"]) && jobQuoteNoPrices(docData());
       }
       function jobMoneyFreeUpdate() {
         let df = docData().diff(prevData());
         return !df.addedKeys().hasAny(jobMoneyKeys()) && !df.changedKeys().hasAny(jobMoneyKeys())
+          && !df.affectedKeys().hasAny(["dumpedWeight"])
           && (!df.affectedKeys().hasAny(["quote"]) || jobQuoteNoPrices(docData()));
       }
       // Heartwood supervisors and managers already read jobs (capacity, crew map). They do not
@@ -1330,6 +1334,28 @@ service cloud.firestore {
       allow update: if (isOwner() || isSync())
         && (!veoliaPaidPersonally(docData()) || veoliaPaidPersonally(prevData()));
       allow delete: if isOwner() || isSync();
+    }
+    // Weight correction is its own match so the receipt read path stays under the expression limit.
+    // An admin may change only the tipped weight. Amounts are not in the patch. Crew cannot write it.
+    match /receipts/{rid} {
+      function receiptWeightAdminPatch() {
+        let changed = docData().diff(prevData()).affectedKeys();
+        return changed.hasOnly(["weightTonnes", "weightSource", "confidence", "weightUpdatedAt", "weightUpdatedBy"])
+          && changed.hasAll(["weightTonnes", "weightSource", "confidence", "weightUpdatedAt", "weightUpdatedBy"])
+          && docData().weightSource == "manual"
+          && docData().weightTonnes is number
+          && docData().weightTonnes > 0
+          && docData().weightTonnes <= 80
+          && docData().confidence == 1
+          && docData().weightUpdatedBy == request.auth.uid
+          && docData().weightUpdatedAt == request.time;
+      }
+
+      allow update: if isAdmin() && docCompany(prevData()) == "heartwood" && docCompany(docData()) == "heartwood"
+        && receiptWeightAdminPatch();
+      allow update: if companyStaff() && profile().get("role", "") == "admin"
+        && docCompany(prevData()) == callerCompany() && docCompany(docData()) == callerCompany()
+        && receiptWeightAdminPatch();
     }
     match /receiptChunks/{cid} {
       allow create: if isWorker() && notOtherCompany() && docCompany(docData()) == "heartwood"
