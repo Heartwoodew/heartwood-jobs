@@ -112,3 +112,7 @@ Flow (`cloud/production/ROUTE_ORDER.md` and `approve` in `route-order.js` lines 
 `buildApproval` refuses a bad id, an empty list, or more than 40 jobs (rules cap, `firestore.rules` lines 370–371). Delete of a run sheet is false (line 393).
 
 Provenance: `app/app.js` and `app/features/route-order.js` functions named above; `cloud/production/ROUTE_ORDER.md`; `app/route-config.js`; commit `01f2c5a6f407e123f7f48432f07f1e9445a36007`.
+
+## Jobber completion (later than the 8 Nov audit)
+
+Not part of the 8 Nov line-number audit. Joyful Drops imports are normal jobs. `app/features/jobber-complete.js` documents the optional `jobber` map (`number`, `kind` `assessment` or `visit`, `url`, `title`, `scheduledDate`) and `jobberComplete` (`state` `pending` | `done` | `failed` | `cancelled`, `requestedAt`, `requestedBy`, `requestedByName`, `doneAt`, `note`). `isJobberJob(job)` is true when the id starts with `j_jobber_` or notes contain a Jobber job number (`From Jobber #909`, `Jobber job #966`). `jobberRef(job)` returns that reference. Becoming Done queues `jobberComplete.state = "pending"`. Reopening a pending tick sets `cancelled`. Office and admin see the chip. Crew do not. Prices are not on these fields.

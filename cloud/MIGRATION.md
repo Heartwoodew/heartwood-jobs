@@ -1,3 +1,23 @@
+## Jobber completed tick (v210)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+Some Heartwood jobs are imported from Alex's Joyful Drops Jobber schedule. They stay ordinary CallUp jobs (`source: "app"`). There is no Jobber id column yet. `isJobberJob` / `jobberRef` in `app/features/jobber-complete.js` recognise a Firestore id that starts with `j_jobber_` (for example `j_jobber_909_royal`, `j_jobber_966_cma`) or a Jobber job number in notes (`From Jobber #909`, `Jobber job #966`).
+
+Optional `jobber` map on the job: `number`, `kind` (`assessment` or `visit`), `url`, `title`, `scheduledDate`. Assessments are the Jobber calendar items whose title says Assessment and whose popup has a Completed checkbox. When `kind` is omitted and the title, description or notes say Assessment, the reference is an assessment.
+
+`jobberComplete` is the tick queue: `state` (`pending`, `done`, `failed`, `cancelled`), `requestedAt`, `requestedBy`, `requestedByName`, and, once the bot has finished, `doneAt` and `note`. Marking a Jobber job Done, from Complete job (`opAction` `done`, including the offline `queueWrite`), from the office job form when status becomes Done, from starting a job that reopens it, or from Helper `job-status`, sets `state: "pending"`. Leaving Done while that tick is still pending sets `state: "cancelled"`. A tick that is already `done` is left alone. No price field is written. Crew do not see the chip.
+
+Office and admin see a chip on the job card and on the dispatch card: `Jobber: waiting to tick`, `Jobber: ticked complete <time>`, or `Jobber: needs attention - <note>`.
+
+`tools/jobber_complete_queue.py` is the bot's queue. `list` prints pending rows as JSON (job id, Jobber number, kind, title, address, date, PO). `mark <jobId> done|failed --note ...` writes only `jobberComplete.state`, `jobberComplete.doneAt` and `jobberComplete.note`. It uses the Firebase Admin SDK with Application Default Credentials (the bot's existing service account). It does not tick Jobber itself.
+
+Service worker for this change is `callup-shell-v210-jobber-complete`.
+
+Rules change is `cloud/firestore.production.rules` only. Heartwood admins and another company's office can already write `jobber` and `jobberComplete` on a job update (those keys are not money and not `dumpedWeight`). Assigned crew may set `jobberComplete.state` to `pending` only in the same write that marks the job Done, or to `cancelled` only when a pending tick is reopened. They cannot set `done` or `failed`, and they cannot write the `jobber` map. Do not publish `cloud/emulator/firestore.rules`. The deploy guard is unchanged.
+
+No functions deploy. No index change. Helper's `job-status` write is in the repo for the next functions deploy, which this branch does not run.
+
 ## Emails sent from a job (v209)
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.

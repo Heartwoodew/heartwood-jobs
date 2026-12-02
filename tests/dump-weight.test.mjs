@@ -39,7 +39,7 @@ test("a site clean job shows the dumped total and each receipt weight, with no m
 });
 
 test("the job card and the service worker include the dumped weight", () => {
-  assert.match(sw, /const VERSION = "callup-shell-v209-job-emails"/);
+  assert.match(sw, /const VERSION = "callup-shell-v210-jobber-complete"/);
   assert.match(sw, /features\/dump-weight\.js/);
   assert.match(app, /dumpedWeightChipHtml\(j, esc\)/);
   assert.match(app, /dumpedWeightDetailHtml/);

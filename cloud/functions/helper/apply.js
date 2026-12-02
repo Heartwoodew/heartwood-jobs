@@ -5,6 +5,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { timesheetHours } from "./actions.js";
 import { adminReader } from "./reader.js";
 import { inviteLockId } from "../shared/staff-invites.js";
+import { jobberStatusPatch } from "../shared/jobber-complete.js";
 
 export function firestoreHelperStore(db) {
   return {
@@ -42,6 +43,13 @@ export function firestoreHelperStore(db) {
         return;
       }
       if (action.type === "job-status") {
+        const ref = db.collection("jobs").doc(action.jobId);
+        let job = { id: action.jobId, status: action.from || "" };
+        if (ref && typeof ref.get === "function") {
+          const snap = await ref.get();
+          const exists = !!(snap && (typeof snap.exists === "function" ? snap.exists() : snap.exists));
+          if (exists) job = { id: action.jobId, ...(typeof snap.data === "function" ? snap.data() : {}) };
+        }
         const patch = {
           status: action.status,
           updatedBy: action.updatedBy,
@@ -53,7 +61,13 @@ export function firestoreHelperStore(db) {
           patch.completedBy = action.updatedBy;
           patch.completedByName = action.updatedByName;
         }
-        await db.collection("jobs").doc(action.jobId).update(patch);
+        // Jobber tick only. Prices on the job are not copied into this patch.
+        Object.assign(patch, jobberStatusPatch(job, action.status, {
+          uid: action.updatedBy,
+          name: action.updatedByName || "",
+          requestedAt: FieldValue.serverTimestamp(),
+        }));
+        await ref.update(patch);
         return;
       }
       if (action.type === "job-draft") {
