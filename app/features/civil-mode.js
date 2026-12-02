@@ -37,7 +37,7 @@ export const HIDDEN_FEATURE_LIST = Object.freeze([
   { id: "eye", label: "God's eye", detail: "Office overview map. The crew map stays on its own screen, not on Home." },
   { id: "subcontract", label: "Send to a company", detail: "The partner subcontract send flow. The Subcontractors directory is the Staff screen, renamed." },
   { id: "reports", label: "Reports", detail: "Owner reports." },
-  { id: "home-map", label: "Home map", detail: "The Home crew map is hidden. Dispatch, best route and job maps stay. Weather stays the existing CallUp forecast." },
+  { id: "home-map", label: "Home map", detail: "The Home crew map is hidden. Dispatch, best route and job maps stay. Home shows the MET Norway forecast for the company address." },
 ]);
 
 export const CIVIL_NAV_TOP = Object.freeze(["home", "guide", "calcs", "qa", "quiz", "staff", "master"]);

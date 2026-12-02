@@ -1,3 +1,15 @@
+## Home weather (v215)
+
+Not deployed to hosting. Do not run a Firebase hosting deploy from this change. Do not deploy from this branch.
+
+Civil Foreman companies see a compact weather card on Home. It uses the MET Norway locationforecast already in the app (CC BY 4.0, cached for 3 hours) and shows the credit line "Forecast from MET Norway". The card is not tied to one company. Open-Meteo and RainViewer are not used.
+
+The location is the address an admin saves on the Company page, read through `orgSettings().address` (the same source as the depot). That save writes `companies/{companyId}.address` and, when the street parts change, `companies/{companyId}.addressParts`. The card does not read `companies/{companyId}.address` unless the settings address is empty, in which case it uses the address already loaded on the company record. The geocode is cached in the browser and is dropped when that address changes. The card does not write to Firestore. If the address cannot be geocoded, an admin sees a short note to set the company address. Crew see nothing in that case. No prices are shown.
+
+Service worker for this change is `callup-shell-v215-home-weather`.
+
+No rules change. No functions deploy. No index change.
+
 ## Civil Foreman mode (v211)
 
 Not deployed to hosting. Do not run a Firebase hosting deploy from this change.
