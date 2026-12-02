@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { formatMeasure, pathMetres, ringAreaSqm } from "../../app/features/site-measure.js";
 import { straightRuns } from "../../app/features/site-routes.js";
 import { daytimeRainMm, rainHelpText, rainLabel, summariseForecast, asksAboutRain, forecastUrl } from "../../app/features/site-weather.js";
-import { lotBox, pickScene, searchBody } from "../../app/features/site-satellite.js";
+import { COPERNICUS_CREDIT, lotBox, pickScene, searchBody } from "../../app/features/site-satellite.js";
 import { imageryTileAt } from "../../app/features/qld-globe.js";
 
 const square = [
@@ -76,6 +76,7 @@ test("Sentinel search uses the lot box and the newest clear scene", () => {
   ]});
   assert.equal(scene.id, "new");
   assert.equal(scene.datetime, "2026-11-09");
+  assert.equal(COPERNICUS_CREDIT, "Contains modified Copernicus Sentinel data");
   assert.match(imageryTileAt(-27.677817, 152.759898, 18), /LatestStateProgram_AllUsers\/ImageServer\/tile\/18\//);
 });
 
@@ -83,7 +84,7 @@ test("the shell is v199 and the new tools are precached, not the tile hosts", ()
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
   const help = readFileSync(new URL("../../app/features/help.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v203-completed-note/);
+  assert.match(sw, /callup-shell-v207-weather-onsite/);
   for (const file of ["site-measure.js", "site-routes.js", "site-weather.js", "site-satellite.js"]) {
     assert.match(sw, new RegExp("features/" + file.replace(".", "\\.")));
   }
@@ -93,4 +94,8 @@ test("the shell is v199 and the new tools are precached, not the tile hosts", ()
   assert.match(app, /aerialThumbHtml/);
   assert.match(help, /asksAboutRain/);
   assert.match(help, /not by helperAsk/);
+  assert.match(app, /No recent clear Weather onsite scene for this lot\./);
+  assert.match(app, /Weather onsite \$\{scene\.datetime\} · \$\{scene\.cloud\}% cloud\. \$\{COPERNICUS_CREDIT\}\./);
+  assert.match(app, /Weather onsite is unavailable\. The aerial photo is still there\./);
+  assert.doesNotMatch(app, /Latest Sentinel-2|Sentinel-2 \$\{scene|Sentinel-2 is unavailable|No recent clear Sentinel-2/);
 });

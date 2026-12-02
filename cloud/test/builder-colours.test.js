@@ -102,9 +102,9 @@ test("the legend names builders and does not carry a price", () => {
 });
 
 test("the board, the job list, my jobs and the crew map use the colour, and status marks stay", () => {
-  assert.match(sw, /callup-shell-v203-completed-note/);
+  assert.match(sw, /callup-shell-v207-weather-onsite/);
   assert.match(sw, /features\/builder-colours\.js/);
-  assert.match(app, /callup-shell-v203-completed-note/);
+  assert.match(app, /callup-shell-v207-weather-onsite/);
   const chip = app.slice(app.indexOf("function dispatchChip"), app.indexOf("function inviteDisplayNow"));
   assert.match(chip, /builderTone\(builderNameOf\(j\)\)/);
   assert.match(chip, /past-finish/);

@@ -174,6 +174,9 @@ test("only the office gets the check panel, and crew stay on the existing direct
   assert.match(panel, /Drag the pin to the gate/);
   assert.match(panel, /Access note/);
   assert.match(panel, /Mark tip \/ stockpile/);
+  assert.match(panel, /data-qld-sentinel>Weather onsite</);
+  assert.match(panel, /alt="Weather onsite preview"/);
+  assert.doesNotMatch(panel, /Latest Sentinel-2/);
   assert.match(panel, /Property boundaries/);
   assert.match(panel, /QLD aerial imagery/);
   assert.match(panel, /Contours/);
@@ -192,7 +195,7 @@ test("only the office gets the check panel, and crew stay on the existing direct
   assert.match(app, /function confirmQldJob/);
   assert.match(app, /shouldAutoVerify\(j, data\.address\)/);
   assert.match(app, /data-qld-layer/);
-  assert.match(sw, /callup-shell-v203-completed-note/);
+  assert.match(sw, /callup-shell-v207-weather-onsite/);
   assert.match(sw, /features\/qld-globe\.js/);
   assert.doesNotMatch(sw, /spatial-gis|spatial-img|qldglobe|openstreetmap/i);
   assert.match(sw, /if \(!sameOrigin && !sdk\) return/);

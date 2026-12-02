@@ -1,3 +1,13 @@
+## Weather onsite label (v207)
+
+Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.
+
+The job site tools button that loads the latest scene is labelled Weather onsite. The preview alt text and the status lines that titled that tool Sentinel-2 use the same label. The Copernicus credit on a loaded scene is unchanged. The scene request is unchanged.
+
+Service worker for this change is `callup-shell-v207-weather-onsite`.
+
+No rules change. No functions deploy. No index change.
+
 ## Completed note on the dispatch week board (v203)
 
 Not deployed. Do not deploy from this branch. Do not merge it from the agent. Nothing here writes to production.

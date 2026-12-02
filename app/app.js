@@ -261,7 +261,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v203-completed-note";
+let SHELL_VERSION = "callup-shell-v207-weather-onsite";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -6408,11 +6408,11 @@ function bindSiteTools(form) {
         if (!res.ok) throw new Error("stac");
         const scene = pickScene(await res.json());
         const img = panel.querySelector("[data-qld-sentinel-img]");
-        if (!scene || !scene.preview) { if (tool) tool.textContent = "No recent clear Sentinel-2 scene for this lot."; return; }
+        if (!scene || !scene.preview) { if (tool) tool.textContent = "No recent clear Weather onsite scene for this lot."; return; }
         if (img) { img.hidden = false; img.src = scene.preview; }
-        if (tool) tool.textContent = `Sentinel-2 ${scene.datetime} · ${scene.cloud}% cloud. ${COPERNICUS_CREDIT}.`;
+        if (tool) tool.textContent = `Weather onsite ${scene.datetime} · ${scene.cloud}% cloud. ${COPERNICUS_CREDIT}.`;
       } catch {
-        if (tool) tool.textContent = "Sentinel-2 is unavailable. The aerial photo is still there.";
+        if (tool) tool.textContent = "Weather onsite is unavailable. The aerial photo is still there.";
       } finally { satBtn.disabled = false; }
     };
   }
