@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolveMembership, planJobPhotoMirrors } from "../../app/features/cloud-storage.js";
 import { stampExpiresAfter } from "../../app/features/photo-gallery.js";
+import { createHash } from "node:crypto";
 import {
   canRestorePhotos, planPhotoRestore, restoreExpiresAfter, restoreImageKind, restoreLogText, freshPhotoId,
+  prepareRestoredFile, restoreObjectId, restoreOutcomeToast, RESTORE_MIN_BYTES,
 } from "../../app/features/photo-restore.js";
 
 const adminMembership = resolveMembership({
@@ -142,7 +144,7 @@ test("the diary line names the admin and the count", () => {
   assert.equal(restoreLogText(0, ""), "Photos restored (0) by admin");
 });
 
-test("the Photos tab shows restore only for an admin, and the upload leaves bytes and existing objects alone", () => {
+test("the Photos tab shows restore only for an admin, and a size mismatch is overwritten", () => {
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const at = app.indexOf('id="emailph"');
@@ -151,13 +153,24 @@ test("the Photos tab shows restore only for an admin, and the upload leaves byte
   assert.match(photos, /canRestorePhotos\(me, ui\.companyRecord\) && !ui\.myJobs/);
   const upload = app.slice(app.indexOf("async function uploadRestoredPhotos"), app.indexOf("function restorePhotos"));
   const picker = app.slice(app.indexOf("function restorePhotos"), app.indexOf("function recordPhotosCaptured"));
-  assert.match(picker, /restoreImageKind\(head\)/);
-  assert.match(picker, /file\.slice\(0, 16\)/);
+  const uploadFn = app.slice(app.indexOf("function uploadJobPhoto"), app.indexOf("function photoFailReason"));
+  assert.ok(picker.indexOf("prepareRestoredFile(file)") < picker.indexOf("inp.remove()"));
+  assert.match(picker, /uploadRestoredPhotos\(j, accepted, rejected\)/);
+  assert.doesNotMatch(picker, /toast\(/);
   assert.match(upload, /uploadJobPhoto\(target, file\)/);
   assert.ok(upload.indexOf("getMetadata") < upload.indexOf("uploadJobPhoto"));
+  assert.ok(upload.lastIndexOf("getMetadata") > upload.indexOf("uploadJobPhoto"));
+  assert.match(upload, /Number\(meta\.size\) === file\.size/);
+  assert.match(upload, /Number\(saved\.size\) !== file\.size/);
+  assert.match(upload, /existing\.delete\(id\)/);
   assert.match(upload, /storage\/object-not-found/);
   assert.match(upload, /restoreLogText\(uploaded\.length, me && me\.name\)/);
   assert.match(upload, /reservedNames: existing/);
+  assert.match(upload, /const outcome = restoreOutcomeToast\(/);
+  assert.match(upload, /toast\(`Photos restored, but the diary was not updated: \$\{e\.code \|\| e\.message\}\. \$\{outcome\}`\)/);
+  assert.ok(upload.lastIndexOf("toast(outcome)") > upload.lastIndexOf("uploadJobPhoto"));
+  assert.match(uploadFn, /!\(file instanceof Blob\)/);
+  assert.match(uploadFn, /file\.size >= 64/);
   assert.doesNotMatch(upload + picker, /stampPhoto|createImageBitmap|toBlob|compressImageBlob|emailDialog|decidePhotoEmail|enqueueUpload|photosEmailed|updateMetadata|deleteObject/);
   assert.match(sw, /callup-shell-v213-qld-street-no/);
   assert.match(sw, /features\/photo-restore\.js/);
@@ -174,4 +187,81 @@ test("the Photos tab shows restore only for an admin, and the upload leaves byte
   assert.match(rules, /allow create, update: if canSeeJob\(tenantId, jobId\) && jobPhotoFile\(tenantId, jobId\)/);
   const see = rules.slice(rules.indexOf("function accountCanSee"), rules.indexOf("function canSeeJob"));
   assert.match(see, /role == "admin"/);
+});
+
+function jpegBytes(n = 80) {
+  const bytes = new Uint8Array(n);
+  bytes[0] = 0xff; bytes[1] = 0xd8; bytes[2] = 0xff; bytes[3] = 0xe0;
+  bytes[n - 1] = 0xd9;
+  return bytes;
+}
+
+test("a missing upload part is the 9-byte word undefined, and restore will not upload it", async () => {
+  assert.equal(RESTORE_MIN_BYTES, 64);
+  const missing = new Blob([undefined]);
+  assert.equal(missing.size, 9);
+  assert.equal(await missing.text(), "undefined");
+  const bogus = new File([undefined], "site.jpg", { type: "image/jpeg" });
+  assert.equal(bogus.size, 9);
+  assert.equal(bogus.type, "image/jpeg");
+  assert.equal(await prepareRestoredFile(bogus), null);
+  assert.equal(await prepareRestoredFile(undefined), null);
+  assert.equal(await prepareRestoredFile({ name: "site.jpg", size: 9, type: "image/jpeg" }), null);
+  const revoked = {
+    name: "site.jpg", size: 80, type: "image/jpeg",
+    arrayBuffer() { return Promise.reject(new Error("NotReadableError")); },
+  };
+  assert.equal(await prepareRestoredFile(revoked), null);
+  const shortRead = {
+    name: "site.jpg", size: 80, type: "image/jpeg",
+    arrayBuffer() { return Promise.resolve(jpegBytes(9).buffer); },
+  };
+  assert.equal(await prepareRestoredFile(shortRead), null);
+  const heic = new Uint8Array(80);
+  heic.set([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63]);
+  assert.equal(await prepareRestoredFile(new File([heic], "phone.heic", { type: "image/heic" })), null);
+});
+
+test("the restore object name is p plus the first 16 hex of SHA-256, and the bytes are copied", async () => {
+  const bytes = jpegBytes(90);
+  const file = new File([bytes], "Yard.jpg", { type: "image/jpeg" });
+  const prepared = await prepareRestoredFile(file);
+  const again = await prepareRestoredFile(file);
+  const hex = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+  assert.equal(prepared.photoId, "p" + hex);
+  assert.equal(again.photoId, prepared.photoId);
+  assert.equal(prepared.kind, "image/jpeg");
+  assert.equal(prepared.name, "Yard.jpg");
+  assert.equal(prepared.file instanceof Blob, true);
+  assert.equal(prepared.file.size, 90);
+  assert.equal(prepared.file.type, "image/jpeg");
+  assert.deepEqual(new Uint8Array(await prepared.file.arrayBuffer()), bytes);
+  assert.equal(await restoreObjectId(bytes), prepared.photoId);
+  const plan = planPhotoRestore({
+    membership: adminMembership, job: completed, now: later, actor: adminActor,
+    files: [{ name: prepared.name, type: prepared.kind, size: prepared.file.size, photoId: prepared.photoId }],
+  });
+  assert.equal(plan.ok, true);
+  assert.equal(plan.uploads[0].path, `tenants/heartwood/jobs/job1/photos/${prepared.photoId}`);
+  const repeat = planPhotoRestore({
+    membership: adminMembership, job: completed, now: later, actor: adminActor,
+    reservedNames: new Set([prepared.photoId]),
+    files: [{ name: prepared.name, type: prepared.kind, size: prepared.file.size, photoId: prepared.photoId }],
+  });
+  assert.equal(repeat.uploads.length, 0);
+  assert.equal(repeat.skipped[0].reason, "exists");
+});
+
+test("the restore toast names failed files and is not replaced by a success line", () => {
+  assert.equal(
+    restoreOutcomeToast({ uploaded: 2, failed: [{ name: "site.jpg", detail: "saved 9 bytes" }], skipped: 1 }),
+    "Restored 2. Could not restore site.jpg (saved 9 bytes).",
+  );
+  assert.equal(
+    restoreOutcomeToast({ uploaded: 0, failed: [{ name: "a.jpg" }, { name: "b.png", detail: "file could not be read as a JPEG, PNG or WebP" }] }),
+    "Couldn't restore a.jpg, b.png (file could not be read as a JPEG, PNG or WebP). Existing photos were left as they are.",
+  );
+  assert.equal(restoreOutcomeToast({ uploaded: 0, failed: [], skipped: 3 }), "Those photos are already on the job. Existing photos were left as they are.");
+  assert.equal(restoreOutcomeToast({ uploaded: 1, failed: [] }), "Restored 1 photo.");
+  assert.equal(restoreOutcomeToast({ uploaded: 4, failed: [] }), "Restored 4 photos.");
 });

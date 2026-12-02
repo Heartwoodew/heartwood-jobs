@@ -33,11 +33,15 @@ export function buildJobGallery({ membership, job, listing, now } = {}) {
   }
   photos.sort((a, b) => String(b.timeCreated || "").localeCompare(String(a.timeCreated || "")) || a.name.localeCompare(b.name));
   const expiry = operationalExpiresAfter(job, now || new Date());
+  const unreadableHidden = hidden.filter(h => h && h.reason === "empty-file").length;
+  const isAdmin = !!(membership && (membership.rulesAdmin || membership.role === "admin"));
   return {
     ok: true,
     prefix: prefix.prefix,
     photos,
     hidden,
+    unreadableHidden,
+    unreadableNote: isAdmin ? unreadablePhotosNote(unreadableHidden) : "",
     expiresAfter: expiry.expiresAfter,
     anchorKind: expiry.anchorKind,
     schedulingApproved: SCHEDULING_APPROVED === true,
@@ -146,6 +150,13 @@ export function photoBytesVerdict(input) {
   return { ok: false, code: "photo-notimage", kind: seen.kind };
 }
 
+/** Admin gallery line. Crew do not see it. Empty when nothing was hidden. */
+export function unreadablePhotosNote(count) {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  if (!n) return "";
+  return n === 1 ? "1 unreadable photo hidden" : `${n} unreadable photos hidden`;
+}
+
 /** Empty cloud list. The emailed count is history, not a promise of thumbnails. */
 export function cloudEmptyCopy(emailedCount) {
   const n = Number(emailedCount) || 0;
@@ -169,10 +180,13 @@ export function photoGridHtml({ photos, retentionText } = {}) {
   return `${note}<div class="pgrid" data-photo-grid="1">${cells}</div>`;
 }
 
-export function photoSlotHtml({ jobId, status, count, role = "both", variant, iconHtml, error, emailedCount, photos, retentionText } = {}) {
+export function photoSlotHtml({ jobId, status, count, role = "both", variant, iconHtml, error, emailedCount, photos, retentionText, unreadableNote } = {}) {
   const id = esc(jobId || "");
   const n = Number(count) || 0;
   const cloud = role === "cloud";
+  const hiddenNote = cloud && unreadableNote
+    ? `<p class="muted sub" data-unreadable-hidden="1">${esc(unreadableNote)}</p>`
+    : "";
   const grid = cloud ? photoGridHtml({ photos, retentionText }) : "";
   const button = !cloud && status === "ready" && n > 0
     ? `<button type="button" class="${variant === "sm" ? "sm-btn viewphotos" : "viewphotos"}" data-viewphotos="${id}" aria-label="View cloud photos">${iconHtml || ""}<span>Photos (${n})</span></button>`
@@ -191,7 +205,7 @@ export function photoSlotHtml({ jobId, status, count, role = "both", variant, ic
     statusHtml = `<span data-photos-state="${n > 0 ? "ready" : "empty"}" hidden></span>`;
   }
   if (role === "status") return statusHtml;
-  if (role === "cloud") return grid + statusHtml;
+  if (role === "cloud") return hiddenNote + grid + statusHtml;
   return statusHtml + button;
 }
 
