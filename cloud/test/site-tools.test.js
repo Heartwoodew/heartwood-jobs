@@ -92,6 +92,9 @@ test("the shell is v199 and the new tools are precached, not the tile hosts", ()
   assert.match(app, /id="dayruns"/);
   assert.match(app, /data-qld-measure/);
   assert.match(app, /aerialThumbHtml/);
+  assert.match(app, /function jobTabList\(site\)/);
+  assert.match(app, /data-jtab="site"/);
+  assert.doesNotMatch(app.slice(app.indexOf("function renderOpDetail"), app.indexOf("const logEntry")), /data-qld-3d|drawTerrain/);
   assert.match(help, /asksAboutRain/);
   assert.match(help, /not by helperAsk/);
   assert.match(app, /No recent clear Weather onsite scene for this lot\./);
