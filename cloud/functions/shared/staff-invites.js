@@ -557,7 +557,8 @@ export function inviteEmailLine(status) {
 
 const PROTECTED_STAFF = new Set([ALEX_UID, PATRICK_UID, "38SU5waAy4f9UI9N6JTqDMaYpQg2"]);
 
-export function staffViewHtml(invites, { now = new Date(), error = "", origin = HEARTWOOD_APP_ORIGIN, emailStatus = null, roles = SUPERVISOR_INVITE_ROLES, titles = null, logins = null, companyId = "", loginsNote = "", resetPasswords = false, viewerUid = "", remindGps = false, locations = null, clockOnAdmin = false, clockMutes = null, canRemove = false } = {}) {
+export function staffViewHtml(invites, { now = new Date(), error = "", origin = HEARTWOOD_APP_ORIGIN, emailStatus = null, roles = SUPERVISOR_INVITE_ROLES, titles = null, logins = null, companyId = "", loginsNote = "", resetPasswords = false, viewerUid = "", remindGps = false, locations = null, clockOnAdmin = false, clockMutes = null, canRemove = false, labels = null } = {}) {
+  const words = { title: "Staff", invite: "Invite staff", empty: "No staff yet.", removed: "Removed staff", ...(labels || {}) };
   const offer = INVITE_ROLES.filter(r => (roles || []).includes(r));
   const titleRows = (Array.isArray(titles) ? titles : []).filter(t => t && offer.includes(t.level) && t.name && t.id);
   const rows = mergeStaffRoster(logins || [], invites || [], { now, companyId });
@@ -599,10 +600,10 @@ export function staffViewHtml(invites, { now = new Date(), error = "", origin = 
     </article>`;
   }).join("");
   const note = String(loginsNote || "").trim();
-  return `<div class="sm-head"><h1>Staff</h1></div>
+  return `<div class="sm-head"><h1>${esc(words.title)}</h1></div>
     <p class="sub invite-note">Everyone with a login or an invite is listed once. Invite a ${offer.map(r => roleLabel(r).toLowerCase()).join(", ").replace(/, ([^,]*)$/, " or $1")}. Labourers and operators see their own jobs and no dollar amounts. They set their own password from the link. ${origin !== HEARTWOOD_APP_ORIGIN ? "CallUp emails them the link. Each pending invite says whether the email went out; you can always copy the link and send it yourself." : "Mail is not sent from this screen."}</p>
     <form id="invitef" class="card invitef" autocomplete="off">
-      <h2>Invite staff</h2>
+      <h2>${esc(words.invite)}</h2>
       <label>Name<input name="name" required maxlength="80" autocomplete="name"></label>
       <label>Email<input name="email" type="email" required maxlength="120" autocomplete="off" inputmode="email"></label>
       ${titleRows.length ? `<label>Job title<select name="jobTitle">${titleRows.map((t, i) => `<option value="${esc(t.id)}" data-level="${esc(t.level)}" data-name="${esc(t.name)}"${t.level === "operator" && !titleRows.slice(0, i).some(x => x.level === "operator") ? " selected" : ""}>${esc(t.name)} · ${esc(roleLabel(t.level))}</option>`).join("")}</select></label>
@@ -614,11 +615,11 @@ export function staffViewHtml(invites, { now = new Date(), error = "", origin = 
       <p id="inviteerr" class="err">${esc(error ? inviteFailureText(error) : "")}</p>
     </form>
     ${note ? `<p class="sub">${esc(note)}</p>` : ""}
-    <div class="invitelist">${cards || `<p class="muted">No staff yet.</p>`}</div>
-    ${canRemove === true ? removedStaffHtml(logins, companyId) : ""}`;
+    <div class="invitelist">${cards || `<p class="muted">${esc(words.empty)}</p>`}</div>
+    ${canRemove === true ? removedStaffHtml(logins, companyId, words.removed) : ""}`;
 }
 
-function removedStaffHtml(logins, companyId) {
+function removedStaffHtml(logins, companyId, heading = "Removed staff") {
   const want = String(companyId || "").trim();
   const rows = (logins || []).filter(row => row && row.removedAt && row.uid && (!want || rosterCompanyId(row) === want));
   rows.sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "en"));
@@ -630,7 +631,7 @@ function removedStaffHtml(logins, companyId) {
       </div>
       <div class="inviteacts"><button type="button" data-staff-restore="${esc(row.uid)}" data-restore-name="${esc(row.name || "Staff")}">Add back</button></div>
     </article>`).join("");
-  return `<h2>Removed staff</h2>
+  return `<h2>${esc(heading)}</h2>
     <p class="sub">These people can't open this company. Their past timesheets, jobs, photos, receipts and leave stay on record.</p>
     <div class="invitelist">${cards || `<p class="muted">No one has been removed.</p>`}</div>`;
 }

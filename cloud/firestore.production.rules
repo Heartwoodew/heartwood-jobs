@@ -3825,6 +3825,58 @@ service cloud.firestore {
       allow get, list: if jcAdmin(resource.data.companyId);
       allow create, update, delete: if false;
     }
+    // END JOB CLEANUP RULES
+
+    // Civil Foreman records. One company collection. Rates are a separate
+    // collection so crew cannot read them. No invoice or quote amounts.
+    match /companies/{companyId}/foreman/{docId} {
+      function foremanMember() {
+        return signedIn()
+          && companyId == callerCompany()
+          && companyOpen(companyId)
+          && hasProfile()
+          && profile().get("removedAt", null) == null;
+      }
+      function foremanOffice() {
+        return foremanMember() && (
+          profile().get("role", "") in ["admin", "manager", "supervisor"]
+          || (companyId == "heartwood" && isAdmin())
+        );
+      }
+      function foremanShape(d) {
+        return d.companyId == companyId
+          && d.kind is string
+          && d.kind.size() > 0
+          && d.kind.size() <= 24
+          && !d.keys().hasAny(["invoiceAmount", "quoteAmount", "poAmount", "xeroCheck", "hourly", "day"]);
+      }
+      allow read: if foremanMember();
+      allow create, update: if foremanOffice() && foremanShape(docData());
+      allow create, update: if foremanMember()
+        && foremanShape(docData())
+        && docData().kind in ["signon", "quiz", "plant", "hazard", "qa", "toolbox", "hazardReport"]
+        && docData().uid == request.auth.uid;
+      allow delete: if foremanOffice();
+    }
+    match /companies/{companyId}/foremanRates/{docId} {
+      function ratesOffice() {
+        return signedIn()
+          && companyId == callerCompany()
+          && companyOpen(companyId)
+          && hasProfile()
+          && profile().get("removedAt", null) == null
+          && (
+            profile().get("role", "") in ["admin", "manager", "supervisor"]
+            || (companyId == "heartwood" && isAdmin())
+          );
+      }
+      allow read: if ratesOffice();
+      allow create, update: if ratesOffice()
+        && docData().kind == "rates"
+        && docData().companyId == companyId
+        && !docData().keys().hasAny(["invoiceAmount", "quoteAmount", "poAmount", "xeroCheck"]);
+      allow delete: if ratesOffice();
+    }
 // END JOB CLEANUP RULES
   }
 }

@@ -25,6 +25,22 @@ import {
 } from "./features/dispatch-drag.js";
 import { completionNoteText } from "./features/completed-note.js";
 import { jobberChipHtml, jobberStatusPatch } from "./features/jobber-complete.js";
+import {
+  civilNavHidden, civilOnlyHidden, civilNavLabel, civilViewAllowed, showHomeCrewMap, showReadyToInvoice,
+  showClientBadges, invoiceAutomationAllowed, chatPushAllowed, navTopFor, navGroupsFor, readCivilEnabled,
+} from "./features/civil-mode.js";
+import {
+  guideHomeHtml, guideTopicHtml, calcsHomeHtml, weatherHomeHtml, weatherPageHtml, alertStripHtml, qaPageHtml,
+  quizHtml, civilClientFieldHtml, directorySectionHtml, safetyPageHtml, swmsAwaitingHtml, CHOICE_CARDS_EXPORT, FLASH_CARDS_EXPORT,
+} from "./features/civil-screens.js";
+import { bindGuide, bindCalcs, bindQuiz, bindDirectory, bindSafety, qaFieldHtml } from "./features/civil-bind.js";
+import { forecastUrl as openMeteoUrl, parseOpenMeteoDaily } from "./features/foreman/weather.js";
+import { selectRadarFrames, radarTileUrl, initialFrameIndex, formatRadarTime } from "./features/foreman/radar.js";
+import { sanitizeDirectory, sanitizeRates, sanitizeCrewProfile, ticketAlerts, subcontractorAlerts, personKind } from "./features/foreman-people.js";
+import { foremanBoardRows, jobOnRow, describeRow, allocationFlag, reassignBoard, chipAssigneeNote } from "./features/foreman-dispatch.js";
+import { sanitizeQaRecord, qaCsv, qaPrintHtml, qaSummary, logById } from "./features/foreman-qa.js";
+import { recordQuizAnswer } from "./features/foreman/quiz-score.js";
+import { sanitizeSwmsDoc, sanitizePermit } from "./features/civil-safety.js";
 import { buildEmailEntry, emailIsMoney, emailSummaryHtml, emailsSectionHtml } from "./features/job-emails.js";
 import { installRouteOrder, orderJobsForRun, runSheetId, geoPatch, geocodeAddress, resolveConfig, setRouteDepot } from "./features/route-order.js";
 import {
@@ -271,7 +287,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v210-jobber-complete";
+let SHELL_VERSION = "callup-shell-v211-civil-foreman";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -817,6 +833,7 @@ async function beginDeferredStartup() {
   watchPrestartNotices();
   watchLocationNotice();
   watchTake5Flag();
+  watchCivilMode();
   warmUpcoming(jobs).catch(() => {});
   loadTradeSetup(ui.companyRecord || { companyId: myCompanyId() }).catch(() => {});
   flushOffline().catch(() => {});
@@ -1455,26 +1472,29 @@ function ensureClientColours() {
   }).catch(() => { ui.clientsLoading = false; });
 }
 function dispatchChip(j, slot) {
-  const away = assignmentWarning(ui.leave || [], j.date, leavePeople(namesOf(j)));
+  const away = civilOn() ? "" : assignmentWarning(ui.leave || [], j.date, leavePeople(namesOf(j)));
   const time = slot ? slot.time : (j.time || "");
   const est = slot ? formatEstimate(slot.estHours) : "";
   const late = slot && slot.pastFinish;
   const locked = dragBlockReason(j);
   const span = blockDays(j);
   const q = queueOf(j);
-  const tone = builderTone(builderNameOf(j));
-  const why = slot && slot.estSource === "quote" ? "Hours from the quote" : slot && slot.estSource === "history" ? "Median clocked time for this kind of job" : "Default for this kind of job";
-  const hold = locked === "invoiced" ? "Invoiced jobs can't be moved" : locked === "completed" ? "Completed jobs can't be moved" : "Drag to another day, time or person";
+  const tone = civilOn() || !showClientBadges(civilOn()) ? { cls: "", attr: "" } : builderTone(builderNameOf(j));
+  const why = civilOn() ? "Planned hours" : slot && slot.estSource === "quote" ? "Hours from the quote" : slot && slot.estSource === "history" ? "Median clocked time for this kind of job" : "Default for this kind of job";
+  const hold = locked === "invoiced" ? (civilOn() ? "This job is locked and can't be moved" : "Invoiced jobs can't be moved") : locked === "completed" ? "Completed jobs can't be moved" : "Drag to another day, time or person";
   const finished = q === "Completed";
   // Same money gate as the rest of the app. Crew cannot open this board; a note still drops prices unless canSeeMoney().
-  const note = finished ? completionNoteText(j, { showMoney: canSeeMoney() }) : "";
-  const mark = finished ? "" : q === "Quote" ? `<span class="bstat quote">Quote</span>` : "";
+  const note = finished && !civilOn() ? completionNoteText(j, { showMoney: canSeeMoney() }) : "";
+  const mark = finished || civilOn() ? "" : q === "Quote" ? `<span class="bstat quote">Quote</span>` : "";
   const doneTop = finished ? `<div class="ptop"><span class="bstat done qpill completed">✔ Completed</span></div>` : "";
   const noteHtml = note ? `<div class="dnote" title="${esc(note)}">${esc(note)}</div>` : "";
-  const jobberChip = jobberChipHtml(j, { office: canSeeMoney() });
-  const mailSum = emailSum(j);
-  return `<div class="dchip ${QCLS[q]} t-${j.type} ${tone.cls} ${finished ? "completed" : ""} ${j.status === "In progress" ? "inprog" : ""} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-time="${esc(time)}" title="${esc(j.client)} – ${esc(j.description)}${est ? " · " + esc(est) : ""}${note ? " · " + esc(note) : ""}${late ? " · Runs past finish time" : ""}${away ? " · " + away : ""} · ${esc(hold)}">${doneTop}${ipTop(j, "sm")}
-      <b>${esc(time)}</b> ${esc((j.address || "").split(",")[0])}${mark}${noteHtml}${jobberChip}${mailSum}<div class="sub"><span class="est" title="${esc(why)}">${esc(est)}</span>${esc(jobTypeText(j) || TYPES[j.type] || "")} · #${esc(jobNo(j))}${span > 1 ? ` · ${span}-day block` : ""} ${dumpedWeightChipHtml(j, esc)}</div>${late ? `<div class="sub past-finish">Runs past finish time</div>` : ""}</div>`;
+  const jobberChip = civilOn() ? "" : jobberChipHtml(j, { office: canSeeMoney() });
+  const mailSum = civilOn() ? "" : emailSum(j);
+  const crewNote = civilOn() ? chipAssigneeNote(j, foremanRows()) : { notes: [], expired: false };
+  const crewHtml = crewNote.notes.length ? `<div class="sub">${crewNote.notes.map(line => esc(line)).join("<br>")}</div>` : "";
+  const flagHtml = crewNote.expired ? `<div class="qpill q-alert">Expired ticket or insurance</div>` : "";
+  return `<div class="dchip ${QCLS[q]} t-${j.type} ${tone.cls} ${finished ? "completed" : ""} ${j.status === "In progress" ? "inprog" : ""} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""} ${crewNote.expired ? "expired-alloc" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-time="${esc(time)}" title="${esc(civilOn() ? (j.address || "") : j.client)} – ${esc(j.description)}${est ? " · " + esc(est) : ""}${note ? " · " + esc(note) : ""}${late ? " · Runs past finish time" : ""}${away ? " · " + away : ""} · ${esc(hold)}">${doneTop}${ipTop(j, "sm")}
+      <b>${esc(time)}</b> ${esc((j.address || "").split(",")[0])}${mark}${noteHtml}${jobberChip}${mailSum}${crewHtml}${flagHtml}<div class="sub"><span class="est" title="${esc(why)}">${esc(est)}</span>${esc(jobTypeText(j) || TYPES[j.type] || "")} · #${esc(jobNo(j))}${span > 1 ? ` · ${span}-day block` : ""} ${civilOn() ? "" : dumpedWeightChipHtml(j, esc)}</div>${late ? `<div class="sub past-finish">Runs past finish time</div>` : ""}</div>`;
 }
 function inviteDisplayNow() {
   return window.HW_TODAY ? new Date(window.HW_TODAY + "T12:00:00+10:00") : new Date();
@@ -2019,7 +2039,8 @@ function settingsView() {
     + rates + perfSet + PUSH.panelHtml()
     + dispatchSettingsHtml(dispatchSettingsNow(), { canEdit: canEditTitles() })
     + `<section class="pad"><h3>Support</h3><p class="sub">Send a note to CallUp. Anyone signed in can raise a ticket.</p><button type="button" class="sm-btn" data-raise-ticket>Raise ticket</button></section>`
-    + phoneErrors;
+    + phoneErrors
+    + (me && me.role === "admin" ? `<section class="pad" id="civilset"><h3>Civil Foreman</h3><p class="sub">For a civil foreman company. Hides invoicing, quotes, inbox, job email, clients, leave, capacity and team chat. Staff is labelled Subcontractors. Turn it off to bring those screens back. The dispatch board stays.</p><form id="civilform"><label class="ck"><input type="checkbox" name="enabled"${ui.civilForeman === true ? " checked" : ""}> Use Civil Foreman mode</label><button class="primary" type="submit">Save mode</button></form></section>` : "");
 }
 async function saveDispatchForm(form) {
   if (!canEditTitles()) { toast("An admin or a manager can change dispatch times."); return; }
@@ -2132,6 +2153,20 @@ function bindSettings(A) {
   };
   const dispatchForm = A.querySelector("#dispatchform");
   if (dispatchForm) dispatchForm.onsubmit = ev => { ev.preventDefault(); saveDispatchForm(dispatchForm); };
+  const civilForm = A.querySelector("#civilform");
+  if (civilForm) civilForm.onsubmit = async ev => {
+    ev.preventDefault();
+    if (!me || me.role !== "admin") { toast("An admin turns Civil Foreman mode on."); return; }
+    const enabled = !!(civilForm.enabled && civilForm.enabled.checked);
+    try {
+      await setDoc(doc(db, "companies", myCompanyId(), "foreman", "settings"), {
+        kind: "settings", companyId: myCompanyId(), enabled, updatedBy: me.uid, updatedAt: serverTimestamp(),
+      }, { merge: true });
+      ui.civilForeman = enabled;
+      toast(enabled ? "Civil Foreman mode is on" : "Civil Foreman mode is off");
+      renderAdmin();
+    } catch (e) { toast("Not saved: " + (e.code || e.message)); }
+  };
   const rb = A.querySelector("#setrates");
   if (rb) rb.onclick = () => QG && QG.openRatesEditor();
   const sub = A.querySelector("#billsub");
@@ -2591,7 +2626,8 @@ function queueOf(j) {
 const jobNo = j => j.sm8JobNo ? j.sm8JobNo : companyJobPrefix(orgSettings()) + "-" + String(j.id || "").slice(-4).toUpperCase();
 const firstLine = s => String(s || "").split(/\n|\. /)[0];
 const shortDate = s => s ? new Date(s + "T00:00:00Z").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "Unscheduled";
-const NAV = [["home", "⌂", "Home"], ["compliance", "🚐", "Compliance"], ["prestart", "☑", "Prestart"], ["take5", "✋", "Take 5s"], ["chat", "💬", "Team chat"], ["dispatch", "▦", "Dispatch Board"], ["capacity", "▦", "Capacity"], ["jobs", "☰", "Jobs"], ["unscheduled", "◷", "Unscheduled"], ["quotes", "✎", "Quotes"], ["completed", "✔", "Completed"], ["cleanup", "🧹", "Clean up old jobs"], ["crew", "⌖", "Crew map"], ["eye", "◎", "God's eye"], ["safety", "⚠", "Safety"], ["swms", "📋", "SWMS"], ["clients", "👤", "Clients"], ["subcontract", "⇄", "Subcontract"], ["staff", "👥", "Staff"], ["inbox", "✉", "Inbox"], ["forward", "📨", "Job email"],
+function civilOn() { return ui.civilForeman === true; }
+const NAV = [["home", "⌂", "Home"], ["guide", "📘", "Guide"], ["calcs", "∑", "Calculators"], ["qa", "☑", "QA logs"], ["quiz", "?", "Quiz"], ["weather", "☂", "Weather"], ["compliance", "🚐", "Compliance"], ["prestart", "☑", "Prestart"], ["take5", "✋", "Take 5s"], ["chat", "💬", "Team chat"], ["dispatch", "▦", "Dispatch Board"], ["capacity", "▦", "Capacity"], ["jobs", "☰", "Jobs"], ["unscheduled", "◷", "Unscheduled"], ["quotes", "✎", "Quotes"], ["completed", "✔", "Completed"], ["cleanup", "🧹", "Clean up old jobs"], ["crew", "⌖", "Crew map"], ["eye", "◎", "God's eye"], ["safety", "⚠", "Safety"], ["swms", "📋", "SWMS"], ["clients", "👤", "Clients"], ["subcontract", "⇄", "Subcontract"], ["staff", "👥", "Staff"], ["inbox", "✉", "Inbox"], ["forward", "📨", "Job email"],
   ["invoices", "$", "Invoices"], ["reports", "📈", "Reports", 1], ["myjobs", "👷", "My jobs"], ["timesheet", "⏱", "Timesheet"], ["leave", "🌴", "Leave"], ["claims", "🧾", "Reimbursements"], ["reimb", "💵", "Receipt ledger", 0, 1], ["settings", "⚙", "Company"], ["master", "▣", "Master"]];
 ui.view = "home"; ui.queue = "All"; ui.dview = "week"; ui.wk = 0; ui.q = "";
 const PHONE = matchMedia("(max-width:760px)");
@@ -2605,15 +2641,19 @@ const NAV_LBL = { safety: "Incidents" };
 ui.navCol = (() => { try { return JSON.parse(localStorage.getItem("hwNavCol") || "{}"); } catch { return {}; } })();
 function shell(inner) {
   const cur = NAV.find(n => n[0] === ui.view);
-  const item = k => { const x = NAV.find(n => n[0] === k); if (!x || x[3] || (x[4] && !isOwner()) || (k === "inbox" && !canSeeInbox()) || (k === "forward" && !canForward()) || ((k === "invoices" || k === "cleanup") && (!me || me.role !== "admin")) || (k === "subcontract" && (!me || me.role !== "admin")) || (k === "staff" && !canInvite()) || (k === "quotes" && !canQuote()) || (k === "capacity" && !canSeeCapacity()) || (k === "compliance" && !COMP.canSee()) || (k === "prestart" && !COMP.canPrestart()) || (k === "take5" && !take5EntryVisible({ enabled: ui.take5On !== false })) || (k === "crew" && !canSeeCrewMap(me))) return "";
-    const badge = k === "chat" ? CHAT.badge("staff") : "";
+  const item = k => { const x = NAV.find(n => n[0] === k); if (!x || x[3] || (x[4] && !isOwner()) || civilNavHidden(k, civilOn()) || civilOnlyHidden(k, civilOn()) || (k === "inbox" && !canSeeInbox()) || (k === "forward" && !canForward()) || ((k === "invoices" || k === "cleanup") && (!me || me.role !== "admin")) || (k === "subcontract" && (!me || me.role !== "admin")) || (k === "staff" && !canInvite()) || (k === "quotes" && !canQuote()) || (k === "capacity" && !canSeeCapacity()) || (k === "compliance" && !COMP.canSee()) || (k === "prestart" && !COMP.canPrestart()) || (k === "take5" && !take5EntryVisible({ enabled: ui.take5On !== false })) || (k === "crew" && !canSeeCrewMap(me))) return "";
+    const badge = k === "chat" && chatPushAllowed(civilOn()) ? CHAT.badge("staff") : "";
     if (k === "master" && !(me && me.platformOwner)) return "";
-    return `<button class="sm-nav ${ui.view === k ? "on" : ""}" data-view="${k}" title="${esc(NAV_LBL[k] || x[2])}"><span class="ic">${x[1]}</span><span class="lbl">${esc(NAV_LBL[k] || x[2])}</span>${badge}</button>`; };
+    const label = civilNavLabel(k, NAV_LBL[k] || x[2], civilOn());
+    return `<button class="sm-nav ${ui.view === k ? "on" : ""}" data-view="${k}" title="${esc(label)}"><span class="ic">${x[1]}</span><span class="lbl">${esc(label)}</span>${badge}</button>`; };
   const grp = ([g, ic, n, ks]) => { const has = ks.includes(ui.view), open = has || !ui.navCol[g];
     return `<div class="sm-grp ${open ? "open" : ""} ${has ? "has" : ""}"><button class="sm-gh" data-grp="${g}" aria-expanded="${open}"><span class="ic">${ic}</span><span class="lbl">${n}</span><span class="car">${open ? "▾" : "▸"}</span></button>
       <div class="sm-gi">${ks.map(item).join("")}</div></div>`; };
-  return `${companyViewBanner()}<div class="sm-layout ${ui.navOpen ? "navopen" : ""}"><div class="sm-burgerbar"><button class="sm-burger" id="burger" aria-label="Menu">☰</button><b>${esc(cur ? (NAV_LBL[cur[0]] || cur[2]) : "")}</b></div>
-    <nav class="sm-side">${NAV_TOP.map(item).join("")}${NAV_GROUPS.map(grp).join("")}${NAV_FOOT.map(item).join("")}<button type="button" class="sm-nav" data-raise-ticket title="Raise ticket"><span class="ic">?</span><span class="lbl">Raise ticket</span></button></nav>
+  const top = navTopFor(civilOn(), NAV_TOP);
+  const groups = navGroupsFor(civilOn(), NAV_GROUPS);
+  const title = cur ? civilNavLabel(cur[0], NAV_LBL[cur[0]] || cur[2], civilOn()) : "";
+  return `${companyViewBanner()}<div class="sm-layout ${ui.navOpen ? "navopen" : ""}"><div class="sm-burgerbar"><button class="sm-burger" id="burger" aria-label="Menu">☰</button><b>${esc(title)}</b></div>
+    <nav class="sm-side">${top.map(item).join("")}${groups.map(grp).join("")}${NAV_FOOT.map(item).join("")}<button type="button" class="sm-nav" data-raise-ticket title="Raise ticket"><span class="ic">?</span><span class="lbl">Raise ticket</span></button></nav>
     <section class="sm-main">${bannerSlotHtml()}${inner}</section></div>`;
 }
 // ---- Mixed work: a job whose description lines are different task types (spoil vs backslab vs waterproofing vs clean)
@@ -2728,6 +2768,7 @@ function xcLabel(j) {
 function xcCell(j) { if (!canXero() || queueOf(j) !== "Completed") return "";
   return `<div class="xc">${xcLabel(j)} <button type="button" class="sm-btn xero xc-btn" data-xc="${j.id}" ${j.xeroCheckPending && !(xeroCheckState(j) || {}).stalled ? "disabled" : ""}>${j.xeroCheck ? "Re-check" : "Check Xero"}</button></div>`; }
 async function checkXero(list) {
+  if (!invoiceAutomationAllowed(civilOn())) return;
   if (testCompanyActive()) return holdOutbound("xero", "Xero check was not queued.");
   if (!canXero()) return; list = list.filter(j => queueOf(j) === "Completed" && (!j.xeroCheckPending || (xeroCheckState(j) || {}).stalled));
   if (!list.length) { toast("Already checking."); return; }
@@ -2756,10 +2797,20 @@ function completedView(all) {
     <table class="jt"><thead><tr><th></th><th>Job #</th><th>Client / Site</th><th>Description</th><th>Scheduled</th><th>Staff</th><th>Status</th>${xc ? "<th>Xero</th>" : ""}</tr></thead>
     <tbody>${groupByDate(list).map(([d, js]) => `<tr class="dayhdr"><td colspan="${xc ? 8 : 7}">${esc(d ? dayLabel(d) : "No date")} <span class="cnt">${js.length}</span></td></tr>${js.map(j => xc ? jobRow(j).replace(/<\/tr>$/, `<td>${xcCell(j)}</td></tr>`) : jobRow(j)).join("")}`).join("") || `<tr><td colspan="7" class="muted pad">No ${kind.toLowerCase()} jobs</td></tr>`}</tbody></table>`;
 }
+function dispatchRowName(row) {
+  if (!civilOn() || !row.raw) return esc(row.name);
+  const desc = describeRow(row);
+  const flag = allocationFlag(row);
+  return `<span class="dname-t">${esc(row.name)}</span><div class="sub">${esc(desc.line)}</div>${flag ? `<div class="qpill q-alert">${esc(flag.text)}</div>` : (desc.soon.length ? `<div class="sub">Expires within 30 days</div>` : "")}`;
+}
 function rowsFor(all) {
-  const rows = staff.map(s => ({ key: skey(s), name: label(s.name), raw: s.name }));
-  rows.push({ key: "_none", name: "Unallocated", raw: null });
-  const has = (j, r) => r.raw ? namesOf(j).map(x => x.toLowerCase()).includes(r.raw.toLowerCase()) : !namesOf(j).length;
+  const rows = civilOn()
+    ? foremanRows().map(row => ({ ...row }))
+    : staff.map(s => ({ key: skey(s), name: label(s.name), raw: s.name }));
+  rows.push({ key: "_none", name: "Unallocated", raw: null, warnings: [] });
+  const has = (j, r) => civilOn()
+    ? jobOnRow(r, namesOf(j), j.subcontractorIds || [])
+    : (r.raw ? namesOf(j).map(x => x.toLowerCase()).includes(r.raw.toLowerCase()) : !namesOf(j).length);
   return rows.map(r => ({ ...r, has: j => has(j, r) }));
 }
 function dispatchView(all) {
@@ -2771,7 +2822,7 @@ function dispatchView(all) {
   const sched = all.filter(j => j.date && queueOf(j) !== "Unsuccessful");
   const rows = rowsFor(all);
   const cellAway = (row, day) => {
-    if (!row.raw) return "";
+    if (!row.raw || civilOn()) return "";
     const person = staff.find(s => skey(s) === row.key);
     return cellLeaveText(ui.leave || [], { uid: person && person.uid || "", name: row.raw }, day);
   };
@@ -2782,16 +2833,16 @@ function dispatchView(all) {
   let grid;
   if (ui.dview === "week") {
     grid = `<div class="dgrid" style="grid-template-columns:150px repeat(7,minmax(0,1fr))"><div class="dh"></div>${days.map(d => `<div class="dh ${d === t0 ? "today" : ""}">${shortDate(d)}${canPlanRoute(me) ? `<button type="button" class="sm-btn best-day" data-best-day="${d}">Route</button>` : ""}</div>`).join("")}
-      ${rows.map(r => `<div class="dname">${esc(r.name)}</div>${days.map(d => { const away = cellAway(r, d); return `<div class="dcell drop ${d === t0 ? "today" : ""}" data-date="${d}" data-staff="${esc(r.key)}">
+      ${rows.map(r => `<div class="dname">${dispatchRowName(r)}</div>${days.map(d => { const away = cellAway(r, d); return `<div class="dcell drop ${d === t0 ? "today" : ""}" data-date="${d}" data-staff="${esc(r.key)}">
         ${away ? `<div class="leave-chip">${esc(away)}</div>` : ""}${orderedChips(r, d)}</div>`; }).join("")}`).join("")}</div>`;
   } else {
     const hrs = [...Array(13)].map((_, i) => 6 + i);
     const plans = new Map(rows.map(r => [r.key, rowPlan(r, dayD, sched)]));
     grid = `<div class="dgrid" style="grid-template-columns:150px repeat(13,minmax(0,1fr))"><div class="dh"></div>${hrs.map(h => `<div class="dh">${h > 12 ? h - 12 + "pm" : h + (h === 12 ? "pm" : "am")}</div>`).join("")}
-      ${rows.map(r => `<div class="dname">${esc(r.name)}</div>${hrs.map(h => `<div class="dcell drop" data-date="${dayD}" data-hour="${h}" data-staff="${esc(r.key)}">
+      ${rows.map(r => `<div class="dname">${dispatchRowName(r)}</div>${hrs.map(h => `<div class="dcell drop" data-date="${dayD}" data-hour="${h}" data-staff="${esc(r.key)}">
         ${h === 6 && cellAway(r, dayD) ? `<div class="leave-chip">${esc(cellAway(r, dayD))}</div>` : ""}${(plans.get(r.key) || []).filter(slot => boardHour(slot) === h).map(slot => { const j = sched.find(x => x.id === slot.id); return j ? dispatchChip(j, slot) : ""; }).join("")}</div>`).join("")}`).join("")}</div>`;
   }
-  const leaveBanner = plannerLeaveHtml(ui.leave || [], days, staff.map(s => ({ uid: s.uid || "", name: s.name })));
+  const leaveBanner = civilOn() ? "" : plannerLeaveHtml(ui.leave || [], days, staff.map(s => ({ uid: s.uid || "", name: s.name })));
   const visible = sched.filter(j => days.includes(j.date));
   return `<div class="sm-head"><h1>Dispatch Board</h1>
       <div class="seg"><button data-dv="day" class="${ui.dview === "day" ? "on" : ""}">Day</button><button data-dv="week" class="${ui.dview === "week" ? "on" : ""}">Week</button></div>
@@ -2801,8 +2852,8 @@ function dispatchView(all) {
       ${canPlanRoute(me) && ui.dview === "day" ? `<button type="button" class="sm-btn route-open" id="bestroute">Best route</button>` : ""}
       <button id="new" class="sm-btn primary">+ New Job</button></div>
     ${leaveBanner}
-    ${builderLegend(visible)}
-    <div class="dwrap"><div class="dboard"><p class="touchhint">Tap a job to open it. Press and hold, then drag it. Scrolling still works until the hold starts.</p><div class="dgrid-scroll">${grid}</div><p class="sub muted">Drag a job to another day, time or person (saved straight away). On the day board, the start snaps to 15 minutes. On the week board, a drop between jobs sets the start so that order stays. Completed and invoiced jobs stay put.</p></div>
+    ${showClientBadges(civilOn()) ? builderLegend(visible) : ""}
+    <div class="dwrap"><div class="dboard"><p class="touchhint">Tap a job to open it. Press and hold, then drag it. Scrolling still works until the hold starts.</p><div class="dgrid-scroll">${grid}</div><p class="sub muted">${civilOn() ? "Drag a job onto a crew member or a subcontractor. A row with expired tickets or insurance is flagged, and the allocation still saves. Completed jobs stay put." : "Drag a job to another day, time or person (saved straight away). On the day board, the start snaps to 15 minutes. On the week board, a drop between jobs sets the start so that order stays. Completed and invoiced jobs stay put."}</p></div>
       </div>`;
 }
 function bestPersonSpec(id) {
@@ -6310,8 +6361,16 @@ function crewMapScreen() {
   </div>`;
 }
 function homeCrewCard() {
+  if (!showHomeCrewMap(civilOn())) return "";
   if (homeCrewSlot(me) !== "crew") return "";
   return `<section class="hsec crew-home" aria-label="Crew on the map"><div class="hsec-h">Crew <small>last known</small></div>${crewMapScreen()}</section>`;
+}
+function foremanRows() {
+  return foremanBoardRows(staff, ui.directory || [], ui.crewProfiles || [], todayStr());
+}
+function boardPeople() {
+  if (!civilOn()) return staff.map(s => ({ key: skey(s), name: s.name, raw: s.name, uid: s.uid || "", directoryId: "", personKind: "crew", trade: "", plant: "", warnings: [] }));
+  return foremanRows();
 }
 function jobDetailMapHtml(job) {
   if (!savedPoint(job)) return "";
@@ -7186,7 +7245,7 @@ function attentionHtml(all) {
   const rows = [
     row(unal.length, `job${unal.length === 1 ? "" : "s"} with no one allocated`, "red", unal.slice(0, 15).map(jl).join("")),
     row(incs.length, `open safety incident${incs.length === 1 ? "" : "s"}`, "red", incs.map(r => `<div class="at-j" data-incid="${esc(r.id)}"><b>${esc(r.reportNo || "")}</b> ${esc(r.type || "")} · ${esc(r.location || "")}</div>`).join("")),
-    row(owed.length, `receipt${owed.length === 1 ? "" : "s"} to check / reimburse${dups.length ? ` · <span class="dupw">${dups.length} possible duplicate${dups.length === 1 ? "" : "s"}</span>` : ""}`, dups.length ? "amber" : "", "", "reimb")].join("");
+    row(civilOn() ? 0 : owed.length, `receipt${owed.length === 1 ? "" : "s"} to check / reimburse${dups.length ? ` · <span class="dupw">${dups.length} possible duplicate${dups.length === 1 ? "" : "s"}</span>` : ""}`, dups.length ? "amber" : "", "", "reimb")].join("");
   return `<div class="hsec attn"><div class="hsec-h">Needs attention</div>${rows || `<p class="muted pad">All clear. Nothing needs you right now.</p>`}</div>`;
 }
 function homePlanFor(list) {
@@ -7211,7 +7270,7 @@ function homePlanFor(list) {
 function healthStripHtml(all) {
   if (!me || me.role !== "admin") return "";
   const seen = new Set(), pool = [...all, ...(ui.done || [])].filter(j => !seen.has(j.id) && seen.add(j.id));
-  return healthLineHtml(healthItems({ exports: ui.hxList || [], jobs: pool, xero: canXero() }), esc);
+  return healthLineHtml(healthItems({ exports: ui.hxList || [], jobs: pool, xero: canXero() && invoiceAutomationAllowed(civilOn()) }), esc);
 }
 function homeBody(all, admin, btns) {
   const { live, today, tomorrow, t0, t1 } = homeLists(all, admin);
@@ -7230,10 +7289,10 @@ function homeBody(all, admin, btns) {
     ${js.map(homeRow).join("") || `<p class="muted pad">Nothing booked for ${esc(orgSettings().name)}.</p>`}</div>`;
   return `<div class="home"><div class="hhead"><h1>${greet()}, ${esc(String(me.name || "").split(" ")[0])}</h1><div class="muted">${esc(dayLabel(t0))} · ${esc(orgSettings().name)}</div></div>
     ${admin ? COMP.adminBannerHtml() : ""}${admin ? healthStripHtml(all) : ""}${admin ? cloudExpiryNotice(all) : ""}
-    ${swmsReminderHtml()}${locationNoticeHtml()}${admin ? attentionHtml(all) + homeCrewCard() : `<div class="hbtns opbtns"><button class="hbtn inc" data-inc=""><span class="ic">⚠</span>Report incident</button><button class="hbtn" data-go="swms"><span class="ic">📋</span>SWMS</button></div>`}
-    <div class="hstats hidden">${stat(today.length, "Today", "q-wo")}${stat(ip, "In progress", "ip", admin ? "q-ip" : "")}${admin ? stat(ready, "Ready to invoice", "q-comp", "invoices") + stat(unal, "Unallocated", "q-uns", "dispatch") : stat(tomorrow.length, "Tomorrow", "q-quote")}</div>
+    ${swmsReminderHtml()}${locationNoticeHtml()}${civilOn() ? weatherHomeHtml(ui.forecastDays || []) + alertStripHtml(ui.civilAlerts || []) : ""}${admin ? attentionHtml(all) + (showHomeCrewMap(civilOn()) ? homeCrewCard() : "") : `<div class="hbtns opbtns"><button class="hbtn inc" data-inc=""><span class="ic">⚠</span>Report incident</button><button class="hbtn" data-go="swms"><span class="ic">📋</span>SWMS</button></div>`}
+    <div class="hstats hidden">${stat(today.length, "Today", "q-wo")}${stat(ip, "In progress", "ip", admin ? "q-ip" : "")}${admin ? (showReadyToInvoice(civilOn()) ? stat(ready, "Ready to invoice", "q-comp", "invoices") : "") + stat(unal, "Unallocated", "q-uns", "dispatch") : stat(tomorrow.length, "Tomorrow", "q-quote")}</div>
     <div class="hbtns hidden"><button class="hbtn inc" data-inc=""><span class="ic">⚠</span>Report incident</button>${btns.map(([go, ic, n]) => `<button class="hbtn" data-go="${go}"><span class="ic">${ic}</span>${n}</button>`).join("")}</div>
-    ${builderLegend([...byPlan(today), ...byPlan(tomorrow)])}
+    ${showClientBadges(civilOn()) ? builderLegend([...byPlan(today), ...byPlan(tomorrow)]) : ""}
     ${sec("Today", t0, byPlan(today))}${sec("Tomorrow", t1, byPlan(tomorrow))}${admin ? "" : myIncidentsHtml()}</div>`;
 }
 function homeView(all) {
@@ -7372,6 +7431,179 @@ function watchTake5Flag() {
     perfRefresh();
   }, () => { ui.take5On = true; });
   watchTake5List();
+}
+function watchCivilMode() {
+  if (!me || ui.civilUnsub) return;
+  const companyId = myCompanyId();
+  ui.civilUnsub = onSnapshot(doc(db, "companies", companyId, "foreman", "settings"), snap => {
+    ui.civilForeman = readCivilEnabled(docData(snap));
+    if (ui.civilForeman) watchForemanRecords();
+    if (me.role === "admin" && !ui.myJobs) renderAdmin();
+    else renderOperator();
+  }, () => { ui.civilForeman = false; });
+}
+function watchForemanRecords() {
+  if (ui.foremanUnsub) return;
+  const companyId = myCompanyId();
+  ui.foremanUnsub = onSnapshot(collection(db, "companies", companyId, "foreman"), snap => {
+    const rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    ui.directory = rows.filter(row => row.kind === "directory");
+    ui.crewProfiles = rows.filter(row => row.kind === "crew");
+    ui.qaLogs = rows.filter(row => row.kind === "qa");
+    ui.swmsLibrary = rows.filter(row => row.kind === "swms");
+    ui.civilAlerts = [
+      ...ticketAlerts(ui.crewProfiles.map(row => ({ ...row, name: (staff.find(s => s.uid === row.uid) || {}).name || row.uid })), todayStr()),
+      ...subcontractorAlerts(ui.directory, todayStr()),
+    ];
+    if (ui.view === "home" || ui.view === "dispatch" || ui.view === "staff" || ui.view === "qa" || ui.view === "safety") {
+      if (me && me.role === "admin" && !ui.myJobs) renderAdmin();
+    }
+  }, () => { ui.directory = []; ui.crewProfiles = []; });
+}
+async function saveForemanDoc(id, data) {
+  await setDoc(doc(db, "companies", myCompanyId(), "foreman", id), { ...data, companyId: myCompanyId(), updatedAt: serverTimestamp(), updatedBy: me.uid });
+}
+function loadForemanForecast() {
+  if (ui.forecastLoading || ui.forecastDays) return;
+  ui.forecastLoading = true;
+  const run = (lat, lng) => fetch(openMeteoUrl(lat, lng)).then(res => res.json()).then(payload => {
+    const parsed = parseOpenMeteoDaily(payload);
+    ui.forecastLoading = false;
+    if (!parsed.ok) return;
+    ui.forecastDays = parsed.days;
+    if (civilOn() && (ui.view === "home" || ui.view === "weather") && me && me.role === "admin" && !ui.myJobs) renderAdmin();
+  }).catch(() => { ui.forecastLoading = false; });
+  if (typeof navigator !== "undefined" && navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      pos => run(pos.coords.latitude, pos.coords.longitude),
+      () => run(-27.753, 153.221),
+      { enableHighAccuracy: false, timeout: 4000, maximumAge: 600000 },
+    );
+  } else run(-27.753, 153.221);
+}
+async function mountRainRadar() {
+  const el = document.getElementById("radarmap");
+  if (!el || el.dataset.ready === "1") return;
+  el.dataset.ready = "1";
+  let L;
+  try { L = await loadLeaflet(); } catch { return; }
+  if (!el.isConnected) return;
+  const map = L.map(el).setView([-27.753, 153.221], 8);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(map);
+  try {
+    const res = await fetch("https://api.rainviewer.com/public/weather-maps.json");
+    const sequence = selectRadarFrames(await res.json());
+    const note = document.getElementById("radarnote");
+    if (!sequence) { if (note) note.textContent = "Radar frames are not available right now."; return; }
+    const index = initialFrameIndex(sequence.frames);
+    const frame = sequence.frames[index];
+    L.tileLayer(radarTileUrl(sequence.host, frame.path), { opacity: 0.7, maxZoom: 12 }).addTo(map);
+    if (note) note.textContent = formatRadarTime(frame.time);
+  } catch { const note = document.getElementById("radarnote"); if (note) note.textContent = "Radar did not load."; }
+  setTimeout(() => map.invalidateSize(), 50);
+}
+function bindForeman(A) {
+  if (!civilOn()) return;
+  if (ui.view === "staff") bindDirectory(A, {
+    onFilter: kind => {
+      A.querySelectorAll("[data-staff-status]").forEach(card => {
+        const uid = card.dataset.staffUid || "";
+        const profile = (ui.crewProfiles || []).find(row => row.uid === uid);
+        const person = personKind(profile || {});
+        card.hidden = kind === "subcontractor" ? person !== "subcontractor" : kind === "crew" ? person === "subcontractor" : false;
+      });
+    },
+    onSave: async data => {
+      const id = "d" + Math.random().toString(16).slice(2, 14);
+      try {
+        await saveForemanDoc(id, sanitizeDirectory({ ...data, companyId: myCompanyId() }));
+        if (canSeeMoney() && (data.hourly || data.day)) {
+          await setDoc(doc(db, "companies", myCompanyId(), "foremanRates", id), { ...sanitizeRates({ ...data, companyId: myCompanyId() }), updatedBy: me.uid });
+        }
+        toast("Subcontractor saved");
+      } catch (e) { toast("Not saved: " + (e.code || e.message)); }
+    },
+  });
+  if (ui.view === "guide") bindGuide(A, {
+    onOpen: id => { ui.guideTopic = id === "guide" ? "" : id; renderAdmin(); },
+    onSaveWeek: ticks => saveForemanDoc("week", { kind: "week", ticks, uid: me.uid }).then(() => toast("Checklist saved")).catch(e => toast(e.code || e.message)),
+    onSaveHolds: ticks => saveForemanDoc("holds", { kind: "holds", ticks, uid: me.uid, date: todayStr() }).then(() => toast("Hold points saved")).catch(e => toast(e.code || e.message)),
+  });
+  if (ui.view === "calcs") {
+    A._openCalc = id => { ui.calcId = id; renderAdmin(); };
+    bindCalcs(A);
+  }
+  if (ui.view === "quiz") bindQuiz(A, {
+    onAnswer: result => {
+      ui.quizStats = recordQuizAnswer(ui.quizStats || { byCard: {}, byTopic: {} }, result.id, result.topic, result.correct);
+      const pool = result.id.includes("flash") ? FLASH_CARDS_EXPORT : CHOICE_CARDS_EXPORT;
+      ui.quizCard = pool[Math.floor(Math.random() * pool.length)] || ui.quizCard;
+      ui.quizScore = { correct: Object.values(ui.quizStats.byTopic).reduce((n, row) => n + row.correct, 0), wrong: Object.values(ui.quizStats.byTopic).reduce((n, row) => n + row.wrong, 0) };
+      renderAdmin();
+    },
+  });
+  if (ui.view === "safety") bindSafety(A, {
+    onSwms: async form => {
+      const id = "w" + Math.random().toString(16).slice(2, 14);
+      const file = form.get("file");
+      let storagePath = "";
+      if (file && file.size) {
+        storagePath = `companies/${myCompanyId()}/swms/${id}.pdf`;
+        try { await uploadBytes(storageRef(storage, storagePath), file, { contentType: "application/pdf" }); }
+        catch (e) { toast("PDF not stored: " + (e.code || e.message)); storagePath = ""; }
+      }
+      const docRow = sanitizeSwmsDoc({ companyId: myCompanyId(), title: form.get("title"), version: form.get("version"), activity: form.get("activity"), fileName: file && file.name, storagePath });
+      if (!docRow.title) { toast("Add a title."); return; }
+      try { await saveForemanDoc(id, docRow); toast(storagePath ? "SWMS record saved" : "Record saved. Attach the PDF when you have it."); }
+      catch (e) { toast("Not saved: " + (e.code || e.message)); }
+    },
+    onHazard: ticks => saveForemanDoc("h" + todayStr(), { kind: "hazard", ticks, uid: me.uid, date: todayStr() }).then(() => toast("Daily check saved")).catch(e => toast(e.code || e.message)),
+    onPlant: body => saveForemanDoc("p" + Math.random().toString(16).slice(2, 10), { kind: "plant", ...body, uid: me.uid, date: todayStr() }).then(() => toast("Plant prestart saved")).catch(e => toast(e.code || e.message)),
+    onPermit: body => saveForemanDoc("m" + Math.random().toString(16).slice(2, 10), sanitizePermit({ ...body, companyId: myCompanyId(), uid: me.uid })).then(() => toast("Permit saved")).catch(e => toast(e.code || e.message)),
+    onIncident: body => saveForemanDoc("i" + Math.random().toString(16).slice(2, 10), { kind: "hazardReport", hazardType: String(body.hazardType || "hazard").slice(0, 40), notes: String(body.notes || "").slice(0, 2000), uid: me.uid, date: todayStr() }).then(() => toast("Report saved")).catch(e => toast(e.code || e.message)),
+  });
+  if (ui.view === "qa") {
+    const form = A.querySelector("#qaform");
+    A.querySelectorAll("[data-qa]").forEach(button => button.onclick = () => {
+      ui.qaId = button.dataset.qa;
+      const cfg = logById(ui.qaId);
+      if (!form || !cfg) return;
+      form.hidden = false;
+      const title = form.querySelector("#qatitle");
+      const blurb = form.querySelector("#qablurb");
+      const fields = form.querySelector("#qafields");
+      if (title) title.textContent = cfg.title;
+      if (blurb) blurb.textContent = cfg.blurb;
+      if (fields) fields.innerHTML = qaFieldHtml(cfg.id);
+      const list = A.querySelector("#qalist");
+      if (list) list.innerHTML = (ui.qaLogs || []).filter(row => row.logId === cfg.id).map(row => `<p>${esc(row.date)} · ${esc(qaSummary(row))}</p>`).join("") || `<p class="muted">No rows yet.</p>`;
+    });
+    if (form) form.onsubmit = async event => {
+      event.preventDefault();
+      const data = Object.fromEntries(new FormData(form).entries());
+      const ticks = {};
+      form.querySelectorAll("[data-tick]").forEach(box => { ticks[box.dataset.tick] = box.checked; });
+      const fields = {};
+      for (const [key, value] of Object.entries(data)) if (!["date", "jobId", "notes"].includes(key)) fields[key] = value;
+      const row = sanitizeQaRecord({ logId: ui.qaId, date: data.date, jobId: data.jobId, notes: data.notes, fields, ticks, companyId: myCompanyId(), uid: me.uid });
+      if (!row) { toast("Choose a date."); return; }
+      try { await saveForemanDoc("q" + Math.random().toString(16).slice(2, 12), row); toast("Log saved"); }
+      catch (e) { toast("Not saved: " + (e.code || e.message)); }
+    };
+    const csv = A.querySelector("#qacsv");
+    if (csv) csv.onclick = () => {
+      const text = qaCsv(ui.qaId, ui.qaLogs || []);
+      const blob = new Blob([text], { type: "text/csv" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = (ui.qaId || "qa") + ".csv"; a.click();
+    };
+    const printBtn = A.querySelector("#qaprint");
+    if (printBtn) printBtn.onclick = () => {
+      const html = qaPrintHtml(ui.qaId, ui.qaLogs || [], { company: orgSettings().name });
+      const win = window.open("", "_blank");
+      if (!win) { toast("Allow pop-ups to print."); return; }
+      win.document.write(html); win.document.close(); win.focus(); win.print();
+    };
+  }
 }
 function perfExcludeOn() {
   if (typeof ui.perfExclude === "boolean") return ui.perfExclude;
@@ -7615,7 +7847,9 @@ function staffPageHtml() {
     resetPasswords: canSendPasswordReset(me), canRemove: canSendPasswordReset(me), viewerUid: (me && me.uid) || "",
     remindGps: canRemindLocation(me), locations: ui.staffLive || {},
     clockOnAdmin: canToggleClockOnReminder(me), clockMutes: ui.clockMutes || {},
-  }) + titlesEditorHtml(setup.titles, { canEdit: canEditTitles() })
+    labels: civilOn() ? { title: "Subcontractors", invite: "Invite crew or a subcontractor", empty: "No crew or subcontractors yet.", removed: "Removed people" } : null,
+  }) + (civilOn() ? directorySectionHtml(ui.directory || [], { canSeeRates: canSeeMoney() }) : "")
+    + titlesEditorHtml(setup.titles, { canEdit: canEditTitles() })
     + skillsEditorHtml((me && me.cloudProfile && me.cloudProfile.skills) || [], { canEdit: true });
 }
 async function saveInvite(fields) {
@@ -8063,6 +8297,7 @@ function renderAdmin() {
   if ((ui.view === "invoices" || ui.view === "cleanup") && me.role !== "admin") ui.view = "home";
   PUSH.settle();
   if (ui.view === "capacity" && !canSeeCapacity()) ui.view = "home";
+  if (civilOn() && !civilViewAllowed(ui.view, true)) ui.view = "home";
   if (ui.myJobs) return renderOperator();
   if ($("#dlg").open) return;          // don't redraw under an open job card
   const force = ui.forceRender; ui.forceRender = false;
@@ -8070,7 +8305,7 @@ function renderAdmin() {
   if ((ui.view === "eye" || ui.view === "inspect") && !canOpenGodsEye(me)) ui.view = "home";
   if (ui.view === "eye" && !force && document.getElementById("eyemap")) { paintGodsEye(); return; }
   if (ui.view === "crew" && !force && document.getElementById("crewmap")) { paintCrew(); return; }
-  const crewHere = canSeeCrewMap(me) && (ui.view === "crew" || ui.view === "home");
+  const crewHere = canSeeCrewMap(me) && (ui.view === "crew" || (ui.view === "home" && showHomeCrewMap(civilOn())));
   if (!crewHere) leaveCrewScreen();
   else destroyCrewMap();
   if (!force && (ui.view === "compliance" || ui.view === "prestart") && document.querySelector("#compform, #prestartform")) return;
@@ -8089,7 +8324,7 @@ function renderAdmin() {
   const staffHtml = ui.view === "staff" ? staffPageHtml() : null;
   paintBrand();
   refreshAutofillLists();
-  paintApp(shell(staffHtml != null ? staffHtml : ui.view === "subcontract" ? subcontractView() : ui.view === "master" ? masterView() : ui.view === "cleanup" ? cleanupView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? safetyView() : ui.view === "swms" ? swmsView() : ui.view === "clients" ? clientsView() : ui.view === "inbox" ? inboxView(all) : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "eye" ? godsEyeScreen() : ui.view === "inspect" ? inspectScreen() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
+  paintApp(shell(staffHtml != null ? staffHtml : ui.view === "subcontract" ? subcontractView() : ui.view === "master" ? masterView() : ui.view === "cleanup" ? cleanupView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "guide" ? (ui.guideTopic ? guideTopicHtml(ui.guideTopic, ui.guideTicks || {}) : guideHomeHtml()) : ui.view === "calcs" ? calcsHomeHtml(ui.calcId || "") : ui.view === "qa" ? qaPageHtml(ui.qaLogs || [], all.map(j => ({ id: j.id, label: j.address || j.client || j.id }))) : ui.view === "quiz" ? quizHtml(ui.quizCard || CHOICE_CARDS_EXPORT[0], ui.quizScore) : ui.view === "weather" ? weatherPageHtml(ui.forecastDays || []) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? (civilOn() ? safetyPageHtml({ swmsCount: (ui.swmsLibrary || []).length }) : safetyView()) : ui.view === "swms" ? (civilOn() ? swmsAwaitingHtml() : swmsView()) : ui.view === "clients" ? clientsView() : ui.view === "inbox" ? inboxView(all) : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "eye" ? godsEyeScreen() : ui.view === "inspect" ? inspectScreen() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
   const A = $("#app"); inboxBadge(); bindTrialBanner(A); bindMasterReturn(A); fillRainFlags(A);
   CHAT.watch([...(jobs || []), ...(ui.undated || [])]);
   if (ui.view === "chat") CHAT.mount(A);
@@ -8106,11 +8341,14 @@ function renderAdmin() {
   if (ui.view === "staff") bindStaff(A);
   if (ui.view === "compliance" || ui.view === "prestart") COMP.bind(A);
   if (ui.view === "settings") bindSettings(A);
+  bindForeman(A);
+  if (civilOn() && (ui.view === "home" || ui.view === "weather")) loadForemanForecast();
+  if (ui.view === "weather") mountRainRadar();
   PUSH.mount(A);
   refreshDesktopBanner();
   if (ui.view === "master") bindMaster(A);
   if (ui.view === "cleanup") bindCleanup(A);
-  if (!ui.holdSideWork && (ui.view === "crew" || (ui.view === "home" && homeCrewSlot(me) === "crew"))) openCrewScreen();
+  if (!ui.holdSideWork && (ui.view === "crew" || (ui.view === "home" && showHomeCrewMap(civilOn()) && homeCrewSlot(me) === "crew"))) openCrewScreen();
   if (ui.view === "eye") openGodsEye();
   if (ui.view === "inspect") openInspect();
   A.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { ui.navOpen = false;
@@ -8179,7 +8417,7 @@ function renderAdmin() {
       blockReason: dragBlockReason,
       ghost: job => dragGhostText(job),
       onDrop: (job, drop) => { ui.boardHoldSwipe = true; setTimeout(() => { ui.boardHoldSwipe = false; }, 80); dispatchMove(job, drop); },
-      onBlocked: (_job, reason) => toast(reason === "invoiced" ? "Invoiced jobs can't be moved." : "Completed jobs can't be moved."),
+      onBlocked: (_job, reason) => toast(reason === "invoiced" ? (civilOn() ? "This job is locked and can't be moved." : "Invoiced jobs can't be moved.") : "Completed jobs can't be moved."),
     });
   }
   A.querySelectorAll(".drop").forEach(z => {
@@ -8205,7 +8443,7 @@ async function dispatchMove(j, drop) {
   const settings = dispatchSettingsNow();
   const plan = planDispatchDrop(j, drop, settings);
   if (!plan.ok) {
-    if (plan.reason === "invoiced") toast("Invoiced jobs can't be moved.");
+    if (plan.reason === "invoiced") toast(civilOn() ? "This job is locked and can't be moved." : "Invoiced jobs can't be moved.");
     else if (plan.reason === "completed") toast("Completed jobs can't be moved.");
     return;
   }
@@ -8214,16 +8452,29 @@ async function dispatchMove(j, drop) {
     endDate: j.endDate || "", dateEnd: j.dateEnd || "",
     assigned: Array.isArray(j.assigned) ? j.assigned.slice() : [],
     assignedNames: Array.isArray(j.assignedNames) ? j.assignedNames.slice() : [],
+    subcontractorIds: Array.isArray(j.subcontractorIds) ? j.subcontractorIds.slice() : [],
     estHours: j.estHours ?? null, estSource: j.estSource || "",
   };
   const patch = { ...plan.patch };
+  let allocFlag = null;
   if (plan.staffChanged) {
-    const find = k => staff.find(s => skey(s) === k);
-    let names = namesOf(j).slice(); const from = find(plan.fromKey), to = find(plan.toKey);
-    if (from) names = names.filter(n => n.toLowerCase() !== from.name.toLowerCase());
-    if (plan.toKey === "_none") names = []; else if (to && !names.some(n => n.toLowerCase() === to.name.toLowerCase())) names.push(to.name);
-    patch.assignedNames = names;
-    patch.assigned = names.map(n => (staff.find(s => s.name.toLowerCase() === n.toLowerCase()) || {}).uid).filter(Boolean);
+    if (civilOn()) {
+      const next = reassignBoard({
+        names: namesOf(j), assigned: j.assigned || [], subcontractorIds: j.subcontractorIds || [],
+        fromKey: plan.fromKey, toKey: plan.toKey, rows: foremanRows(),
+      });
+      patch.assignedNames = next.assignedNames;
+      patch.assigned = next.assigned;
+      patch.subcontractorIds = next.subcontractorIds;
+      allocFlag = next.flag;
+    } else {
+      const find = k => staff.find(s => skey(s) === k);
+      let names = namesOf(j).slice(); const from = find(plan.fromKey), to = find(plan.toKey);
+      if (from) names = names.filter(n => n.toLowerCase() !== from.name.toLowerCase());
+      if (plan.toKey === "_none") names = []; else if (to && !names.some(n => n.toLowerCase() === to.name.toLowerCase())) names.push(to.name);
+      patch.assignedNames = names;
+      patch.assigned = names.map(n => (staff.find(s => s.name.toLowerCase() === n.toLowerCase()) || {}).uid).filter(Boolean);
+    }
   }
   const nextDate = patch.date || j.date;
   const draft = {
@@ -8240,6 +8491,7 @@ async function dispatchMove(j, drop) {
   if (mine && patch.timeSource !== "manual") Object.assign(patch, { time: mine.time, timeSource: "auto", estHours: mine.estHours, estSource: mine.estSource });
   const saved = await saveJobQuickPatch(j, jobFormFor(j), patch, { timeTouched: patch.timeSource === "manual" });
   if (!saved) return;
+  if (allocFlag) toast("Allocated, but " + allocFlag.text + ".");
   if (ui.undated) ui.undated = ui.undated.filter(x => x.id !== j.id);
   if (PHONE.matches && nextDate) ui.mday = nextDate;
   const when = patch.time || j.time || "";
@@ -8778,7 +9030,7 @@ function editJob(j) {
     <div class="jc-body"><div class="jc-col">
       ${importing ? `<p class="sub">From ${esc(j._inboxBuilder || "a builder")} email. Check the address, PO and date, then save. Nothing is created until you save.</p>` : ""}
       <h4>Client &amp; Site</h4>
-      ${clientFieldHtml({ value: j.client || "", canAdd: canOfferNewClient(me) })}
+      ${civilOn() ? civilClientFieldHtml(j.client || "") : clientFieldHtml({ value: j.client || "", canAdd: canOfferNewClient(me) })}
       ${n ? "" : `<div class="supcard" data-sup="${esc(j.id)}"></div>`}
       <label>Job (site) address<input name="address" ${inputAttrs("address")} value="${esc(j.address)}" required></label>
       <div class="row"><label>Contact name<input name="contactName" maxlength="80" ${inputAttrs("contactName")} value="${esc(j.contactName || j.supervisorName || "")}"></label>
@@ -8807,7 +9059,7 @@ function editJob(j) {
       ${n ? "" : `<div class="row"><button type="button" id="emailsupj" class="btn" title="Opens your email app (nothing is sent automatically)">✉ Email supervisor (PO exceeded)</button></div>`}` : `<input type="hidden" name="poAmount" value="${esc(j.poAmount ?? "")}">`}
       ${n || !canFindPo() ? "" : PO_LOOKUP_AUTOMATIC ? `<div class="row"><button type="button" id="findpo" class="btn">🔎 Find PO</button><span id="polk" class="sub">${poLookupHtml(j)}</span></div>` : `<div class="row"><span id="polk" class="sub">${poLookupHtml(j) || esc(PO_BY_HAND)}</span></div>`}
     </div><div class="jc-col">
-      <h4>Staff Allocation &amp; Schedule</h4>
+      <h4>${civilOn() ? "Crew and subcontractors" : "Staff Allocation &amp; Schedule"}</h4>
       <div class="row"><label>Date<input type="date" name="date" value="${esc(j.date)}"></label>
         <label>Start<input type="time" name="time" value="${esc(j.time)}"></label>
         <label>Hours<input type="number" step="any" min="0" max="999" inputmode="decimal" name="durationHrs" value="${esc(j.durationHrs)}"></label></div>
@@ -8816,7 +9068,7 @@ function editJob(j) {
       ${jobStepsHtml(j, ui.tradeSetup)}
       ${!n && certificatesEnabled(certificateTrades()) && me && ["admin", "supervisor", "manager"].includes(me.role) ? certificatePanelHtml(j, { trades: certificateTrades(), skills: staffSkills(j), canEmail: me.role === "admin" }) : ""}
       ${!n && j.date && !["Done", "Cancelled"].includes(j.status) ? `<div class="row"><button type="button" id="unschbtn" class="btn">✕ Remove from dispatch board</button><span class="sub">Back to Unscheduled (the job stays).</span></div>` : ""}
-      <fieldset class="staffs">${staff.map(s => `<label class="ck"><input type="checkbox" name="assigned" value="${esc(skey(s))}" ${namesOf(j).map(x => x.toLowerCase()).includes(s.name.toLowerCase()) ? "checked" : ""}> <span class="av">${esc(s.name[0])}</span>${esc(label(s.name))}</label>`).join("")}</fieldset>
+      <fieldset class="staffs">${boardPeople().map(s => `<label class="ck"><input type="checkbox" name="assigned" value="${esc(s.key || skey(s))}" ${(namesOf(j).map(x => x.toLowerCase()).includes(String(s.name).toLowerCase()) || (s.directoryId && (j.subcontractorIds || []).includes(s.directoryId))) ? "checked" : ""}> <span class="av">${esc(String(s.name || "?")[0])}</span>${esc(s.name)}${civilOn() && allocationFlag(s) ? ` <span class="qpill q-alert">${esc(allocationFlag(s).text)}</span>` : ""}</label>`).join("")}</fieldset>
       <p id="leavewarn" class="leave-warn" hidden></p>
       <h4>Notes</h4>
       <textarea name="notes" rows="2" placeholder="Office notes">${esc(j.notes)}</textarea>
@@ -8837,7 +9089,7 @@ function editJob(j) {
   loadClients().then(() => { if (document.getElementById("jf")) { refreshAutofillLists(); refreshOpenClientMenu(); } }).catch(() => {});
   if (!n) jobTabs(d, j);
   wireJobClientMenu(d);
-  if (!n) { rememberJob(j); $("#emailph").onclick = () => emailPhotos(j); const restoreBtn = $("#restoreph"); if (restoreBtn) restoreBtn.onclick = () => restorePhotos(j); const emailJobBtn = $("#emailjob"); if (emailJobBtn) emailJobBtn.onclick = () => { openJobEmail(j).catch(e => toast(e.message || "Couldn't open the email")); }; const sendCo = $("#sendco"); if (sendCo) sendCo.onclick = () => { openSubcontractSend(j).catch(e => toast(e.message || "Couldn't open send")); }; watchJobPhotos(j); paintPhotoSlots(); wireJobDocuments(d.querySelector("[data-job-docs]"), j); }
+  if (!n) { if (civilOn()) { for (const id of ["emailjob", "sendco", "quotethis"]) { const hide = d.querySelector("#" + id); if (hide) hide.remove(); } } rememberJob(j); $("#emailph").onclick = () => emailPhotos(j); const restoreBtn = $("#restoreph"); if (restoreBtn) restoreBtn.onclick = () => restorePhotos(j); const emailJobBtn = $("#emailjob"); if (emailJobBtn) emailJobBtn.onclick = () => { openJobEmail(j).catch(e => toast(e.message || "Couldn't open the email")); }; const sendCo = $("#sendco"); if (sendCo) sendCo.onclick = () => { openSubcontractSend(j).catch(e => toast(e.message || "Couldn't open send")); }; watchJobPhotos(j); paintPhotoSlots(); wireJobDocuments(d.querySelector("[data-job-docs]"), j); }
   if (!n && $("#cloudexport")) $("#cloudexport").onclick = () => downloadGalleryCopy(j).catch(e => toast(e.message || "Download failed"));
   if (!n) { wireFindPo(j); supervisors(); wireJobReceipts(j); fillSupCard(j); }
   if (!n && $("#unschbtn")) $("#unschbtn").onclick = ev => { if (!armBtn(ev.currentTarget, "✕ Remove from dispatch board", "Tap again to remove from the board")) return;
@@ -8884,13 +9136,16 @@ function editJob(j) {
     if (!typ) { $("#ferr").textContent = "Choose a category."; f.type.focus(); return; }
     if (typ === "backslab" && ds.includes("spoil")) { $("#ferr").textContent = "Spoil removal must be a separate job. Remove it from this backslab and create a Spoil removal job."; return; }
     if (typ === "spoil" && /back ?slab|slab clean|back blade/.test(ds)) { $("#ferr").textContent = "Backslab work must be a separate job from spoil removal."; return; }
-    const picked = [...f.querySelectorAll("[name=assigned]:checked")].map(x => staff.find(s => skey(s) === x.value)).filter(Boolean);
+    const roster = boardPeople();
+    const picked = [...f.querySelectorAll("[name=assigned]:checked")].map(x => roster.find(s => (s.key || skey(s)) === x.value)).filter(Boolean);
     const assigned = picked.filter(s => s.uid).map(s => s.uid);
+    const allocFlags = civilOn() ? picked.map(allocationFlag).filter(Boolean) : [];
     const timeTouched = f.time.dataset.touched === "1";
     const data = { client: canonicalClientName(f.client.value.trim()), address: f.address.value.trim(), type: typ, po: f.po.value.trim().toUpperCase().replace(/\s+/g, ""),
       description: f.description.value.trim(), date: f.date.value, time: f.time.value, durationHrs: parseHoursInput(f.durationHrs.value),
       timeSource: timeTouched || isManualStart(j) ? "manual" : "auto",
       assigned, assignedNames: picked.map(s => s.name), status: f.status.value, notes: f.notes.value.trim(),
+      ...(civilOn() ? { subcontractorIds: picked.map(s => s.directoryId).filter(Boolean) } : {}),
       loads: f.loads.value === "" ? null : +f.loads.value, editedInApp: true,
       ...(String(j.poAmount ?? "") !== f.poAmount.value ? { poAmount: f.poAmount.value === "" ? null : Math.round(+f.poAmount.value * 100) / 100, poAmountBasis: f.poAmount.value === "" ? null : "entered in app (ex GST)", poAmountSource: "app" } : {}), updatedAt: serverTimestamp(), updatedBy: me.uid };
     if (importing) data.inboxId = j._inboxEmailId;
@@ -8953,7 +9208,7 @@ function editJob(j) {
         suburb: f.isuburb && f.isuburb.value,
       });
       if (importing && !r.queued) await markInboxImported(j._inboxEmailId, newRef.id).catch(e => toast("Job saved. Inbox not marked: " + (e.code || e.message)));
-      d.close(); toast(r.queued ? "Saved on this phone. It uploads when you have signal." : "Saved"); refreshAfterImport();
+      d.close(); toast(r.queued ? "Saved on this phone. It uploads when you have signal." : "Saved"); if (allocFlags.length) toast("Allocated, but " + allocFlags.map(flag => flag.text).join("; ") + "."); refreshAfterImport();
       const savedId = (j && j.id) || (newRef && newRef.id);
       if (!r.queued) rememberSeries(savedId, data, repeat).catch(() => {});
       if (!r.queued && qldOfficeUser(me) && !qldPick && shouldAutoVerify(j, data.address)) confirmQldJob(savedId, data.address);
@@ -9300,6 +9555,7 @@ function paintInboxIfOpen() {
 }
 const inboxUnread = () => (ui.inbox || []).filter(m => m && !m.read).length;
 function inboxBadge() {
+  if (civilOn()) return;
   document.querySelectorAll('.sm-nav[data-view="inbox"], [data-go="inbox"]').forEach(b => {
     let x = b.querySelector(".nbadge");
     const n = inboxUnread();
@@ -9951,6 +10207,7 @@ function xeroPill(j) { const s = j.xeroStatus; if (!s || !canXero()) return "";
   const wait = xeroSendState(j), late = !!(wait && wait.stalled);
   return `<div class="sub"><span class="qpill ${s === "draft" ? "q-comp" : s === "error" || late ? "q-alert" : "q-wo"}" title="${esc(late ? wait.hint : j.xeroError || "")}">${s === "draft" ? "Draft in Xero" + (j.xeroInvoiceNo ? " #" + esc(j.xeroInvoiceNo) : "") : s === "error" ? "Xero error" : late ? esc(wait.label) : "Queued for Xero"}</span>${late ? ` <span class="sub">${esc(wait.hint)}</span>` : ""}</div>`; }
 async function sendToXero(list, opts = {}) {
+  if (!invoiceAutomationAllowed(civilOn())) return;
   if (testCompanyActive()) return holdOutbound("xero", "Xero draft was not queued.");
   if (!canXero()) return;
   const bad = list.filter(j => !j.invoiceNo || !(+j.invoiceAmount > 0)), ok = list.filter(j => !bad.includes(j) && !["queued", "draft"].includes(j.xeroStatus));
@@ -10223,7 +10480,7 @@ const longDate = s => {
 const opTabKey = t => t === "week" ? "week" : t === "photos" ? "photos" : t === "chat" ? "chat" : t === "today" ? "today" : "more";
 const opTabs = on => {
   const key = opTabKey(on);
-  const tabs = [["today", "Today", ICO.today], ["week", "Jobs", ICO.jobs], ["chat", "Chat", ICO.chat], ["photos", "Photos", ICO.photos], ["more", "More", ICO.more]];
+  const tabs = [["today", "Today", ICO.today], ["week", "Jobs", ICO.jobs], ...(chatPushAllowed(civilOn()) ? [["chat", "Chat", ICO.chat]] : []), ["photos", "Photos", ICO.photos], ["more", "More", ICO.more]];
   return `<nav class="mob-tabs" aria-label="Sections">${tabs.map(([k, n, ic]) => `<button type="button" data-tab="${k}" class="${key === k ? "on" : ""}"${key === k ? ` aria-current="page"` : ""}><span class="mic">${ic}</span><span>${n}</span>${k === "chat" ? CHAT.badge("staff") : ""}</button>`).join("")}</nav>`;
 };
 const adminBack = () => companyViewBanner({ operator: true });
@@ -10345,6 +10602,7 @@ function renderOperator() {
   if (me) ensureClientColours();
   closeInboxRoute();
   if (!ui.opTab || ui.opTab === "home") ui.opTab = "today";
+  if (civilOn() && ["chat", "leave", "quotes", "inbox", "forward", "capacity", "claims"].includes(ui.opTab)) ui.opTab = "today";
   if ((!OP_SAFE.has(ui.opTab) || ui.opSel) && !featuresOn) {
     loadFeaturePack().then(() => { if (me) renderOperator(); });
     return;
@@ -10357,7 +10615,7 @@ function renderOperator() {
   ui.forceRender = false;
   if (ui.opTab === "crew" && !canSeeCrewMap(me)) ui.opTab = "more";
   if (ui.opTab === "crew" && !forceOp && document.getElementById("crewmap")) { paintCrew(); return; }
-  const opCrew = canSeeCrewMap(me) && (ui.opTab === "crew" || ui.opTab === "today");
+  const opCrew = canSeeCrewMap(me) && (ui.opTab === "crew" || (ui.opTab === "today" && showHomeCrewMap(civilOn())));
   if (!opCrew) leaveCrewScreen();
   else destroyCrewMap();
   document.body.className = "operator";
@@ -10471,21 +10729,21 @@ function renderOperator() {
     return;
   }
   if (ui.opTab === "more") {
-    const quoteBtn = canQuote() && me.role !== "admin" ? `<button type="button" class="mob-more" data-go="quotes"><b>Quotes</b><small>Guided pricing for supervisors</small></button>` : "";
+    const quoteBtn = canQuote() && me.role !== "admin" && !civilOn() ? `<button type="button" class="mob-more" data-go="quotes"><b>Quotes</b><small>Guided pricing for supervisors</small></button>` : "";
     const crewBtn = canSeeCrewMap(me) ? `<button type="button" class="mob-more" data-go="crew"><b>Crew map</b><small>Who is clocked on right now</small></button>` : "";
     const eyeBtn = canOpenGodsEye(me) ? `<button type="button" class="mob-more" data-go="eye"><b>God's eye</b><small>Today's jobs, crew and routes</small></button>` : "";
-    const capBtn = canSeeCapacity() ? `<button type="button" class="mob-more" data-go="capacity"><b>Capacity</b><small>Who is free this week</small></button>` : "";
+    const capBtn = canSeeCapacity() && !civilOn() ? `<button type="button" class="mob-more" data-go="capacity"><b>Capacity</b><small>Who is free this week</small></button>` : "";
     const fleetBtn = COMP.canSee() ? `<button type="button" class="mob-more" data-go="fleet"><b>Compliance</b><small>Registration and COI status</small></button>` : "";
-    const staffBtn = canInvite() ? `<button type="button" class="mob-more" data-go="staff"><b>Staff</b><small>Everyone with a login or an invite</small></button>` : "";
-    const forwardBtn = canForward() ? `<button type="button" class="mob-more" data-go="forward"><b>Job email</b><small>Forwarded mail to approve</small></button>` : "";
-    const inboxBtn = canSeeInbox() ? `<button type="button" class="mob-more" data-go="inbox"><b>Inbox</b><small>Builder emails</small></button>` : "";
+    const staffBtn = canInvite() ? `<button type="button" class="mob-more" data-go="staff"><b>${civilOn() ? "Subcontractors" : "Staff"}</b><small>${civilOn() ? "Crew and subcontractors" : "Everyone with a login or an invite"}</small></button>` : "";
+    const forwardBtn = canForward() && !civilOn() ? `<button type="button" class="mob-more" data-go="forward"><b>Job email</b><small>Forwarded mail to approve</small></button>` : "";
+    const inboxBtn = canSeeInbox() && !civilOn() ? `<button type="button" class="mob-more" data-go="inbox"><b>Inbox</b><small>Builder emails</small></button>` : "";
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">More</div><div class="mob-sub">${esc(me.name || "")} · ${esc(orgSettings().name)}</div></div>
       <div class="mob-menu">
         ${crewBtn}
         ${eyeBtn}
         <button type="button" class="mob-more" data-go="hours"><b>Hours</b><small>Clock on, or add hours manually</small></button>
-        <button type="button" class="mob-more" data-go="leave"><b>Leave</b><small>Annual, sick, or other</small></button>
-        <button type="button" class="mob-more" data-go="claims"><b>Reimbursements</b><small>Claim back fuel, parts, tip fees…</small></button>
+        ${civilOn() ? "" : `<button type="button" class="mob-more" data-go="leave"><b>Leave</b><small>Annual, sick, or other</small></button>`}
+        ${civilOn() ? "" : `<button type="button" class="mob-more" data-go="claims"><b>Reimbursements</b><small>Claim back fuel, parts, tip fees…</small></button>`}
         <button type="button" class="mob-more" data-go="done"><b>Completed</b><small>Finished in the last 30 days</small></button>
         <div class="mob-sec">Safety</div>
         <button type="button" class="mob-more" data-go="swms"><b>SWMS</b><small>${companyHasSwms() ? "Read and sign" : "None set up yet"}</small></button>
@@ -11454,21 +11712,24 @@ function mobileDispatch(all) {
   const wk0 = addDays(d, -dowMon(d)), strip = [...Array(7)].map((_, i) => addDays(wk0, i));
   const dayJobs = sched.filter(j => j.date === d);
   const card = (j, slot) => {
-    const away = assignmentWarning(ui.leave || [], j.date, leavePeople(namesOf(j)));
+    const away = civilOn() ? "" : assignmentWarning(ui.leave || [], j.date, leavePeople(namesOf(j)));
     const time = slot ? slot.time : (j.time || "--:--");
+    const crewNote = civilOn() ? chipAssigneeNote(j, foremanRows()) : { notes: [], expired: false };
     const est = slot ? formatEstimate(slot.estHours) : "";
     const late = slot && slot.pastFinish;
     const locked = dragBlockReason(j);
     const span = blockDays(j);
-    const tone = builderTone(builderNameOf(j));
-    return `<div class="mdc ${QCLS[queueOf(j)]} ${tone.cls} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-time="${esc(time)}">
+    const tone = civilOn() ? { cls: "", attr: "" } : builderTone(builderNameOf(j));
+    return `<div class="mdc ${QCLS[queueOf(j)]} ${tone.cls} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""} ${crewNote.expired ? "expired-alloc" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-time="${esc(time)}">
       <div class="mdc-top"><b class="mdc-time">${esc(time)}</b><span class="mdc-no">#${esc(jobNo(j))}</span><span class="pstack">${ipPill(j, "sm")}<span class="qpill ${QCLS[queueOf(j)]}">${esc(queueOf(j))}</span></span></div>
-      <div class="mdc-cl">${esc(j.client || "")}</div>
+      ${civilOn() ? "" : `<div class="mdc-cl">${esc(j.client || "")}</div>`}
       <a class="mdc-addr" href="${jobNavHref(j)}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>📍 ${esc(j.address || "-")}</a>
-      ${jobberChipHtml(j, { office: canSeeMoney() })}
+      ${civilOn() ? "" : jobberChipHtml(j, { office: canSeeMoney() })}
       <span class="rain-flag" data-rain-for="${esc(j.id || "")}"></span>
       <div class="mdc-desc">${esc(firstLine(crewText(j.description)))}</div>
-      ${emailSum(j)}
+      ${civilOn() && crewNote.notes.length ? `<div class="sub">${crewNote.notes.map(line => esc(line)).join("<br>")}</div>` : ""}
+      ${crewNote.expired ? `<div class="qpill q-alert">Expired ticket or insurance</div>` : ""}
+      ${civilOn() ? "" : emailSum(j)}
       ${est ? `<div class="sub est">${esc(est)}</div>` : ""}
       ${span > 1 ? `<p class="sub">${span}-day block</p>` : ""}
       ${late ? `<p class="sub past-finish">Runs past finish time</p>` : ""}
@@ -11479,7 +11740,7 @@ function mobileDispatch(all) {
   const groups = rowsFor(all).map(r => {
     const plan = rowPlan(r, d, dayJobs);
     const cards = plan.map(slot => { const j = dayJobs.find(x => x.id === slot.id); return j ? card(j, slot) : ""; }).join("");
-    return `<div class="mlane drop" data-date="${d}" data-staff="${esc(r.key)}"><div class="mgrp">${esc(r.name)} <span class="cnt">${plan.length}</span></div>${cards || `<p class="muted sub pad">Nothing booked for ${esc(orgSettings().name)}.</p>`}</div>`;
+    return `<div class="mlane drop" data-date="${d}" data-staff="${esc(r.key)}"><div class="mgrp">${dispatchRowName(r)} <span class="cnt">${plan.length}</span></div>${cards || `<p class="muted sub pad">Nothing booked for ${esc(orgSettings().name)}.</p>`}</div>`;
   });
   return `<div class="mdisp" id="mdisp"><div class="mdh">
       <div class="mdh-row"><button class="sm-btn" data-md="-1" aria-label="Previous day">‹</button>
@@ -11489,8 +11750,8 @@ function mobileDispatch(all) {
         return `<button class="drop ${x === d ? "on" : ""} ${x === t0 ? "today" : ""}" data-mday="${x}" data-date="${x}"><small>${new Date(x + "T00:00:00Z").toLocaleDateString("en-AU", { weekday: "short", timeZone: "UTC" })}</small><b>${+x.slice(8)}</b><span class="${n ? "" : "zero"}">${n}</span></button>`; }).join("")}</div></div>
     <button type="button" class="route-open" id="optorder">Optimise order</button>
     ${canPlanRoute(me) ? `<button type="button" class="route-open" id="bestroute">Best route</button>` : ""}
-    ${plannerLeaveHtml(ui.leave || [], [d], staff.map(s => ({ uid: s.uid || "", name: s.name })))}
-    ${builderLegend(dayJobs)}
+    ${civilOn() ? "" : plannerLeaveHtml(ui.leave || [], [d], staff.map(s => ({ uid: s.uid || "", name: s.name })))}
+    ${showClientBadges(civilOn()) ? builderLegend(dayJobs) : ""}
     ${groups.join("")}
     <p class="sub muted pad">Swipe left or right to change day. Press and hold a job, then drag it to another day or person. A drop between jobs sets the start so the order stays.</p></div>`;
 }
@@ -11515,7 +11776,7 @@ function moveSheet(j) {
   v.innerHTML = `<form class="embox msheet"><h3>Move #${esc(jobNo(j))}</h3><p class="sub muted">${esc(j.address || "")}</p>
     <div class="row"><label>Date<input type="date" name="date" value="${esc(j.date || todayStr())}" required></label><label>Time<input type="time" name="time" value="${esc(j.time || "07:00")}"></label></div>
     <p class="sub">Change the time to pin it. Leave it and the board spaces this job.</p>
-    <fieldset class="staffs">${staff.map(s => `<label class="ck"><input type="checkbox" name="st" value="${esc(skey(s))}" ${cur.includes(s.name.toLowerCase()) ? "checked" : ""}> ${esc(s.name)}</label>`).join("")}</fieldset>
+    <fieldset class="staffs">${boardPeople().map(s => `<label class="ck"><input type="checkbox" name="st" value="${esc(s.key || skey(s))}" ${cur.includes(String(s.name).toLowerCase()) ? "checked" : ""}> ${esc(s.name)}${civilOn() && allocationFlag(s) ? ` <span class="qpill q-alert">${esc(allocationFlag(s).text)}</span>` : ""}</label>`).join("")}</fieldset>
     <p class="sub muted">No one ticked = Unallocated. Saved straight away.</p>
     <button class="mbtn complete">Save</button><button type="button" class="mbtn" data-x>Cancel</button></form>`;
   document.body.appendChild(v);
@@ -11525,17 +11786,20 @@ function moveSheet(j) {
   if (timeInput) timeInput.addEventListener("input", () => { timeInput.dataset.touched = "1"; });
   v.querySelector("form").onsubmit = async e => {
     e.preventDefault(); const f = e.target;
-    const picked = [...f.querySelectorAll("[name=st]:checked")].map(x => staff.find(s => skey(s) === x.value)).filter(Boolean);
+    const roster = boardPeople();
+    const picked = [...f.querySelectorAll("[name=st]:checked")].map(x => roster.find(s => (s.key || skey(s)) === x.value)).filter(Boolean);
     const touched = f.time.dataset.touched === "1";
+    const flags = civilOn() ? picked.map(allocationFlag).filter(Boolean) : [];
     const u = { date: f.date.value, assignedNames: picked.map(s => s.name), assigned: picked.filter(s => s.uid).map(s => s.uid),
       editedInApp: true, updatedAt: serverTimestamp(), updatedBy: me.uid,
+      ...(civilOn() ? { subcontractorIds: picked.map(s => s.directoryId).filter(Boolean) } : {}),
       ...(touched ? { time: f.time.value, timeSource: "manual" } : {}) };
-    if (!confirmIfOnLeave(u.date, u.assignedNames)) return;
+    if (!civilOn() && !confirmIfOnLeave(u.date, u.assignedNames)) return;
     try { await updateDoc(doc(db, "jobs", j.id), u); } catch (err) { return toast("Not saved: " + (err.code || err.message)); }
     const prevDate = j.date;
     Object.assign(j, u);
     queueDispatchPersist([...(jobs || []).filter(x => x.id !== j.id), { ...j, ...u }], [prevDate, u.date].filter(Boolean));
-    v.remove(); ui.mday = u.date; toast(`Moved to ${shortDate(u.date)} ${u.time || j.time || ""} · ${u.assignedNames.join(", ") || "Unallocated"}`); renderAdmin();
+    v.remove(); ui.mday = u.date; toast(`Moved to ${shortDate(u.date)} ${u.time || j.time || ""} · ${u.assignedNames.join(", ") || "Unallocated"}`); if (flags.length) toast("Allocated, but " + flags.map(flag => flag.text).join("; ") + "."); renderAdmin();
   };
 }
 
