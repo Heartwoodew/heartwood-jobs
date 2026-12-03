@@ -7638,6 +7638,9 @@ function bindRoster(A) {
     try {
       await saveRosterEntry(id, data);
       ui.rosterEdit = "";
+      ui.roster = (ui.roster || []).filter(row => row.id !== id).concat([{ id, ...sanitizeRosterEntry(data) }]);
+      ui.forceRender = true;
+      renderAdmin();
       toast("Saved");
     } catch (e) { toast("Not saved: " + (e.code || e.message)); }
   };
@@ -7723,7 +7726,7 @@ function scheduleDiarySave() {
   diaryStatus("Saving…");
   diaryTimer = setTimeout(() => { persistDiary(ui.diary, gen); }, 700);
 }
-async function loadDiary(jobId, date) {
+async function loadDiary(jobId, date, carry) {
   const wanted = jobId + "|" + date;
   ui.diaryLoad = wanted;
   ui.diary = { jobId, date, notes: "", rows: [] };
@@ -7740,8 +7743,20 @@ async function loadDiary(jobId, date) {
     } catch (e) { diaryStatus("Couldn't open the diary: " + (e.code || e.message)); }
   }
   if (ui.diaryLoad !== wanted) return;
+  const draftRows = carry && Array.isArray(carry.rows) ? carry.rows : [];
+  const draftNotes = carry && carry.notes ? String(carry.notes) : "";
+  const savedEmpty = !(ui.diary.rows || []).length && !String(ui.diary.notes || "").trim();
+  if (savedEmpty && (draftRows.length || draftNotes.trim())) {
+    ui.diary = { jobId, date, notes: draftNotes, rows: draftRows };
+    ui.diaryDirty = true;
+    ui.forceRender = true;
+    renderAdmin();
+    scheduleDiarySave();
+    return;
+  }
   ui.forceRender = true;
   renderAdmin();
+  if (!savedEmpty && (draftRows.length || draftNotes.trim())) diaryStatus("Opened the diary already saved for this day.");
 }
 function bindDiary(A) {
   const form = A.querySelector("#diaryform");
@@ -7755,15 +7770,8 @@ function bindDiary(A) {
     const nextDate = form.date.value || todayStr();
     clearTimeout(diaryTimer);
     if (prevId && prevDate && ui.diaryDirty) await persistDiary({ jobId: prevId, date: prevDate, notes: draft.notes, rows: draft.rows }, diaryGen);
-    if (!prevId && (draft.rows.length || String(draft.notes || "").trim())) {
-      ui.diary = { jobId: nextJob, date: nextDate, notes: draft.notes, rows: draft.rows };
-      ui.diaryDirty = true;
-      ui.forceRender = true;
-      renderAdmin();
-      scheduleDiarySave();
-      return;
-    }
-    loadDiary(nextJob, nextDate);
+    const carry = prevId ? null : { notes: draft.notes, rows: draft.rows };
+    loadDiary(nextJob, nextDate, carry);
   };
   if (form.jobId) form.jobId.onchange = () => { switchDay(); };
   if (form.date) form.date.onchange = () => { switchDay(); };
