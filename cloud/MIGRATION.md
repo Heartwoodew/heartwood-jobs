@@ -1,3 +1,15 @@
+## Foreman roster and daily diary (v216)
+
+Not deployed to hosting. Do not run a Firebase hosting deploy from this change. Do not deploy from this branch.
+
+Civil Foreman mode keeps a site roster at `companies/{companyId}/foreman/roster/people/{id}`. A contact needs a name. Role, company, phone and notes are optional. Nothing is emailed or invited, and no login is created. The dispatch board lists those contacts next to staff. Allocating one writes `assignedNames` and `rosterIds` on the job. An empty roster shows Add starter contacts. That button adds Connor, Nick, Jack, Ryan and Angus once. It does not run by itself.
+
+The daily diary is `companies/{companyId}/foreman/diary/days/{jobId_YYYY-MM-DD}`. The date defaults to today in Australia/Brisbane. Each row is a person from the roster, from staff, or the signed-in foreman, with start, finish, break minutes, calculated hours and what they did. Day notes are free text. The page saves as you type and has Save. Copy as text shows one line per person. Save to job notes appends that text, headed `Daily report <date>`, to the job's `notes` field (the Office notes box). Existing notes stay.
+
+Service worker for this change is `callup-shell-v216-roster-diary`.
+
+Rules change is `cloud/firestore.production.rules` only: `people` and `days` nested under `companies/{companyId}/foreman/{docId}`. No new root helpers. Do not publish `cloud/emulator/firestore.rules`. No functions deploy. No index change.
+
 ## Home weather (v215)
 
 Not deployed to hosting. Do not run a Firebase hosting deploy from this change. Do not deploy from this branch.

@@ -1632,3 +1632,16 @@ body.operator .mrow.opj.bcol .mdesc,body.operator .mrow.opj.bcol .mtime small{co
 .dname .sub{font-weight:500}
 .dchip.expired-alloc,.mdc.expired-alloc{outline:2px solid #b91c1c}
 .radar-map{height:280px;border-radius:8px;margin-top:8px}
+.diary-form{display:grid;gap:10px}
+.diary-card{display:grid;gap:8px}
+.diary-times{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.diary-times input[type="time"]{min-height:52px;font-size:22px;font-weight:700}
+.diary-hrs{margin:0;font-size:20px;font-weight:700}
+.diary-add{display:grid;gap:8px}
+.diary-actions{display:flex;flex-wrap:wrap;gap:8px}
+.diary-actions .sm-btn,.diary-add .sm-btn{min-height:48px}
+.diary-text{white-space:pre-wrap;font:16px/1.4 ui-monospace,monospace;margin:0}
+@media (max-width:700px){
+  .diary-times input[type="time"]{font-size:22px!important;min-height:52px}
+  .diary-actions .sm-btn{flex:1 1 140px}
+}

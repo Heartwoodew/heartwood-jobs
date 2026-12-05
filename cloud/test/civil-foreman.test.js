@@ -8,6 +8,10 @@ import {
 } from "../../app/features/civil-mode.js";
 import { describeRow, foremanBoardRows, jobOnRow, reassignBoard } from "../../app/features/foreman-dispatch.js";
 import { sanitizeDirectory } from "../../app/features/foreman-people.js";
+import { STARTER_CONTACTS, rosterPageHtml, sanitizeRosterEntry, startersToAdd } from "../../app/features/foreman-roster.js";
+import {
+  appendDiaryToNotes, brisbaneDate, diaryDocId, diaryHours, diaryPageHtml, diaryPeople, diarySummary, formatDiaryHours, sanitizeDiary,
+} from "../../app/features/foreman-diary.js";
 import { qaCsv, sanitizeQaRecord } from "../../app/features/foreman-qa.js";
 import { runWorkedExamples } from "../../app/features/foreman/examples.js";
 import { SWMS_AWAITING_TITLE, swmsLibraryEmpty, visibleSwmsIds } from "../../app/features/civil-safety.js";
@@ -196,12 +200,111 @@ test("foreman SWMS catalogue starts empty and does not rewrite the Heartwood lis
   assert.equal(visibleSwmsIds(["mobile-plant", "site-cleaning"], false).includes("site-cleaning"), true);
 });
 
-test("the shell version is the home weather shell", () => {
+test("the shell version is the roster and diary shell", () => {
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v215-home-weather/);
-  assert.match(app, /callup-shell-v215-home-weather/);
+  assert.match(sw, /callup-shell-v216-roster-diary/);
+  assert.match(app, /callup-shell-v216-roster-diary/);
   assert.match(sw, /features\/foreman-dispatch\.js/);
+  assert.match(sw, /features\/foreman-roster\.js/);
+  assert.match(sw, /features\/foreman-diary\.js/);
   assert.match(app, /foremanBoardRows/);
   assert.doesNotMatch(app, /Expired ticket or insurance/);
+});
+
+test("starter contacts are first names only and the seed can be run again", () => {
+  assert.deepEqual(STARTER_CONTACTS.map(row => row.name), ["Connor", "Nick", "Jack", "Ryan", "Angus"]);
+  const added = startersToAdd([]);
+  assert.equal(added.length, 5);
+  assert.equal(added.find(row => row.name === "Connor").role, "Contract pipelayer");
+  assert.equal(added.find(row => row.name === "Nick").company, "Civcorp");
+  assert.equal(added.find(row => row.name === "Jack").company, "Ultimate Trim");
+  assert.equal(added.find(row => row.name === "Angus").notes, "Ryan's leading hand");
+  for (const row of added) {
+    assert.equal(row.phone, "");
+    assert.equal(row.email, undefined);
+    assert.equal(row.uid, undefined);
+  }
+  assert.equal(startersToAdd(added).length, 0);
+  assert.equal(startersToAdd([{ id: "other", name: "Nick" }]).some(row => row.name === "Nick"), false);
+  const saved = sanitizeRosterEntry({ name: "Pat", role: "Labourer", email: "pat@site.test", uid: "abc", hourly: 40 });
+  assert.equal(saved.email, undefined);
+  assert.equal(saved.uid, undefined);
+  assert.equal(saved.hourly, undefined);
+  assert.equal(saved.name, "Pat");
+  const empty = rosterPageHtml([]);
+  assert.match(empty, /Add starter contacts/);
+  assert.match(empty, /No login, no email and no invite/);
+  assert.doesNotMatch(empty, /type="email"|Invite staff|mailto:/);
+  const filled = rosterPageHtml(added);
+  assert.doesNotMatch(filled, /Add starter contacts/);
+  assert.match(filled, /Connor/);
+  assert.match(filled, /Angus/);
+  assert.match(filled, /Leading hand/);
+});
+
+test("roster contacts sit on the dispatch board and the allocation is kept", () => {
+  const rows = foremanBoardRows(
+    [{ uid: "crew1", name: "Sam", jobTitle: "Operator" }],
+    [],
+    [],
+    [{ id: "starter-nick", name: "Nick", role: "Excavator operator", company: "Civcorp" }, { id: "dup", name: "Sam", role: "Spare" }],
+  );
+  const nick = rows.find(row => row.rosterId === "starter-nick");
+  assert.equal(describeRow(nick).line, "Excavator operator · Civcorp");
+  assert.equal(rows.some(row => row.rosterId === "dup"), false);
+  assert.equal(jobOnRow(nick, [], [], ["starter-nick"]), true);
+  const moved = reassignBoard({
+    names: ["Sam"], assigned: ["crew1"], subcontractorIds: [], rosterIds: [], fromKey: "crew1", toKey: nick.key, rows,
+  });
+  assert.deepEqual(moved.assignedNames, ["Nick"]);
+  assert.deepEqual(moved.assigned, []);
+  assert.deepEqual(moved.rosterIds, ["starter-nick"]);
+  const cleared = reassignBoard({ names: moved.assignedNames, assigned: [], subcontractorIds: [], rosterIds: moved.rosterIds, fromKey: nick.key, toKey: "_none", rows });
+  assert.deepEqual(cleared.rosterIds, []);
+  assert.deepEqual(cleared.assignedNames, []);
+});
+
+test("a daily diary calculates hours, lists roster staff and the foreman, and appends the report", () => {
+  assert.equal(brisbaneDate(new Date("2026-12-01T14:30:00Z")), "2026-12-02");
+  assert.equal(brisbaneDate(new Date("2026-12-01T13:30:00Z")), "2026-12-01");
+  assert.equal(diaryDocId("job1", "2026-12-02"), "job1_2026-12-02");
+  assert.equal(diaryDocId("", "2026-12-02"), "");
+  assert.equal(diaryHours("07:00", "15:30", 30), 8);
+  assert.equal(diaryHours("06:30", "15:00", 0), 8.5);
+  assert.equal(diaryHours("07:00", "15:00", 30), 7.5);
+  assert.equal(diaryHours("07:00", "", 0), null);
+  assert.equal(diaryHours("15:00", "07:00", 0), null);
+  assert.equal(formatDiaryHours(8), "8 hrs");
+  const clean = sanitizeDiary({
+    jobId: "job1", date: "2026-12-02", notes: "Building up level for slab T06–T15",
+    rows: [{ name: "Connor", role: "Contract pipelayer", start: "06:30", finish: "15:00", breakMinutes: 0, did: "Laid pipe", email: "c@x.test" }],
+  });
+  assert.equal(clean.rows[0].email, undefined);
+  const summary = diarySummary(clean);
+  assert.match(summary, /^Daily report 2026-12-02/);
+  assert.match(summary, /Connor – Contract pipelayer – 06:30–15:00 \(8\.5 hrs\) – Laid pipe/);
+  assert.match(summary, /Building up level for slab T06–T15/);
+  assert.equal(appendDiaryToNotes("Existing note", summary), "Existing note\n\n" + summary);
+  assert.equal(appendDiaryToNotes("Existing note\n\n" + summary, summary), "Existing note\n\n" + summary);
+  assert.match(appendDiaryToNotes("Existing note", summary), /^Existing note/);
+  const people = diaryPeople(
+    [{ id: "starter-nick", name: "Nick", role: "Excavator operator", company: "Civcorp" }, { id: "old", name: "Gone", archived: true }],
+    [{ uid: "sam", name: "Sam", jobTitle: "Operator" }],
+    [{ uid: "sam", trade: "Operator" }],
+    { uid: "foreman", name: "Alex" },
+  );
+  assert.deepEqual(people.map(row => row.name), ["Nick", "Sam", "Alex"]);
+  assert.equal(people[0].company, "Civcorp");
+  const page = diaryPageHtml({
+    jobs: [{ id: "job1", label: "#HW-CESW · Yard St" }],
+    people,
+    entry: { jobId: "job1", date: "2026-12-02", notes: "", rows: [{ name: "Nick", role: "Excavator operator", company: "Civcorp", start: "07:00", finish: "15:30", breakMinutes: 30, did: "Trim" }] },
+  });
+  assert.match(page, /#HW-CESW/);
+  assert.match(page, /type="time"/);
+  assert.match(page, /Copy as text/);
+  assert.match(page, /Save to job notes/);
+  assert.match(page, /value="2026-12-02"/);
+  assert.doesNotMatch(page, /type="email"|Invite staff/);
 });

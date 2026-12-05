@@ -3724,6 +3724,47 @@ service cloud.firestore {
         && docData().uid == request.auth.uid
         && docData().kind in ["signon", "quiz", "plant", "hazard", "qa", "toolbox", "hazardReport"];
       allow delete: if foremanInCompany() && foremanUser().get("role", "") == "admin";
+      // Roster contacts have no login. Diary is one job on one day.
+      // Nested here so they reuse foremanInCompany and add no root helpers.
+      match /people/{entryId} {
+        allow read: if docId == "roster" && foremanInCompany();
+        allow create, update: if docId == "roster" && foremanInCompany()
+          && foremanUser().get("role", "") in ["admin", "manager", "supervisor"]
+          && entryId.matches('^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$')
+          && request.resource.data.keys().hasOnly(["companyId", "name", "role", "company", "phone", "notes", "archived", "updatedAt", "updatedBy"])
+          && request.resource.data.companyId == companyId
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 80
+          && request.resource.data.get("role", "") is string
+          && request.resource.data.get("role", "").size() <= 80
+          && request.resource.data.get("company", "") is string
+          && request.resource.data.get("company", "").size() <= 120
+          && request.resource.data.get("phone", "") is string
+          && request.resource.data.get("phone", "").size() <= 40
+          && request.resource.data.get("notes", "") is string
+          && request.resource.data.get("notes", "").size() <= 1000
+          && request.resource.data.get("archived", false) is bool;
+        allow delete: if docId == "roster" && foremanInCompany() && foremanUser().get("role", "") == "admin";
+      }
+      match /days/{entryId} {
+        allow read: if docId == "diary" && foremanInCompany();
+        allow create, update: if docId == "diary" && foremanInCompany()
+          && foremanUser().get("role", "") in ["admin", "manager", "supervisor"]
+          && request.resource.data.keys().hasOnly(["companyId", "jobId", "date", "notes", "rows", "updatedAt", "updatedBy"])
+          && request.resource.data.companyId == companyId
+          && entryId == request.resource.data.jobId + "_" + request.resource.data.date
+          && request.resource.data.jobId is string
+          && request.resource.data.jobId.size() > 0
+          && request.resource.data.jobId.size() <= 80
+          && request.resource.data.date is string
+          && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && request.resource.data.notes is string
+          && request.resource.data.notes.size() <= 2000
+          && request.resource.data.rows is list
+          && request.resource.data.rows.size() <= 40;
+        allow delete: if docId == "diary" && foremanInCompany() && foremanUser().get("role", "") == "admin";
+      }
     }
 // END JOB CLEANUP RULES
   }
