@@ -103,6 +103,27 @@
     ]
   };
   window.HW_PREVIEW_RATES = q.get("rates") || "";
+  if (q.get("find") === "1") {
+    window.HW_SEARCH_JOBS = [
+      { id: "job_past_qj0k", client: "Coral Homes Qld Pty Ltd", type: "clean",
+        address: "12 Wattle Street, Springfield QLD 4300",
+        date: "2026-09-02", time: "07:00", status: "Done", po: "PO-8841", invoiceNo: "5402",
+        assigned: ["patrick"], assignedNames: ["Patrick"], description: "Site clean",
+        jobber: { number: "909" }, log: [] },
+      { id: "job_future_ripley", client: "Envision Homes", type: "backslab",
+        address: "8 Peony Lane, Ripley QLD 4306",
+        date: "2026-12-15", time: "09:00", status: "Scheduled", po: "LKY211371",
+        assigned: ["patrick"], assignedNames: ["Patrick"], description: "Backslab", log: [] },
+      { id: "job_excluded_oak", client: "Silkwood Homes", type: "spoil",
+        address: "3 Oak Avenue, Bellbird Park QLD 4300",
+        date: "2026-08-12", time: "08:00", status: "Done", po: "EX-100", invoiceExcluded: true,
+        assigned: ["patrick"], assignedNames: ["Patrick"], description: "Spoil", log: [] },
+      { id: "job_ready_maple", client: "OJ Pippin Homes", type: "clean",
+        address: "19 Maple Street, Goodna QLD 4300",
+        date: "2026-10-02", time: "10:00", status: "Done", po: "NI-22",
+        assigned: ["patrick"], assignedNames: ["Patrick"], description: "Final clean", log: [] }
+    ];
+  }
   if (q.get("fleet") === "1") {
     window.HW_FLEET = [
       { id: "a1", type: "vehicle", prestartKind: "tip-truck", name: "Preview tipper", rego: "PRE001", regoExpiry: "2026-10-01", coiRequired: true, coiExpiry: "2026-09-15", notes: "Preview only" },

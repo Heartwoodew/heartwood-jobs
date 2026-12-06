@@ -526,10 +526,24 @@ tr.mhead td{background:#eef2f7;font-size:13px;padding:6px 8px}
 .home-wx-rain,.home-wx-sum{margin:0;color:var(--sm-mut);font-size:14px}
 .home-wx .pad{padding:10px 12px}
 @media (max-width:760px){.home-wx-now b{font-size:20px}.home-wx-rain,.home-wx-sum{font-size:13px}}
+.home-find{margin:0 0 14px}
+.home-find-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end}
+.home-find .sbar{flex:1 1 260px;max-width:none;margin:0}
+.home-find-filters{display:flex;flex-wrap:wrap;gap:8px}
+.home-find-filters label{display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:var(--sm-mut)}
+.home-find-filters select{height:36px;min-width:9.5rem;border:1px solid #cfd6dd;border-radius:4px;background:#fff;color:var(--sm-ink);font-size:14px;font-weight:500;padding:0 8px}
+.home-find-note{margin:0;padding:8px 12px 0}
+.home-results .hs-meta{margin-left:8px;font-weight:400;color:var(--sm-mut);font-size:12px}
+.hrow.hs-row{grid-template-columns:92px 1fr auto}
+.hrow.hs-row .htime b{font-size:13px;font-weight:650}
+.qpill.hs-inv{background:#eef3f8;color:var(--sm-ink)}
+body.operator .home-find{padding:0 16px 8px}
+body.operator .home-results{margin:0 16px 12px;border-color:#eadfd3}
+@media (max-width:760px){.home-find-filters{width:100%}.home-find-filters select{min-height:44px;font-size:16px;flex:1}.home-find-filters label{flex:1}}
 .hrow{display:grid;grid-template-columns:58px 1fr auto;gap:10px;padding:10px 12px;border-top:1px solid var(--sm-line);cursor:pointer;align-items:start}.hrow:first-of-type{border-top:none}
 .hrow:hover{background:#f4f8fc}.htime{display:grid}.htime small{color:var(--sm-mut);font-size:12px}.hcl{font-weight:700}.hcl .jn{font-weight:400;color:var(--sm-blue);font-size:13px}
 .home .pstack{align-items:flex-end}
-@media (max-width:760px){.hstats{grid-template-columns:repeat(2,1fr)}.hbtns{grid-template-columns:repeat(2,1fr)}.hrow{grid-template-columns:48px 1fr auto}}
+@media (max-width:760px){.hstats{grid-template-columns:repeat(2,1fr)}.hbtns{grid-template-columns:repeat(2,1fr)}.hrow{grid-template-columns:48px 1fr auto}.hrow.hs-row{grid-template-columns:76px minmax(0,1fr) auto}}
 .phlink{font-size:13px;color:var(--sm-blue);margin-left:8px;white-space:nowrap}
 .phicon{text-decoration:none;font-size:13px;margin-left:4px}
 .phicon{text-decoration:none;font-size:13px;margin-left:4px}

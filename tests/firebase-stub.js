@@ -93,6 +93,10 @@ function withGeo(row) {
   const geo = extra[row.id];
   return geo ? { ...row, geo } : row;
 }
+function jobRows() {
+  const extra = (typeof window !== "undefined" && Array.isArray(window.HW_SEARCH_JOBS)) ? window.HW_SEARCH_JOBS : [];
+  return [...JOBS, ...extra];
+}
 function previewJob(row) {
   // Quote amounts for the crew (window.HW_JOB_AMOUNTS = { jobId: [..] }), price-free.
   const amts = (typeof window !== "undefined" && window.HW_JOB_AMOUNTS) || {};
@@ -284,14 +288,15 @@ export function onSnapshot(ref, onNext) {
         return;
       }
       if (col === "jobs" && id && id !== "auto") {
-        const row = withGeo(JOBS.find(j => j.id === id) || {});
-        const found = JOBS.some(j => j.id === id);
+        const rows = jobRows();
+        const row = withGeo(rows.find(j => j.id === id) || {});
+        const found = rows.some(j => j.id === id);
         onNext({
           id,
           exists: () => found,
           data: () => { if (!found) return undefined; const { id: _id, ...rest } = row; return rest; }
         });
-      } else if (col === "jobs") onNext(snap(JOBS.map(previewJob)));
+      } else if (col === "jobs") onNext(snap(jobRows().map(previewJob)));
       else if (col === "users" && !id) {
         const rows = (typeof window !== "undefined" && window.HW_STAFF_LOGINS) || [
           { id: "patrick", name: "Patrick", role: "operator", companyId: "heartwood" },
