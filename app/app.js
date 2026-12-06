@@ -26,6 +26,9 @@ import {
 import { completionNoteText } from "./features/completed-note.js";
 import { jobberChipHtml, jobberStatusPatch } from "./features/jobber-complete.js";
 import {
+  homeSearchActive, homeSearchBarHtml, homeSearchResultsHtml, searchHomeJobs,
+} from "./features/home-search.js";
+import {
   civilNavHidden, civilOnlyHidden, civilNavLabel, civilViewAllowed, showHomeCrewMap, showReadyToInvoice,
   showClientBadges, invoiceAutomationAllowed, chatPushAllowed, navTopFor, navGroupsFor, readCivilEnabled,
 } from "./features/civil-mode.js";
@@ -709,7 +712,7 @@ let COMP = { start() {}, stop() {}, bind() {}, abandon() {}, adminHtml() { retur
 let QG = { bindAdmin() {} }; // Quotes module; filled after helpers load
 let ROUTE = { open() {} };
 const ALEX_UID = "1JKLsoxkQNfkphBBO0vDz2ziEyj2";      // Alex has no users/{uid} profile doc; always staff
-const ui = { view: "list", staffF: "", typeF: "", photoLists: {}, photoUrls: {}, photoBlobs: {}, photoThumbs: {}, photoThumbTasks: {}, photoErrors: {}, photoJobs: {}, photoPaint: 0, queuedThumbs: {}, holdSideWork: true, startupQueue: [] };
+const ui = { view: "list", staffF: "", typeF: "", homeQ: "", homeStatus: "all", homeInv: "all", photoLists: {}, photoUrls: {}, photoBlobs: {}, photoThumbs: {}, photoThumbTasks: {}, photoErrors: {}, photoJobs: {}, photoPaint: 0, queuedThumbs: {}, holdSideWork: true, startupQueue: [] };
 let reportClientError = () => {};
 installClientErrorCapture();
 function installClientErrorCapture() {
@@ -867,6 +870,7 @@ async function bootSignedIn(user) {
   const inviteToken = new URLSearchParams(location.search).get("invite") || "";
   if (!user) {
     me = null; setActiveCompany(null); $("#who").textContent = ""; showAccountChrome(false);
+    ui.homeQ = ""; ui.homeStatus = "all"; ui.homeInv = "all"; ui.officeOpen = [];
     if (inviteToken || window.HW_INVITE_PREVIEW) return renderInviteAccept(inviteToken);
     const friendCode = new URLSearchParams(location.search).get("friend") || "";
     if (friendCode) return renderSignup(friendCode);
@@ -1052,8 +1056,12 @@ async function bootSignedIn(user) {
       // Older jobs still open (Scheduled / In progress, dated before the window) stay in the office list and search.
       const u1 = onSnapshot(q, s => { windowJobs = s.docs.map(d => ({ id: d.id, ...d.data() })); setJobs(); renderAdmin(); queueDispatchPersist(jobs); }, e => { console.warn("jobs", e.code, e.message); windowJobs = []; setJobs(); renderAdmin(); });
       const u5 = onSnapshot(companyJobs([where("status", "in", [...OPEN_STATUSES])]), s => {
-        staleJobs = staleOpenJobs(s.docs.map(d => ({ id: d.id, ...d.data() })), todayStr()); setJobs(); renderAdmin(); queueDispatchPersist(jobs);
-      }, e => console.warn("older open jobs", e.code, e.message));
+        // Keep every open job for home search, including ones dated after the 4-week board.
+        // The board itself still only merges jobs dated before the window (staleOpenJobs).
+        const openRows = s.docs.map(d => withMoney({ id: d.id, ...d.data() }));
+        ui.officeOpen = openRows;
+        staleJobs = staleOpenJobs(openRows, todayStr()); setJobs(); renderAdmin(); queueDispatchPersist(jobs);
+      }, e => { ui.officeOpen = []; console.warn("older open jobs", e.code, e.message); });
       // Invoicing: Done jobs, admin only. A live window of the last 90 days (F4); older Done jobs load on demand or
       // automatically when one may still need invoicing (see features/job-lists.js and startDoneLists).
       const u2 = startDoneLists();
@@ -1233,6 +1241,7 @@ function moneyStart(rerender) {
     jobs = jobs.map(withMoney);
     if (ui.done) ui.done = ui.done.map(withMoney);
     if (ui.undated) ui.undated = ui.undated.map(withMoney);
+    if (ui.officeOpen) ui.officeOpen = ui.officeOpen.map(withMoney);
     rerender();
   }, e => console.warn("job money", e.code || e.message));
 }
@@ -2483,6 +2492,10 @@ function dropViewedCompanyState() {
   if (me) me.testCompanyId = "";
   ui.undated = [];
   ui.done = [];
+  ui.officeOpen = [];
+  ui.homeQ = "";
+  ui.homeStatus = "all";
+  ui.homeInv = "all";
   ui.companyRecord = null;
   ui.incidents = [];
   ui.invites = [];
@@ -7426,6 +7439,92 @@ async function loadHomeWeather(admin) {
   ui.homeWeather = { status: "ready", addressKey: key, day: today, forecast };
   refreshHomeWeatherCard(admin);
 }
+// Invoice labels follow the Invoices screen: admin, and not Civil Foreman mode.
+function homeSearchOffice() {
+  return !!(me && me.role === "admin" && showReadyToInvoice(civilOn()));
+}
+function homeSearchState() {
+  const showInvoice = homeSearchOffice();
+  const query = String(ui.homeQ || "");
+  const status = ui.homeStatus === "completed" || ui.homeStatus === "open" ? ui.homeStatus : "all";
+  const invoiced = showInvoice && (ui.homeInv === "invoiced" || ui.homeInv === "not") ? ui.homeInv : "all";
+  return { query, status, invoiced, showInvoice, showMoney: canSeeMoney() };
+}
+function homeSearchActiveNow() {
+  return homeSearchActive(homeSearchState());
+}
+function homeSearchOpts() {
+  const state = homeSearchState();
+  return {
+    ...state,
+    jobNo: j => jobNo(j),
+    isCompleted: j => queueOf(j) === "Completed",
+    isHidden: j => !j || j.status === "Cancelled" || queueOf(j) === "Unsuccessful",
+  };
+}
+// Office: the board window, undated, loaded Done jobs, and open jobs of any date.
+// Crew pass their own list (already limited to jobs they can see).
+function officeSearchPool() {
+  return mergeById(jobs, ui.undated, ui.done, ui.officeOpen);
+}
+function homeFindBar() {
+  return homeSearchBarHtml(homeSearchState());
+}
+function homeFindResults(pool, { loadOlder = false } = {}) {
+  const state = homeSearchState();
+  if (!homeSearchActive(state)) return "";
+  if (loadOlder && me && me.role === "admin" && (ui.doneOlderState || "idle") === "idle") startOlderDone("older");
+  const found = searchHomeJobs(pool, homeSearchOpts());
+  const olderNote = loadOlder ? olderDoneNote(ui.doneOlderState || "") : "";
+  return homeSearchResultsHtml(found, { ...homeSearchOpts(), olderNote });
+}
+function noteHomeSearchFocus() {
+  const el = document.activeElement;
+  if (el && el.id === "hsq") {
+    ui.homeSearchFocus = true;
+    ui.homeSearchCaret = el.selectionStart;
+  }
+}
+function restoreHomeSearchFocus() {
+  if (!ui.homeSearchFocus) return;
+  const pos = ui.homeSearchCaret;
+  ui.homeSearchFocus = false;
+  const n = $("#hsq");
+  if (!n) return;
+  n.focus();
+  try { if (pos != null) n.setSelectionRange(pos, pos); } catch (e) {}
+}
+function bindHomeSearch(rerender) {
+  const q = $("#hsq");
+  if (q) {
+    q.oninput = () => {
+      ui.homeSearchFocus = true;
+      ui.homeSearchCaret = q.selectionStart;
+      ui.homeQ = q.value;
+      rerender();
+    };
+    q.onkeydown = e => {
+      if (e.key !== "Escape") return;
+      ui.homeQ = "";
+      ui.homeStatus = "all";
+      ui.homeInv = "all";
+      ui.homeSearchFocus = true;
+      ui.homeSearchCaret = 0;
+      rerender();
+    };
+  }
+  const x = $("#hsqx");
+  if (x) x.onclick = () => {
+    ui.homeQ = "";
+    ui.homeSearchFocus = true;
+    ui.homeSearchCaret = 0;
+    rerender();
+  };
+  const st = $("#hsstatus");
+  if (st) st.onchange = () => { ui.homeStatus = st.value; rerender(); };
+  const inv = $("#hsinv");
+  if (inv) inv.onchange = () => { ui.homeInv = inv.value; rerender(); };
+}
 function homeBody(all, admin, btns) {
   const { live, today, tomorrow, t0, t1 } = homeLists(all, admin);
   const plan = homePlanFor([...today, ...tomorrow]);
@@ -7438,17 +7537,23 @@ function homeBody(all, admin, btns) {
   const ip = live.filter(j => j.status === "In progress").length;
   const unal = live.filter(j => j.date >= t0 && j.status !== "Done" && !namesOf(j).length).length;
   const ready = (ui.done || []).filter(j => !j.invoiceNo && j.invoiceExcluded !== true && !j.doNotInvoice).length;
+  const finding = homeSearchActiveNow();
   const stat = (n, l, cls, go) => `<button class="hstat ${cls}" ${go ? `data-go="${go}"` : ""}><b>${n}</b><span>${l}</span></button>`;
   const sec = (title, d, js) => `<div class="hsec"><div class="hsec-h">${title} <small>${esc(dayLabel(d))}</small> <span class="cnt">${js.length}</span></div>
     ${js.map(homeRow).join("") || `<p class="muted pad">Nothing booked for ${esc(orgSettings().name)}.</p>`}</div>`;
+  const lists = finding
+    ? homeFindResults(officeSearchPool(), { loadOlder: !!admin })
+    : `${showClientBadges(civilOn()) ? builderLegend([...byPlan(today), ...byPlan(tomorrow)]) : ""}
+    ${sec("Today", t0, byPlan(today))}${sec("Tomorrow", t1, byPlan(tomorrow))}`;
   return `<div class="home"><div class="hhead"><h1>${greet()}, ${esc(String(me.name || "").split(" ")[0])}</h1><div class="muted">${esc(dayLabel(t0))} · ${esc(orgSettings().name)}</div></div>
+    ${homeFindBar()}
+    ${finding ? lists : ""}
     ${homeWeatherHtml(admin)}
     ${admin ? COMP.adminBannerHtml() : ""}${admin ? healthStripHtml(all) : ""}${admin ? cloudExpiryNotice(all) : ""}
     ${swmsReminderHtml()}${locationNoticeHtml()}${admin ? attentionHtml(all) + (showHomeCrewMap(civilOn()) ? homeCrewCard() : "") : `<div class="hbtns opbtns"><button class="hbtn inc" data-inc=""><span class="ic">⚠</span>Report incident</button><button class="hbtn" data-go="swms"><span class="ic">📋</span>SWMS</button></div>`}
     <div class="hstats hidden">${stat(today.length, "Today", "q-wo")}${stat(ip, "In progress", "ip", admin ? "q-ip" : "")}${admin ? (showReadyToInvoice(civilOn()) ? stat(ready, "Ready to invoice", "q-comp", "invoices") : "") + stat(unal, "Unallocated", "q-uns", "dispatch") : stat(tomorrow.length, "Tomorrow", "q-quote")}</div>
     <div class="hbtns hidden"><button class="hbtn inc" data-inc=""><span class="ic">⚠</span>Report incident</button>${btns.map(([go, ic, n]) => `<button class="hbtn" data-go="${go}"><span class="ic">${ic}</span>${n}</button>`).join("")}</div>
-    ${showClientBadges(civilOn()) ? builderLegend([...byPlan(today), ...byPlan(tomorrow)]) : ""}
-    ${sec("Today", t0, byPlan(today))}${sec("Tomorrow", t1, byPlan(tomorrow))}${admin ? "" : myIncidentsHtml()}</div>`;
+    ${finding ? "" : lists}${admin ? "" : myIncidentsHtml()}</div>`;
 }
 function homeView(all) {
   if (me && me.role === "admin") hxSubs();
@@ -8655,6 +8760,8 @@ function renderAdmin() {
   if (ui.view === "roster" && !force && document.activeElement?.closest?.("#rosterform")) return;
   if (ui.view === "diary" && !force && (ui.diaryDirty || document.activeElement?.closest?.("#diaryform"))) return;
   document.body.className = "admin";
+  if (ui.view === "home") noteHomeSearchFocus();
+  else ui.homeSearchFocus = false;
   const fj = filtered(), und = (ui.undated || []).filter(j => jobHasType(j, ui.typeF));
   const all = [...fj, ...und.filter(u => !fj.some(j => j.id === u.id))];
   const quotesHtml = ui.view === "quotes" ? adminViewRouter(ui.view, ui, { esc, $$, staff, jobs: all, todayStr, rerender: () => renderAdmin(), canEditQuoteRates, isAdmin: () => !!(me && me.role === "admin") }) : null;
@@ -8719,6 +8826,7 @@ function renderAdmin() {
     jq.onkeydown = e => { if (e.key === "Escape" && ui.q) { ui.q = ""; renderAdmin(); $("#jq")?.focus(); } };
   }
   if ($("#jqx")) $("#jqx").onclick = () => { ui.q = ""; renderAdmin(); $("#jq")?.focus(); };
+  if (ui.view === "home") { bindHomeSearch(renderAdmin); restoreHomeSearchFocus(); }
   A.querySelectorAll("[data-sched]").forEach(b => b.onclick = ev => { ev.stopPropagation();
     const j = [...jobs, ...(ui.undated || [])].find(x => x.id === b.dataset.sched); if (!j) return;
     editJob(j); const f = $("#jf"); if (f) { f.date.value = todayStr(); f.date.focus(); f.date.showPicker?.(); } });
@@ -8730,7 +8838,7 @@ function renderAdmin() {
     ui.navOpen = false; window.scrollTo(0, 0); ui.forceRender = true; renderAdmin(); });
   const pool = [...jobs, ...(ui.undated || [])];
   A.querySelectorAll("[data-id]").forEach(el => {
-    el.onclick = ev => { if (ev.target.closest("input,button,label,textarea")) return; editJob(pool.find(j => j.id === el.dataset.id) || (ui.done || []).find(j => j.id === el.dataset.id)); };
+    el.onclick = ev => { if (ev.target.closest("input,button,label,textarea")) return; editJob(pool.find(j => j.id === el.dataset.id) || (ui.done || []).find(j => j.id === el.dataset.id) || (ui.officeOpen || []).find(j => j.id === el.dataset.id)); };
     if (el.classList.contains("dchip") || el.classList.contains("mdc")) return;
     el.ondragstart = ev => { ev.dataTransfer.setData("text/plain", el.dataset.id + "|" + (el.closest("[data-staff]")?.dataset.staff || "")); el.classList.add("dragging"); };
     el.ondragend = () => el.classList.remove("dragging");
@@ -10902,7 +11010,12 @@ function bindOp(mine) {
     r.onclick = e => { if (e.target.closest("a, button")) return; openJob(r.dataset.id); };
     r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openJob(r.dataset.id); } };
   });
-  $("#app").querySelectorAll(".hrow[data-id]").forEach(r => r.onclick = () => openJob(r.dataset.id));
+  $("#app").querySelectorAll(".hrow[data-id]").forEach(r => {
+    r.onclick = () => openJob(r.dataset.id);
+    r.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openJob(r.dataset.id); } };
+  });
+  bindHomeSearch(renderOperator);
+  restoreHomeSearchFocus();
   bindBestRoute($("#app"), () => todayStr());
   $("#app").querySelectorAll("[data-photo]").forEach(b => b.onclick = e => {
     e.stopPropagation();
@@ -11137,17 +11250,21 @@ function renderOperator() {
     const todayJobs = withRunOrder(open.filter(j => j.date === t0 || (j.date < t0 && j.status === "In progress")));
     const todaySheet = readRunSheet(me.uid, t0);
     const n = todayJobs.length;
+    const finding = homeSearchActiveNow();
+    noteHomeSearchFocus();
     paintApp(`<div class="mob">${adminBack()}${bannerSlotHtml()}
       <div class="mob-intro"><div class="mob-kicker">Today · ${esc(orgSettings().name)}</div><div class="mob-date">${esc(longDate(t0))}</div>
         <h1 class="mob-hello">${esc(greet())}, ${first}</h1><p class="mob-count">${n} job${n === 1 ? "" : "s"} today</p>${todaySheet ? `<p class="run-note">Approved driving order${todaySheet.returnToDepot ? " · back to the depot" : ""}</p>` : ""}${canPlanRoute(me) ? `<button type="button" class="route-open" id="bestroute">Best route</button>` : ""}${opSeg("today")}</div>
+      ${homeFindBar()}
+      ${finding ? homeFindResults(mine) : ""}
       ${COMP.staffBannerHtml()}
       ${swmsReminderHtml()}
       ${COMP.prestartReminder(ui.prestartNotices)}
       ${locationNoticeHtml()}
       ${homeWeatherHtml(false)}
       ${homeCrewCard()}
-      ${builderLegend(todayJobs)}
-      <div class="mob-list">${todayJobs.map(opCard).join("") || `<p class="muted pad">Nothing booked for ${esc(orgSettings().name)}.</p>`}</div>
+      ${finding ? "" : `${builderLegend(todayJobs)}
+      <div class="mob-list">${todayJobs.map(opCard).join("") || `<p class="muted pad">Nothing booked for ${esc(orgSettings().name)}.</p>`}</div>`}
       ${opTabs("today")}</div>`);
     bindOp(mine);
     loadHomeWeather(false);
