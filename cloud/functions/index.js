@@ -6,7 +6,10 @@
  * It does not read Gmail and does not write job or Xero documents.
  *
  * Retention is exported as retentionSweepHandler and is NOT scheduled.
- * Xero processing is not imported. See pro/xero-queue.js.
+ * xeroQueueWorker (xero-queue-worker.js) creates Heartwood Xero DRAFT invoices and
+ * runs Check Xero. pro/xero-queue.js is a stub and is not the live worker.
+ * adminMailAlert pushes Alex when admin@callupapp.com.au receives mail.
+ * tomorrowJobsPush pushes him the next working day's Heartwood jobs at 07:49 Brisbane.
  *
  * Staff invites: previewStaffInvite and acceptStaffInvite are callable.
  * acceptStaffInvite creates the Auth user and users/{uid} with the invited
@@ -191,6 +194,11 @@ export {
 // hoursExportRetry resends failures every 15 minutes. Same RESEND_API_KEY and INVITE_EMAIL_ENABLED switch as other CallUp mail.
 export { hoursExportMailer, hoursExportRetry } from "./hours-export-mail.js";
 export { routeProxy } from "./route-proxy-fn.js";
+// Box routines moved here. Deploy these three by name from an isolated copy of
+// cloud/functions. Do not deploy from cloud/firebase.json. pro/xero-queue.js is not used.
+export { xeroQueueWorker } from "./xero-queue-worker.js";
+export { adminMailAlert } from "./admin-mail-alert.js";
+export { tomorrowJobsPush } from "./tomorrow-jobs.js";
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
 // Resend API key for staff invite email. Always declared so a deploy binds it even if
