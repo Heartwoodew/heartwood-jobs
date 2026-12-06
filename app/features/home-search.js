@@ -81,6 +81,10 @@ function jobberNumberOf(job, opts) {
   return String(jobberRef(job).number || "");
 }
 
+export function homeSearchHay(job, jobNoFn) {
+  return haystack(job || {}, { jobNo: jobNoFn });
+}
+
 function haystack(job, opts) {
   const address = String(job.address || "");
   return [
@@ -192,7 +196,7 @@ function resultRow(job, opts) {
   </div>`;
 }
 
-export function homeSearchBarHtml({ query = "", status = "all", invoiced = "all", showInvoice = false } = {}) {
+export function homeSearchBarHtml({ query = "", status = "all", invoiced = "all", showInvoice = false, hideQuery = false } = {}) {
   const currentStatus = status === "completed" || status === "open" ? status : "all";
   const currentInvoice = invoiced === "invoiced" || invoiced === "not" ? invoiced : "all";
   const opt = (value, label, current) => `<option value="${esc(value)}"${current === value ? " selected" : ""}>${esc(label)}</option>`;
@@ -200,7 +204,8 @@ export function homeSearchBarHtml({ query = "", status = "all", invoiced = "all"
   const clear = String(query || "").trim()
     ? `<button type="button" id="hsqx" class="sbar-x" title="Clear search" aria-label="Clear search">✕</button>`
     : "";
-  return `<section class="home-find" aria-label="Find jobs"><div class="home-find-row"><div class="sbar"><span class="sbar-ic" aria-hidden="true">🔍</span><input id="hsq" type="search" inputmode="search" autocomplete="off" enterkeyhint="search" placeholder="Address, job #, PO, builder…" value="${esc(query)}" aria-label="Search jobs">${clear}</div><div class="home-find-filters"><label>Status<select id="hsstatus" aria-label="Status">${opt("all", "All", currentStatus)}${opt("completed", "Completed", currentStatus)}${opt("open", "Not completed", currentStatus)}</select></label>${invoice}</div></div></section>`;
+  const field = hideQuery ? "" : `<div class="sbar"><span class="sbar-ic" aria-hidden="true">🔍</span><input id="hsq" type="search" inputmode="search" autocomplete="off" enterkeyhint="search" placeholder="Address, job #, PO, builder…" value="${esc(query)}" aria-label="Search jobs">${clear}</div>`;
+  return `<section class="home-find" aria-label="Find jobs"><div class="home-find-row">${field}<div class="home-find-filters"><label>Status<select id="hsstatus" aria-label="Status">${opt("all", "All", currentStatus)}${opt("completed", "Completed", currentStatus)}${opt("open", "Not completed", currentStatus)}</select></label>${invoice}</div></div></section>`;
 }
 
 export function homeSearchResultsHtml(found, opts = {}) {

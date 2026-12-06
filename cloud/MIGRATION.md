@@ -1,3 +1,17 @@
+## Home forecast, rain map, search and crew clock (v217)
+
+Not deployed to hosting. Do not run a Firebase hosting deploy from this change. Do not deploy from this branch.
+
+Home shows a five-day MET Norway forecast for every role, plus a NASA GIBS rain map on OpenStreetMap. The place defaults to this phone, then Brisbane, and is remembered on the device. The last forecast stays in localStorage so it still shows offline. No Firestore rules or Cloud Functions change. Open-Meteo and RainViewer are not used.
+
+On a wide Home screen the header search is the only search box. It also covers builder, suburb and Jobber number, and it drives the Home status and invoice filters. The phone Home keeps its own search box.
+
+Sidebar groups start collapsed when this device has no saved state. A group the person opened stays open, and the group for the current page stays open.
+
+Crew Home (no money role) has Clock on / Clock off at the top. It uses the existing timesheet punch, including location, break and machine. No prices.
+
+Service worker for this change is `callup-shell-v217-home-weather`.
+
 ## Foreman roster and daily diary (v216)
 
 Not deployed to hosting. Do not run a Firebase hosting deploy from this change. Do not deploy from this branch.
