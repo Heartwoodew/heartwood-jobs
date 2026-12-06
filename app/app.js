@@ -2762,8 +2762,8 @@ function unscheduledView(all) {
     <table class="jt"><thead><tr><th></th><th>Job #</th><th>Client / Site</th><th>Description</th><th>PO</th><th>Created</th><th></th></tr></thead>
     <tbody>${list.map(row).join("") || `<tr><td colspan="7" class="muted pad">Nothing unscheduled – nice.</td></tr>`}</tbody></table>`;
 }
-// ---- Check Xero (Xero users only). Read-only: QUEUES {type:'check'} in xeroQueue; a Xero worker (not part of the app
-// server yet) searches Xero invoices with GET only and writes jobs/{id}.xeroCheck. A check that has not come back
+// ---- Check Xero (Xero users only). Read-only: QUEUES {type:'check'} in xeroQueue; xeroQueueWorker searches Xero
+// with GET only and writes jobMoney/{id}.xeroCheck (never the job). A check that has not come back
 // after 30 minutes shows as "didn't finish" and the button comes back (queue-health.js).
 // {checkedAt, status: invoiced/draft/not found/multiple, matches:[{invoiceNumber,status,totalEx,date,amountDue}]}.
 const xcAgo = t => { const ms = Date.now() - new Date(t).getTime(); if (!(ms >= 0)) return ""; const m = Math.round(ms / 60000);
@@ -10654,8 +10654,8 @@ ${POWERED_BY}`;
 }
 const xd = s => { const [y, m, d] = s.split("-"); return `${+d}/${m}/${y}`; };     // d/mm/yyyy like hwdata.d_fmt
 const csvCell = v => { v = String(v ?? ""); return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
-// ---- Send to Xero (admin only). The app can't hold Xero keys, so it QUEUES a request in xeroQueue; a Xero worker
-// (not part of the app server yet; queue-health.js flags a request that waits over 30 minutes) creates a DRAFT invoice (never approved or emailed): contact = builder,
+// ---- Send to Xero (admin only). The app can't hold Xero keys, so it QUEUES a request in xeroQueue; xeroQueueWorker
+// (queue-health.js flags a request that waits over 30 minutes) creates a DRAFT invoice (never approved or emailed): contact = builder,
 // reference = PO, line = invoice description, amount ex GST, account 200, tax OUTPUT (GST on Income), as on invoices 5442/5445.
 // The worker then writes xeroInvoiceId / xeroStatus back to the job and marks it invoiced.
 function xeroPill(j) { const s = j.xeroStatus; if (!s || !canXero()) return "";
@@ -10675,7 +10675,7 @@ async function sendToXero(list, opts = {}) {
     catch (e) { if (e && e.code === "permission-denied") { alert("Send to Xero isn't switched on yet: the Firestore rules for Xero haven't been updated. Nothing was sent. Use Download Xero CSV for now."); return; }
       toast("Couldn't queue #" + j.invoiceNo + ": " + (e.code || e.message)); return; }
   }
-  toast(`Queued ${ok.length} for Xero as draft${bad.length ? `; ${bad.length} skipped (no number or price)` : ""}.`); renderAdmin();
+  toast(`Creating ${ok.length === 1 ? "draft" : ok.length + " drafts"} in Xero…${bad.length ? ` ${bad.length} skipped (no number or price).` : ""}`); renderAdmin();
 }
 function xeroCsv(list) {
   const rows = list.map(j => { const d = j.invoiceDate || j.date;
