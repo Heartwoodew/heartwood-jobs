@@ -1562,7 +1562,9 @@ service cloud.firestore {
       allow list: if isOwner() && prevData().companyId == "heartwood";
       // Workers write their own sheet through the TIMESHEET RULES block below (tsWorkerCreate / tsWorkerUpdate), which
       // keeps clock stamps and entry authors fixed. The old blanket worker write here let a sheet be rewritten wholesale.
-      allow create, update: if isOwner() && docCompany(docData()) == "heartwood" && (resource == null || docCompany(prevData()) == "heartwood");
+      // The box (isSync, the same uid that updates xeroQueue) may create and update a Heartwood sheet with the same
+      // company check as the owner. A missing companyId is Heartwood. Another company's sheet stays closed. No delete.
+      allow create, update: if (isOwner() || isSync()) && docCompany(docData()) == "heartwood" && (resource == null || docCompany(prevData()) == "heartwood");
       allow delete: if isOwner();
     }
 

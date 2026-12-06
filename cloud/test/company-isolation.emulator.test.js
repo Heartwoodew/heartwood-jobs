@@ -82,6 +82,50 @@ test("timesheets: Heartwood admins read Heartwood sheets only (with or without c
   await assertSucceeds(getDoc(doc(db(BOP), "timesheets/bOp_2026-11-09")));
 });
 
+test("the sync user can create and update a Heartwood crew timesheet, and not another company's", async () => {
+  const CREW = "3ADQi1Hnikb6rOPaXnutvtDqrqf1";
+  const sheet = (weekStart, weekEnd, extra = {}) => ({
+    uid: CREW, name: "Jordan", weekStart, weekEnd, totalHrs: 8,
+    days: { "2026-12-01": { start: "07:00", finish: "15:30", note: "site" } },
+    ...extra,
+  });
+  const id = "timesheets/" + CREW + "_2026-11-30";
+  const sync = db(SYNC);
+  const owner = db(ALEX);
+  const crew = db(OP);
+
+  await assertFails(setDoc(doc(crew, id), sheet("2026-11-30", "2026-12-06", { companyId: "heartwood" })));
+  await assertFails(setDoc(doc(db(PAT), id), sheet("2026-11-30", "2026-12-06", { companyId: "heartwood" })));
+  await assertFails(setDoc(doc(db(BADM), id), sheet("2026-11-30", "2026-12-06", { companyId: "heartwood" })));
+  await assertSucceeds(setDoc(doc(sync, id), sheet("2026-11-30", "2026-12-06", { companyId: "heartwood" })));
+  await assertSucceeds(updateDoc(doc(sync, id), {
+    totalHrs: 16,
+    days: {
+      "2026-12-01": { start: "07:00", finish: "15:30", note: "site" },
+      "2026-12-02": { start: "07:00", finish: "15:30", note: "" },
+    },
+  }));
+  await assertFails(updateDoc(doc(crew, id), { totalHrs: 1 }));
+  await assertFails(deleteDoc(doc(sync, id)));
+
+  const bareId = "timesheets/" + CREW + "_2026-12-07";
+  await assertSucceeds(setDoc(doc(sync, bareId), sheet("2026-12-07", "2026-12-13")));
+  await assertSucceeds(updateDoc(doc(sync, bareId), { totalHrs: 8 }));
+  const ownerId = "timesheets/" + CREW + "_2026-12-14";
+  await assertSucceeds(setDoc(doc(owner, ownerId), sheet("2026-12-14", "2026-12-20", { companyId: "heartwood" })));
+  await assertSucceeds(deleteDoc(doc(owner, ownerId)));
+  await assertFails(deleteDoc(doc(sync, bareId)));
+
+  await assertFails(setDoc(doc(sync, "timesheets/bOp_2026-11-30"), {
+    uid: BOP, name: "Bo", weekStart: "2026-11-30", weekEnd: "2026-12-06", companyId: "bravo", days: {}, totalHrs: 8,
+  }));
+  await assertFails(updateDoc(doc(sync, "timesheets/bOp_2026-11-09"), { totalHrs: 9 }));
+  await assertFails(updateDoc(doc(sync, "timesheets/bOp_2026-11-09"), { companyId: "heartwood", totalHrs: 9 }));
+  await assertFails(updateDoc(doc(sync, id), { companyId: "bravo" }));
+  await assertFails(deleteDoc(doc(sync, "timesheets/bOp_2026-11-09")));
+  await assertFails(getDoc(doc(crew, "jobMoney/hw1")));
+});
+
 const lv = (uid, name) => ({ uid, name, type: "annual", start: "2026-12-01", end: "2026-12-02", startHalf: "", endHalf: "", reason: "Holiday",
   certificatePath: "", certificateName: "", status: "pending", decisionNote: "", decidedBy: "", decidedByName: "", decidedAt: null,
   createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
