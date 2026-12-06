@@ -2,9 +2,31 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  accuracyText, assessClockAdjust, captureFix, coordText, daysForSheet, entryTimeEdited, machineChoicePatch, machinePromptNeeded, machineShiftToResume, mapsHref,
+  accuracyText, assessClockAdjust, captureFix, clockElapsedLabel, coordText, daysForSheet, entryTimeEdited, homeClockButton, machineChoicePatch, machinePromptNeeded, machineShiftToResume, mapsHref,
   clockFailureText, needsLocationConsent, paidShift, periodOpenForWorker, prestartStatus, sheetHours, shiftHours,
 } from "../../app/features/timesheet.js";
+
+test("the home clock button uses the existing punch and shows a running time", () => {
+  const off = homeClockButton({});
+  assert.equal(off.text, "Clock on");
+  assert.equal(off.id, "tsclockon");
+  const entry = { source: "clock", status: "open", clockOn: { at: "2026-12-06T00:00:00Z" } };
+  const on = homeClockButton({ entry, elapsed: clockElapsedLabel(entry, new Date("2026-12-06T02:14:00Z")) });
+  assert.equal(on.text, "Clock off · 2h 14m");
+  assert.equal(on.id, "tsclockoff");
+  assert.equal(homeClockButton({ busy: true }).text, "Checking location…");
+  const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
+  const home = app.slice(app.indexOf("function showHomeClock"), app.indexOf("function homeBody"));
+  assert.match(home, /showHomeClock\(\)/);
+  assert.match(home, /!canSeeMoney\(\)/);
+  assert.match(home, /homeClockButton\(/);
+  assert.match(home, /data-clock-elapsed/);
+  assert.doesNotMatch(home, /invoiceAmount|poAmount|\$\d|setDoc|addDoc/);
+  const today = app.slice(app.indexOf('if (ui.opTab === "today")'), app.indexOf("const groups = ui.opTab"));
+  assert.match(today, /homeClockHtml\(\)/);
+  assert.ok(today.indexOf("homeClockHtml()") < today.indexOf("homeWeatherHtml"));
+  assert.match(app, /tsPunch\("on"\)/);
+});
 
 test("a failed clock-on tells the person in plain words", () => {
   assert.equal(clockFailureText(), "Couldn't save your clock-on. Try again or tell your admin.");

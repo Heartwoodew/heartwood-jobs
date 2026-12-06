@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 import {
   HIDDEN_FEATURE_LIST, chatPushAllowed, civilNavHidden, civilNavLabel, invoiceAutomationAllowed,
-  showHomeCrewMap, showReadyToInvoice,
+  navGroupNextFlag, navGroupOpen, showHomeCrewMap, showReadyToInvoice,
 } from "../../app/features/civil-mode.js";
 import { describeRow, foremanBoardRows, jobOnRow, reassignBoard } from "../../app/features/foreman-dispatch.js";
 import { sanitizeDirectory } from "../../app/features/foreman-people.js";
@@ -17,8 +17,8 @@ import { runWorkedExamples } from "../../app/features/foreman/examples.js";
 import { SWMS_AWAITING_TITLE, swmsLibraryEmpty, visibleSwmsIds } from "../../app/features/civil-safety.js";
 import { staffViewHtml } from "../../app/features/staff-invites.js";
 import {
-  addressCacheKey, conditionFromSymbol, currentConditions, dayRainMm, forecastAddressFrom,
-  homeForecast, homeGeoCacheHit, homeWeatherCardHtml, MET_CREDIT,
+  addressCacheKey, conditionFromSymbol, currentConditions, dayRainMm, fiveDayForecast, forecastAddressFrom,
+  BRISBANE_PLACE, homeForecast, homeGeoCacheHit, homeWeatherCardHtml, MET_CREDIT, normalPlace, rainChanceFor, RAIN_MAP_TILES, reversePlaceUrl, WET_CHANCE, WIND_KMH, wxCacheState,
 } from "../../app/features/site-weather.js";
 
 const TODAY = "2026-12-02";
@@ -116,6 +116,73 @@ test("home forecast reports temperature, conditions, today's rain and a short su
   assert.doesNotMatch(hint, /\$|24°/);
 });
 
+test("the five-day home card shows rain, wind and notable days from MET Norway", () => {
+  const series = [
+    { time: "2026-12-05T20:00:00Z", data: { instant: { details: { air_temperature: 21, wind_speed: 5 } }, next_1_hours: { summary: { symbol_code: "cloudy" }, details: { precipitation_amount: 0 } } } },
+    { time: "2026-12-05T23:00:00Z", data: { instant: { details: { air_temperature: 28, wind_speed: 12 } }, next_1_hours: { summary: { symbol_code: "heavyrain" }, details: { precipitation_amount: 2, probability_of_precipitation: 80 } } } },
+    { time: "2026-12-06T04:00:00Z", data: { instant: { details: { air_temperature: 33, wind_speed: 8 } }, next_1_hours: { summary: { symbol_code: "heavyrainshowers_day" }, details: { precipitation_amount: 0 } } } },
+    { time: "2026-12-06T16:00:00Z", data: { instant: { details: { air_temperature: 24, wind_speed: 3 } }, next_1_hours: { summary: { symbol_code: "clearsky_day" }, details: { precipitation_amount: 0 } } } },
+    { time: "2026-12-07T02:00:00Z", data: { instant: { details: { air_temperature: 26, wind_speed: 5 } }, next_1_hours: { summary: { symbol_code: "fair_day" }, details: { precipitation_amount: 0 } } } },
+    { time: "2026-12-07T06:00:00Z", data: { instant: { details: { air_temperature: 30, wind_speed: 4 } }, next_1_hours: { summary: { symbol_code: "fair_day" }, details: { precipitation_amount: 0 } } } },
+  ];
+  const forecast = fiveDayForecast({ properties: { timeseries: series } }, { today: "2026-12-06", timeZone: "Australia/Brisbane", now: new Date("2026-12-06T08:49:00Z") });
+  assert.equal(forecast.days.length, 5);
+  assert.equal(forecast.days[0].max, 33);
+  assert.equal(forecast.days[0].min, 21);
+  assert.equal(forecast.days[0].rainMm, 2);
+  assert.equal(forecast.days[0].rainChance, 80);
+  assert.equal(forecast.days[0].windKmh, 43);
+  assert.equal(forecast.days[0].wet, true);
+  assert.equal(forecast.days[0].windy, true);
+  assert.equal(forecast.days[0].notable, true);
+  assert.equal(forecast.days[1].wet, false);
+  assert.equal(forecast.days[1].windy, false);
+  assert.equal(forecast.credit, MET_CREDIT);
+  const share = rainChanceFor([
+    { data: { next_1_hours: { details: { precipitation_amount: 0.2 } } } },
+    { data: { next_1_hours: { details: { precipitation_amount: 0 } } } },
+  ]);
+  assert.equal(share, 50);
+  assert.equal(share >= WET_CHANCE, true);
+  assert.equal(40 >= WIND_KMH, true);
+  const card = homeWeatherCardHtml(forecast, { place: { lat: -27.47, lng: 153.03, label: "Brisbane" }, timeZone: "Australia/Brisbane" });
+  assert.match(card, /Five-day forecast/);
+  assert.match(card, /data-wx-refresh/);
+  assert.match(card, /data-wx-place/);
+  assert.match(card, /Brisbane/);
+  assert.match(card, /Wet/);
+  assert.match(card, /Wind/);
+  assert.match(card, /33°/);
+  assert.match(card, /80%/);
+  assert.match(card, /43 km\/h/);
+  assert.match(card, /data-wx-map/);
+  assert.match(card, /NASA GIBS/);
+  assert.doesNotMatch(card, /\$|price|open-meteo|rainviewer/i);
+  assert.doesNotMatch(RAIN_MAP_TILES, /apikey|token/i);
+  assert.match(RAIN_MAP_TILES, /gibs\.earthdata\.nasa\.gov/);
+  assert.doesNotMatch(reversePlaceUrl(-27.47, 153.03), /apikey|token/i);
+  assert.equal(normalPlace({ lat: "nope", lng: 1 }), null);
+  assert.equal(normalPlace(BRISBANE_PLACE).label, "Brisbane");
+  const fresh = wxCacheState({ at: Date.now(), forecast }, Date.now());
+  assert.equal(fresh.stale, false);
+  const old = wxCacheState({ at: Date.now() - 4 * 60 * 60 * 1000, forecast }, Date.now());
+  assert.equal(old.stale, true);
+  assert.equal(old.forecast.days.length, 5);
+});
+
+test("sidebar groups start collapsed unless this device opened them or they hold the current page", () => {
+  assert.equal(navGroupOpen({}, "jobs", ["dispatch"], "home"), false);
+  assert.equal(navGroupOpen({ jobs: true }, "jobs", ["dispatch"], "home"), false);
+  assert.equal(navGroupOpen({ jobs: false }, "jobs", ["dispatch"], "home"), true);
+  assert.equal(navGroupOpen({}, "jobs", ["dispatch", "jobs"], "jobs"), true);
+  assert.equal(navGroupNextFlag({}, "jobs"), false);
+  assert.equal(navGroupNextFlag({ jobs: true }, "jobs"), false);
+  assert.equal(navGroupNextFlag({ jobs: false }, "jobs"), true);
+  const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
+  assert.match(app, /navGroupOpen\(ui\.navCol/);
+  assert.match(app, /hwNavCol/);
+});
+
 test("the home card prefers the company settings address and invalidates a stale pin", () => {
   assert.equal(forecastAddressFrom("12 Yard St, Ipswich QLD", "1 Signup Rd"), "12 Yard St, Ipswich QLD");
   assert.equal(forecastAddressFrom("  ", "1 Signup Rd"), "1 Signup Rd");
@@ -133,7 +200,9 @@ test("the home card prefers the company settings address and invalidates a stale
   const card = app.slice(app.indexOf("function forecastAddress"), app.indexOf("function homeBody"));
   assert.doesNotMatch(card, /setDoc|updateDoc|addDoc|civcorp/i);
   assert.match(card, /localStorage\.removeItem\(HOME_GEO_KEY\)/);
-  assert.match(card, /if \(!admin\) return ""/);
+  assert.doesNotMatch(card, /if \(!admin\) return ""/);
+  assert.match(card, /data-wx-refresh/);
+  assert.match(card, /WX_PLACE_KEY/);
   assert.match(app, /homeWeatherHtml\(admin\)/);
   assert.match(app, /homeWeatherHtml\(false\)/);
   const save = app.slice(app.indexOf("const prevAddressKey"), app.indexOf("function masterView"));
@@ -203,8 +272,8 @@ test("foreman SWMS catalogue starts empty and does not rewrite the Heartwood lis
 test("the shell version is the roster and diary shell", () => {
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v216-roster-diary/);
-  assert.match(app, /callup-shell-v216-roster-diary/);
+  assert.match(sw, /callup-shell-v217-home-weather/);
+  assert.match(app, /callup-shell-v217-home-weather/);
   assert.match(sw, /features\/foreman-dispatch\.js/);
   assert.match(sw, /features\/foreman-roster\.js/);
   assert.match(sw, /features\/foreman-diary\.js/);

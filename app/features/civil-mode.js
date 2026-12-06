@@ -37,7 +37,7 @@ export const HIDDEN_FEATURE_LIST = Object.freeze([
   { id: "eye", label: "God's eye", detail: "Office overview map. The crew map stays on its own screen, not on Home." },
   { id: "subcontract", label: "Send to a company", detail: "The partner subcontract send flow. The Subcontractors directory is the Staff screen, renamed." },
   { id: "reports", label: "Reports", detail: "Owner reports." },
-  { id: "home-map", label: "Home map", detail: "The Home crew map is hidden. Dispatch, best route and job maps stay. Home shows the MET Norway forecast for the company address." },
+  { id: "home-map", label: "Home map", detail: "The Home crew map is hidden. Dispatch, best route and job maps stay. Home shows the five-day MET Norway forecast." },
 ]);
 
 export const CIVIL_NAV_TOP = Object.freeze(["home", "guide", "calcs", "qa", "quiz", "staff", "master"]);
@@ -122,6 +122,17 @@ export function navTopFor(on, normal) {
 
 export function navGroupsFor(on, normal) {
   return isCivilForeman(on) ? CIVIL_NAV_GROUPS : normal;
+}
+
+/** A saved false means the person opened that group. Missing or true stays collapsed. The current page's group is always open. */
+export function navGroupOpen(saved, groupId, keys, view) {
+  if (Array.isArray(keys) && keys.includes(view)) return true;
+  return !!(saved && saved[groupId] === false);
+}
+
+/** Click a collapsed group to open it (false). Click an open group to collapse it (true). */
+export function navGroupNextFlag(saved, groupId) {
+  return saved && saved[groupId] === false ? true : false;
 }
 
 export function readCivilEnabled(data) {

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  HOME_SEARCH_LIMIT, homeInvoiceBucket, homeSearchActive, homeSearchBarHtml, homeSearchResultsHtml, homeSearchText, searchHomeJobs,
+  HOME_SEARCH_LIMIT, homeInvoiceBucket, homeSearchActive, homeSearchBarHtml, homeSearchHay, homeSearchResultsHtml, homeSearchText, searchHomeJobs,
 } from "../../app/features/home-search.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -112,6 +112,22 @@ test("status and invoiced filters combine, and excluded jobs are not 'not invoic
   assert.deepEqual(searchHomeJobs(pool, opts({ query: "", status: "completed", invoiced: "not", showInvoice: false })).jobs.map(j => j.id).includes("job_past_qj0k"), true);
 });
 
+test("a wide desktop home hides the second search box and keeps the filters", () => {
+  const wide = homeSearchBarHtml({ query: "springfield", status: "open", showInvoice: true, invoiced: "not", hideQuery: true });
+  assert.equal(wide.includes('id="hsq"'), false);
+  assert.match(wide, /id="hsstatus"/);
+  assert.match(wide, /id="hsinv"/);
+  assert.match(wide, /Not invoiced/);
+  const phone = homeSearchBarHtml({ query: "springfield", hideQuery: false });
+  assert.match(phone, /id="hsq"/);
+  const app = readFileSync(join(root, "app/app.js"), "utf8");
+  assert.match(app, /hideQuery: !!\(opts\.wideAdmin && !PHONE\.matches\)/);
+  assert.match(app, /homeFindBar\(\{ wideAdmin: !!admin \}\)/);
+  assert.match(app, /homeSearchHay\(j, jobNo\)/);
+  assert.match(homeSearchHay(past, jobNo), /coral homes/);
+  assert.match(homeSearchHay(past, jobNo), /909/);
+});
+
 test("crew bar and results hide invoice info and prices", () => {
   const bar = homeSearchBarHtml({ query: "springfield", status: "all", showInvoice: false });
   assert.match(bar, /id="hsq"/);
@@ -175,7 +191,7 @@ test("the search is active for text or a status filter, and the invoice filter o
 test("home search is on the admin home and the crew today screen, and does not read money", () => {
   assert.doesNotMatch(feature, /invoiceAmount|poAmount|quoteAmount|xeroCheck|\$\$\(/);
   const home = app.slice(app.indexOf("function homeBody"), app.indexOf("function homeView"));
-  assert.match(home, /homeFindBar\(\)/);
+  assert.match(home, /homeFindBar\(/);
   assert.match(home, /officeSearchPool\(\)/);
   assert.match(home, /loadOlder: !!admin/);
   assert.doesNotMatch(home, /\$\$\(|invoiceAmount|poAmount/);

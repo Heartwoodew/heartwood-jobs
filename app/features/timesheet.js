@@ -42,6 +42,29 @@ export function openClock(entries) {
   return entryList(entries).find(e => e.source === "clock" && (e.status === "open" || e.status === "break")) || null;
 }
 
+/** Elapsed time since the clock-on stamp. Empty when the shift has no stamp yet. */
+export function clockElapsedLabel(entry, now = new Date()) {
+  const at = asDate(entry && entry.clockOn && entry.clockOn.at);
+  if (!at) return "";
+  const ms = now.getTime() - at.getTime();
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  const mins = Math.floor(ms / 60000);
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h <= 0) return `${m}m`;
+  return `${h}h ${String(m).padStart(2, "0")}m`;
+}
+
+/** Home button for a crew member. The same ids as the Hours screen, so the existing punch handles it. */
+export function homeClockButton({ entry = null, busy = false, elapsed = "" } = {}) {
+  if (busy) return { text: "Checking location…", id: "", off: false, disabled: true };
+  if (entry && (entry.status === "open" || entry.status === "break")) {
+    const time = elapsed ? ` · ${elapsed}` : "";
+    return { text: `Clock off${time}`, id: "tsclockoff", off: true, disabled: false, onBreak: entry.status === "break" };
+  }
+  return { text: "Clock on", id: "tsclockon", off: false, disabled: false, onBreak: false };
+}
+
 // Ask once, after this session's clock on. A rerender keeps the same shift id; a saved choice ends it.
 export function machinePromptNeeded(entry, sessionShiftId) {
   return !!(entry && entry.source === "clock" && sessionShiftId && entry.id === sessionShiftId && !entry.machineChoice);

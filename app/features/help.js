@@ -80,7 +80,7 @@ const TOPICS = Object.freeze([
     go: "timesheet",
     goLabel: "Take me to Hours",
     office: "Hours are under Timesheet (on a phone, More → Hours). Clock on and off, or add hours manually. Hours on a job do not replace the timesheet.",
-    crew: "Open More, then Hours. Clock on when you start and clock off when you finish, or add the hours manually. The hours on a job card do not change your timesheet.",
+    crew: "On Home, Clock on when you start and Clock off when you finish. Break, machine and manual hours stay under More → Hours. The hours on a job card do not change your timesheet.",
   },
   {
     id: "leave",
