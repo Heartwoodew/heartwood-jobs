@@ -17,8 +17,8 @@ import { runWorkedExamples } from "../../app/features/foreman/examples.js";
 import { SWMS_AWAITING_TITLE, swmsLibraryEmpty, visibleSwmsIds } from "../../app/features/civil-safety.js";
 import { staffViewHtml } from "../../app/features/staff-invites.js";
 import {
-  addressCacheKey, conditionFromSymbol, currentConditions, dayRainMm, fiveDayForecast, forecastAddressFrom,
-  BRISBANE_PLACE, homeForecast, homeGeoCacheHit, homeWeatherCardHtml, MET_CREDIT, normalPlace, rainChanceFor, RAIN_MAP_TILES, reversePlaceUrl, WET_CHANCE, WIND_KMH, wxCacheState,
+  addressCacheKey, conditionFromSymbol, currentConditions, dayRainMm, earthworksFlags, fiveDayForecast, forecastAddressFrom, forecastFromOpenMeteo,
+  BRISBANE_PLACE, homeForecast, homeGeoCacheHit, homeWeatherCardHtml, initialFrameIndex, MET_CREDIT, normalPlace, openMeteoForecastUrl, parsePlaceSearch, radarTileUrl, rainChanceFor, RAINVIEWER_INDEX, reversePlaceUrl, selectRadarFrames, WET_CHANCE, WIND_KMH, wxCacheState, wxPlaceKeyFor, zoomForSpanKm, EARTHWORKS_GUST_KMH, EARTHWORKS_RAIN_CHANCE, EARTHWORKS_RAIN_MM,
 } from "../../app/features/site-weather.js";
 
 const TODAY = "2026-12-02";
@@ -48,17 +48,23 @@ test("foreman mode hides invoicing, inbox, clients, leave, capacity, quotes and 
   }
 });
 
-test("foreman mode does not add a new weather provider", () => {
+test("home weather uses the Field Helper forecast and live radar, and job rain stays on MET Norway", () => {
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const weather = readFileSync(new URL("../../app/features/site-weather.js", import.meta.url), "utf8");
-  assert.doesNotMatch(app, /open-meteo\.com|rainviewer\.com|weatherHomeHtml|weatherPageHtml/);
-  assert.doesNotMatch(weather, /open-meteo\.com|rainviewer\.com/);
+  assert.match(app, /open-meteo\.com|openMeteoForecastUrl/);
+  assert.match(app, /rainviewer\.com|RAINVIEWER_INDEX/);
+  assert.match(weather, /api\.open-meteo\.com\/v1\/forecast/);
+  assert.match(weather, /api\.rainviewer\.com\/public\/weather-maps\.json/);
+  assert.doesNotMatch(app, /weatherHomeHtml|weatherPageHtml/);
   assert.doesNotMatch(sw, /features\/foreman\/weather\.js|features\/foreman\/radar\.js/);
   assert.match(app, /site-weather\.js/);
   assert.match(app, /homeWeatherHtml/);
+  assert.match(app, /forecastUrl\(/);
   assert.match(weather, /api\.met\.no/);
   assert.match(weather, /homeForecast/);
+  assert.match(weather, /wxPlaceKeyFor/);
+  assert.doesNotMatch(app, /gibs\.earthdata\.nasa\.gov/);
 });
 
 test("home forecast reports temperature, conditions, today's rain and a short summary", () => {
@@ -147,8 +153,8 @@ test("the five-day home card shows rain, wind and notable days from MET Norway",
   assert.equal(40 >= WIND_KMH, true);
   const card = homeWeatherCardHtml(forecast, { place: { lat: -27.47, lng: 153.03, label: "Brisbane" }, timeZone: "Australia/Brisbane" });
   assert.match(card, /Five-day forecast/);
-  assert.match(card, /data-wx-refresh/);
   assert.match(card, /data-wx-place/);
+  assert.match(card, />Place</);
   assert.match(card, /Brisbane/);
   assert.match(card, /Wet/);
   assert.match(card, /Wind/);
@@ -156,10 +162,12 @@ test("the five-day home card shows rain, wind and notable days from MET Norway",
   assert.match(card, /80%/);
   assert.match(card, /43 km\/h/);
   assert.match(card, /data-wx-map/);
-  assert.match(card, /NASA GIBS/);
-  assert.doesNotMatch(card, /\$|price|open-meteo|rainviewer/i);
-  assert.doesNotMatch(RAIN_MAP_TILES, /apikey|token/i);
-  assert.match(RAIN_MAP_TILES, /gibs\.earthdata\.nasa\.gov/);
+  assert.match(card, /Rain radar/);
+  assert.match(card, /RainViewer/);
+  assert.match(card, /leaflet-zoom|data-wx-map/);
+  assert.doesNotMatch(card, /\$|price|NASA GIBS|apikey/i);
+  assert.doesNotMatch(RAINVIEWER_INDEX, /apikey|token/i);
+  assert.match(RAINVIEWER_INDEX, /api\.rainviewer\.com/);
   assert.doesNotMatch(reversePlaceUrl(-27.47, 153.03), /apikey|token/i);
   assert.equal(normalPlace({ lat: "nope", lng: 1 }), null);
   assert.equal(normalPlace(BRISBANE_PLACE).label, "Brisbane");
@@ -168,6 +176,74 @@ test("the five-day home card shows rain, wind and notable days from MET Norway",
   const old = wxCacheState({ at: Date.now() - 4 * 60 * 60 * 1000, forecast }, Date.now());
   assert.equal(old.stale, true);
   assert.equal(old.forecast.days.length, 5);
+});
+
+test("the home card uses Field Helper thresholds, Open-Meteo days and RainViewer frames", () => {
+  const payload = {
+    daily_units: {
+      temperature_2m_max: "°C", temperature_2m_min: "°C", precipitation_sum: "mm",
+      precipitation_probability_max: "%", wind_speed_10m_max: "km/h", wind_gusts_10m_max: "km/h",
+    },
+    daily: {
+      time: ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"],
+      weather_code: [95, 61, 80, 61, 80],
+      temperature_2m_max: [34.2, 25.1, 31.4, 33.2, 33],
+      temperature_2m_min: [21.2, 18.4, 16.1, 21, 20.2],
+      precipitation_sum: [9.5, 0.4, 1, 1.2, 0.3],
+      precipitation_probability_max: [100, 83, 69, 78, 82],
+      wind_speed_10m_max: [28, 22, 18, 20, 19],
+      wind_gusts_10m_max: [46, 44, 28, 31, 31],
+      wind_direction_10m_dominant: [20, 40, 10, 30, 15],
+    },
+  };
+  const forecast = forecastFromOpenMeteo(payload, { now: new Date("2026-12-07T11:13:00Z") });
+  assert.equal(forecast.source, "open-meteo");
+  assert.equal(forecast.days.length, 5);
+  assert.equal(forecast.days[0].label, "Mon 7");
+  assert.equal(forecast.days[0].max, 34);
+  assert.equal(forecast.days[0].min, 21);
+  assert.equal(forecast.days[0].rainMm, 9.5);
+  assert.equal(forecast.days[0].rainChance, 100);
+  assert.equal(forecast.days[0].icon, "thunder");
+  assert.equal(forecast.days[0].wet, true);
+  assert.equal(forecast.days[0].windy, true);
+  assert.equal(forecast.days[2].wet, true);
+  assert.equal(forecast.days[2].windy, false);
+  assert.deepEqual(earthworksFlags({ rainMm: 4, rainChance: 59, gustKmh: 39 }), { wet: false, windy: false });
+  assert.equal(earthworksFlags({ rainMm: EARTHWORKS_RAIN_MM, rainChance: 0, gustKmh: 0 }).wet, true);
+  assert.equal(earthworksFlags({ rainMm: 0, rainChance: EARTHWORKS_RAIN_CHANCE, gustKmh: 0 }).wet, true);
+  assert.equal(earthworksFlags({ rainMm: 0, rainChance: 0, gustKmh: EARTHWORKS_GUST_KMH }).windy, true);
+  const card = homeWeatherCardHtml(forecast, { place: { lat: -27.71, lng: 153.01, label: "Greenbank, Logan, Queensland" }, timeZone: "Australia/Brisbane" });
+  assert.match(card, /Greenbank, Logan, Queensland/);
+  assert.match(card, /7 Dec at 9:13 pm/);
+  assert.match(card, /46 km\/h/);
+  assert.match(card, /28 km\/h/);
+  assert.match(card, />Place</);
+  assert.match(card, /Rain radar/);
+  assert.doesNotMatch(card, /\$|Five-day forecast<\/|NASA/);
+  assert.match(openMeteoForecastUrl(-27.71, 153.01), /api\.open-meteo\.com\/v1\/forecast/);
+  assert.match(openMeteoForecastUrl(-27.71, 153.01), /forecast_days=5/);
+  assert.doesNotMatch(openMeteoForecastUrl(-27.71, 153.01), /apikey|token/i);
+  const hits = parsePlaceSearch({ results: [{ id: 1, name: "Greenbank", admin2: "Logan", admin1: "Queensland", latitude: -27.72, longitude: 153.01 }, { name: "Nope" }] });
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].label, "Greenbank, Logan, Queensland");
+  assert.equal(wxPlaceKeyFor("abc_123"), "callup-wx-place:v1:abc_123");
+  assert.equal(wxPlaceKeyFor(""), "callup-wx-place:v1");
+  const now = 1_700_000_000;
+  const radar = selectRadarFrames({
+    host: "https://tilecache.rainviewer.com",
+    radar: {
+      past: [{ time: now - 3 * 60 * 60, path: "/v2/old" }, { time: now - 600, path: "/v2/recent" }, { time: now, path: "/v2/now" }],
+      nowcast: [{ time: now + 600, path: "/v2/next" }],
+    },
+  });
+  assert.equal(radar.frames.length, 3);
+  assert.equal(radar.frames[0].path, "/v2/recent");
+  assert.equal(initialFrameIndex(radar.frames), 1);
+  assert.equal(radarTileUrl(radar.host, radar.frames[1].path), "https://tilecache.rainviewer.com/v2/now/256/{z}/{x}/{y}/2/1_1.png");
+  assert.equal(selectRadarFrames({ host: "http://tilecache.rainviewer.com", radar: { past: [{ time: now, path: "/v2/now" }] } }), null);
+  const zoom = zoomForSpanKm(-27.7, 340, 130);
+  assert.ok(zoom >= 6 && zoom <= 11);
 });
 
 test("sidebar groups start collapsed unless this device opened them or they hold the current page", () => {
@@ -201,7 +277,8 @@ test("the home card prefers the company settings address and invalidates a stale
   assert.doesNotMatch(card, /setDoc|updateDoc|addDoc|civcorp/i);
   assert.match(card, /localStorage\.removeItem\(HOME_GEO_KEY\)/);
   assert.doesNotMatch(card, /if \(!admin\) return ""/);
-  assert.match(card, /data-wx-refresh/);
+  assert.match(card, /data-wx-place/);
+  assert.match(card, /wxPlaceKeyFor/);
   assert.match(card, /WX_PLACE_KEY/);
   assert.match(app, /homeWeatherHtml\(admin\)/);
   assert.match(app, /homeWeatherHtml\(false\)/);
@@ -272,8 +349,8 @@ test("foreman SWMS catalogue starts empty and does not rewrite the Heartwood lis
 test("the shell version is the roster and diary shell", () => {
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v217-home-weather/);
-  assert.match(app, /callup-shell-v217-home-weather/);
+  assert.match(sw, /callup-shell-v218-field-weather/);
+  assert.match(app, /callup-shell-v218-field-weather/);
   assert.match(sw, /features\/foreman-dispatch\.js/);
   assert.match(sw, /features\/foreman-roster\.js/);
   assert.match(sw, /features\/foreman-diary\.js/);

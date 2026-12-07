@@ -72,14 +72,14 @@ test("quote sends attach to the job, the source job, and split jobs", () => {
   assert.equal(bad.ok, false);
 });
 
-test("the shell is callup-shell-v217-home-weather and the job screens show the email log", () => {
+test("the shell is callup-shell-v218-field-weather and the job screens show the email log", () => {
   const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
   const ticket = readFileSync(new URL("../app/features/support-ticket.js", import.meta.url), "utf8");
-  assert.match(sw, /const VERSION = "callup-shell-v217-home-weather"/);
+  assert.match(sw, /const VERSION = "callup-shell-v218-field-weather"/);
   assert.match(sw, /features\/job-emails\.js/);
-  assert.match(app, /let SHELL_VERSION = "callup-shell-v217-home-weather"/);
-  assert.match(ticket, /export const SHELL_VERSION = "callup-shell-v217-home-weather"/);
+  assert.match(app, /let SHELL_VERSION = "callup-shell-v218-field-weather"/);
+  assert.match(ticket, /export const SHELL_VERSION = "callup-shell-v218-field-weather"/);
   assert.match(app, /function emailSection/);
   assert.match(app, /recordOpenedEmail/);
   assert.match(app, /photosEmailedCount/);

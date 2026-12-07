@@ -1,3 +1,13 @@
+## Home weather matches Field Helper (v218)
+
+Not deployed to hosting. Do not run a Firebase hosting deploy from this change. Do not deploy from this branch.
+
+Home still shows a five-day forecast and a rain map for every role. The numbers now come from the Open-Meteo daily forecast used by Civcorp Field Helper: weather icon, maximum, minimum, rain millimetres, rain chance and gusts in km/h. A day is Wet at 5 mm or a 60% chance, and Wind when gusts reach 40 km/h. The card header is the place and the time it was updated, with a Place button under the five days. Place search is an Australian suburb list. Use this phone reads the device location. The choice is stored in localStorage under the signed-in user id, so two logins on one phone keep different places. It is not written to Firestore.
+
+The rain map is RainViewer’s public radar frames on OpenStreetMap, the same source and tile path as Field Helper, with plus and minus zoom. It opens on the latest observation. Previous, Play and Next step through the last two hours and the nowcast. Job pins still use the MET Norway forecast. No Firestore rules or Cloud Functions change. The marketing site is unchanged.
+
+Service worker for this change is `callup-shell-v218-field-weather`.
+
 ## Home forecast, rain map, search and crew clock (v217)
 
 Not deployed to hosting. Do not run a Firebase hosting deploy from this change. Do not deploy from this branch.

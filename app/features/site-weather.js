@@ -1,10 +1,11 @@
-// Rain for a job pin, and the Home five-day forecast.
-// MET Norway locationforecast is free for commercial use under CC BY 4.0.
-// Open-Meteo and RainViewer free tiers are not, so they are not used.
-// The Home rain map is NASA GIBS IMERG (US government imagery, no key) on
-// OpenStreetMap, which this app already uses. MET has no Australian radar.
+// Rain for a job pin stays on MET Norway locationforecast (CC BY 4.0).
+// The Home five-day card and rain map follow Civcorp Field Helper
+// (Heartwoodew/foreman-helper, src-app): Open-Meteo daily numbers, the same
+// wet and wind thresholds, and RainViewer radar frames on OpenStreetMap.
 // https://api.met.no/weatherapi/locationforecast/2.0/documentation
-// Cache at least 3 hours outside the Nordic countries.
+// https://open-meteo.com/en/docs
+// https://www.rainviewer.com/api.html
+// Cache the Home forecast at least 3 hours.
 
 export const MET_FORECAST = "https://api.met.no/weatherapi/locationforecast/2.0/compact";
 export const MET_CREDIT = "Forecast from MET Norway";
@@ -275,16 +276,21 @@ function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-// A day is notable when rain is likely or the wind is strong enough to matter on site.
+// MET job-day flags. The Home card uses the Field Helper earthworks thresholds below.
 export const WET_CHANCE = 40;
 export const WET_MM = 1;
 export const WIND_KMH = 40;
+// Field Helper: wet when the day has 5 mm or a 60% chance. Wind when gusts reach 40 km/h.
+export const EARTHWORKS_RAIN_MM = 5;
+export const EARTHWORKS_RAIN_CHANCE = 60;
+export const EARTHWORKS_GUST_KMH = 40;
 export const BRISBANE_PLACE = Object.freeze({ lat: -27.4698, lng: 153.0251, label: "Brisbane", source: "brisbane" });
 export const WX_PLACE_KEY = "callup-wx-place:v1";
-// IMERG is a 30-minute satellite rain rate. GIBS GoogleMapsCompatible is z/y/x, native zoom 6.
-export const RAIN_MAP_TILES = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/IMERG_Precipitation_Rate_30min/default/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png";
-export const RAIN_MAP_MAX_NATIVE_ZOOM = 6;
-export const RAIN_MAP_CREDIT = "Satellite rain rate · NASA GIBS";
+export const OPEN_METEO_CREDIT = "Forecast from Open-Meteo";
+export const RAINVIEWER_INDEX = "https://api.rainviewer.com/public/weather-maps.json";
+export const RADAR_CREDIT = "Radar © RainViewer";
+export const RADAR_MAX_NATIVE_ZOOM = 7;
+const RADAR_TWO_HOURS = 2 * 60 * 60;
 
 export function weatherKind(symbol) {
   const base = String(symbol || "").trim().toLowerCase().replace(/_(day|night|polartwilight)$/, "");
@@ -347,6 +353,267 @@ export function placeLabelFromReverse(json) {
   const parts = [addr.suburb || addr.town || addr.village || addr.hamlet, addr.city || addr.municipality || addr.county, addr.state].filter(Boolean);
   const line = parts.join(", ") || (json && json.display_name) || "";
   return String(line).replace(/\s+/g, " ").trim().slice(0, 80);
+}
+
+/** One saved place per signed-in user. A phone with no login keeps the device key. */
+export function wxPlaceKeyFor(uid) {
+  const id = String(uid || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 128);
+  return id ? `${WX_PLACE_KEY}:${id}` : WX_PLACE_KEY;
+}
+
+export function earthworksFlags(day) {
+  const rainMm = Number(day && day.rainMm) || 0;
+  const rainChance = Number(day && day.rainChance) || 0;
+  const gust = Number(day && day.gustKmh);
+  return {
+    wet: rainMm >= EARTHWORKS_RAIN_MM || rainChance >= EARTHWORKS_RAIN_CHANCE,
+    windy: Number.isFinite(gust) && gust >= EARTHWORKS_GUST_KMH,
+  };
+}
+
+export function openMeteoForecastUrl(lat, lng) {
+  const la = Number(lat), ln = Number(lng);
+  if (!Number.isFinite(la) || !Number.isFinite(ln)) return "";
+  const params = new URLSearchParams({
+    latitude: la.toFixed(4),
+    longitude: ln.toFixed(4),
+    daily: [
+      "weather_code",
+      "temperature_2m_max",
+      "temperature_2m_min",
+      "precipitation_sum",
+      "precipitation_probability_max",
+      "wind_speed_10m_max",
+      "wind_gusts_10m_max",
+      "wind_direction_10m_dominant",
+    ].join(","),
+    timezone: "Australia/Brisbane",
+    forecast_days: "5",
+    wind_speed_unit: "kmh",
+  });
+  return `https://api.open-meteo.com/v1/forecast?${params.toString()}`;
+}
+
+export function placeSearchUrl(name) {
+  const params = new URLSearchParams({
+    name: String(name || "").trim(),
+    count: "6",
+    language: "en",
+    format: "json",
+    countryCode: "AU",
+  });
+  return `https://geocoding-api.open-meteo.com/v1/search?${params.toString()}`;
+}
+
+function cleanPlacePart(value) {
+  return String(value || "").replace(/\s+/g, " ").trim();
+}
+
+export function formatSearchLabel(input) {
+  const name = cleanPlacePart(input && input.name);
+  const admin2 = cleanPlacePart(input && input.admin2);
+  const admin1 = cleanPlacePart(input && input.admin1);
+  const parts = [];
+  if (name) parts.push(name);
+  if (admin2 && admin2.toLowerCase() !== name.toLowerCase()) parts.push(admin2);
+  if (admin1 && admin1.toLowerCase() !== name.toLowerCase()) parts.push(admin1);
+  return parts.join(", ");
+}
+
+export function parsePlaceSearch(payload) {
+  if (!payload || typeof payload !== "object") return [];
+  const results = payload.results;
+  if (!Array.isArray(results)) return [];
+  const hits = [];
+  for (const row of results) {
+    if (!row || typeof row !== "object" || typeof row.name !== "string") continue;
+    const latitude = +row.latitude, longitude = +row.longitude;
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) continue;
+    if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) continue;
+    hits.push({
+      id: typeof row.id === "number" ? row.id : hits.length,
+      name: row.name,
+      label: formatSearchLabel({ name: row.name, admin1: row.admin1, admin2: row.admin2 }),
+      latitude,
+      longitude,
+    });
+  }
+  return hits;
+}
+
+function finiteNumber(value) {
+  const n = +value;
+  return Number.isFinite(n) ? n : null;
+}
+
+function openMeteoUnitsOk(payload) {
+  const units = payload && payload.daily_units;
+  if (!units || typeof units !== "object") return true;
+  const expected = {
+    temperature_2m_max: "°C",
+    temperature_2m_min: "°C",
+    precipitation_sum: "mm",
+    precipitation_probability_max: "%",
+    wind_speed_10m_max: "km/h",
+    wind_gusts_10m_max: "km/h",
+  };
+  for (const [key, unit] of Object.entries(expected)) {
+    if (units[key] !== undefined && units[key] !== unit) return false;
+  }
+  return true;
+}
+
+const OPEN_METEO_DAILY_KEYS = [
+  "weather_code",
+  "temperature_2m_max",
+  "temperature_2m_min",
+  "precipitation_sum",
+  "precipitation_probability_max",
+  "wind_speed_10m_max",
+  "wind_gusts_10m_max",
+  "wind_direction_10m_dominant",
+];
+
+/** WMO code to the same icon set the day tiles already draw. */
+export function iconFromCode(code) {
+  const n = Math.round(Number(code));
+  if (!Number.isFinite(n)) return "cloud";
+  if (n === 0 || n === 1) return "clear";
+  if (n === 2) return "fair";
+  if (n === 3) return "cloud";
+  if (n === 45 || n === 48) return "fog";
+  if ((n >= 51 && n <= 67) || (n >= 80 && n <= 82)) return "rain";
+  if ((n >= 71 && n <= 77) || n === 85 || n === 86) return "snow";
+  if (n >= 95 && n <= 99) return "thunder";
+  return "cloud";
+}
+
+export function parseOpenMeteoDaily(payload) {
+  if (!payload || typeof payload !== "object") return { ok: false, error: "Forecast was not a JSON object." };
+  if (!openMeteoUnitsOk(payload)) return { ok: false, error: "Forecast units were not Celsius, millimetres and km/h." };
+  const daily = payload.daily;
+  if (!daily || typeof daily !== "object") return { ok: false, error: "Forecast had no daily block." };
+  const time = daily.time;
+  if (!Array.isArray(time) || !time.length) return { ok: false, error: "Forecast had no days." };
+  for (const key of OPEN_METEO_DAILY_KEYS) {
+    if (!Array.isArray(daily[key])) return { ok: false, error: `Forecast was missing ${key}.` };
+  }
+  const count = Math.min(5, time.length);
+  const days = [];
+  for (let index = 0; index < count; index += 1) {
+    const date = time[index];
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: "A forecast date was not usable." };
+    const code = finiteNumber(daily.weather_code[index]);
+    const maxC = finiteNumber(daily.temperature_2m_max[index]);
+    const minC = finiteNumber(daily.temperature_2m_min[index]);
+    const rainMm = finiteNumber(daily.precipitation_sum[index]);
+    const rainChance = finiteNumber(daily.precipitation_probability_max[index]);
+    const wind = finiteNumber(daily.wind_speed_10m_max[index]);
+    const gust = finiteNumber(daily.wind_gusts_10m_max[index]);
+    const windDeg = finiteNumber(daily.wind_direction_10m_dominant[index]);
+    if (code == null || maxC == null || minC == null || rainMm == null || rainChance == null || wind == null || gust == null || windDeg == null) {
+      return { ok: false, error: "A forecast day had a missing number." };
+    }
+    const flags = earthworksFlags({ rainMm, rainChance, gustKmh: gust });
+    const icon = iconFromCode(code);
+    const conditionByIcon = { clear: "Clear", fair: "Fair", cloud: "Cloudy", fog: "Fog", rain: "Rain", snow: "Snow", thunder: "Thunderstorm" };
+    days.push({
+      date,
+      label: dayHeading(date),
+      code: Math.round(code),
+      icon,
+      symbol: "",
+      condition: conditionByIcon[icon] || "Cloudy",
+      max: Math.round(maxC),
+      min: Math.round(minC),
+      rainMm: Math.round(rainMm * 10) / 10,
+      rainChance: Math.round(rainChance),
+      windKmh: Math.round(wind),
+      gustKmh: gust,
+      windDeg,
+      wet: flags.wet,
+      windy: flags.windy,
+      notable: !!(flags.wet || flags.windy),
+    });
+  }
+  return { ok: true, days };
+}
+
+export function forecastFromOpenMeteo(payload, opts = {}) {
+  const parsed = parseOpenMeteoDaily(payload);
+  if (!parsed.ok) return null;
+  const when = opts.now instanceof Date ? opts.now : (opts.now ? new Date(opts.now) : null);
+  return {
+    source: "open-meteo",
+    days: parsed.days,
+    credit: OPEN_METEO_CREDIT,
+    updatedAt: when && !Number.isNaN(when.getTime()) ? when.toISOString() : "",
+  };
+}
+
+function asRadarFrames(value, kind) {
+  if (!Array.isArray(value)) return [];
+  const frames = [];
+  for (const row of value) {
+    if (!row || typeof row !== "object") continue;
+    if (typeof row.time !== "number" || !Number.isFinite(row.time)) continue;
+    if (typeof row.path !== "string" || !row.path.startsWith("/")) continue;
+    frames.push({ time: row.time, path: row.path, kind });
+  }
+  return frames.sort((a, b) => a.time - b.time);
+}
+
+/** Latest two hours of observed RainViewer frames, then the nowcast. Same selection as Field Helper. */
+export function selectRadarFrames(payload) {
+  if (!payload || typeof payload !== "object") return null;
+  const host = payload.host;
+  if (typeof host !== "string" || !host.startsWith("https://")) return null;
+  const radar = payload.radar || {};
+  const past = asRadarFrames(radar.past, "past");
+  const nowcast = asRadarFrames(radar.nowcast, "nowcast");
+  const latestPast = past.length ? past[past.length - 1].time : undefined;
+  const recent = latestPast === undefined ? [] : past.filter(frame => frame.time >= latestPast - RADAR_TWO_HOURS);
+  const frames = recent.concat(nowcast);
+  if (!frames.length) return null;
+  return { host: host.replace(/\/$/, ""), frames };
+}
+
+/** Colour scheme 2, smoothed. Radar tiles are native to zoom 7 and the map scales them. */
+export function radarTileUrl(host, path) {
+  const root = String(host || "").replace(/\/$/, "");
+  const tilePath = String(path || "");
+  if (!root.startsWith("https://") || !tilePath.startsWith("/")) return "";
+  return `${root}${tilePath}/256/{z}/{x}/{y}/2/1_1.png`;
+}
+
+/** Web-mercator zoom whose width is about spanKm. South-east Queensland at ~8.5 is near 130 km. */
+export function zoomForSpanKm(latitude, widthPx, spanKm = 130) {
+  const width = Math.max(160, Number(widthPx) || 0);
+  const span = Math.max(40, Number(spanKm) || 0);
+  const cos = Math.cos((Number(latitude) * Math.PI) / 180);
+  const zoom = Math.log2((width * 156543.03392 * Math.abs(cos)) / (span * 1000));
+  if (!Number.isFinite(zoom)) return 8;
+  return Math.min(11, Math.max(6, zoom));
+}
+
+export function formatRadarTime(unixSeconds) {
+  const date = new Date(Number(unixSeconds) * 1000);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-AU", {
+    timeZone: "Australia/Brisbane",
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+}
+
+/** Latest observation, so the map opens on rain now rather than the far nowcast. */
+export function initialFrameIndex(frames) {
+  let past = -1;
+  (frames || []).forEach((frame, index) => { if (frame && frame.kind === "past") past = index; });
+  return past >= 0 ? past : 0;
 }
 
 function blockDetails(row, key) {
@@ -465,8 +732,8 @@ export function fiveDayForecast(json, opts = {}) {
   };
 }
 
-function weatherIconSvg(symbol) {
-  const kind = weatherKind(symbol);
+function weatherIconSvg(symbol, icon) {
+  const kind = icon || weatherKind(symbol);
   const sun = `<circle cx="11" cy="11" r="4" fill="currentColor"/>`;
   const cloud = `<path fill="currentColor" d="M9.5 20.5h12.2a4.4 4.4 0 0 0 .3-8.8 5.6 5.6 0 0 0-10.7-1.4 3.8 3.8 0 0 0-1.8 10.2z"/>`;
   const drops = `<g fill="currentColor"><circle cx="11" cy="26" r="1.4"/><circle cx="16" cy="26" r="1.4"/><circle cx="21" cy="26" r="1.4"/></g>`;
@@ -486,19 +753,17 @@ function dayCardHtml(day) {
   const badges = `${day.wet ? `<span class="wx-badge wet">Wet</span>` : ""}${day.windy ? `<span class="wx-badge wind">Wind</span>` : ""}`;
   const max = day.max == null ? "—" : `${day.max}°`;
   const min = day.min == null ? "" : `${day.min}°`;
-  const wind = day.windKmh == null ? "—" : `${day.windKmh} km/h`;
+  const windN = day.gustKmh != null && Number.isFinite(+day.gustKmh) ? Math.round(+day.gustKmh) : day.windKmh;
+  const wind = windN == null ? "—" : `${windN} km/h`;
   const chance = day.rainChance == null ? "—" : `${day.rainChance}%`;
-  return `<article class="wx-day${day.notable ? " wx-notable" : ""}"><b class="wx-dow">${escapeHtml(day.label || "")}</b>${weatherIconSvg(day.symbol)}<b class="wx-max">${escapeHtml(max)}</b><span class="wx-min">${escapeHtml(min)}</span><span class="wx-mm">${escapeHtml(formatMm(day.rainMm))} mm</span><span class="wx-pct">${escapeHtml(chance)}</span><span class="wx-wind">${escapeHtml(wind)}</span>${badges ? `<span class="wx-badges">${badges}</span>` : ""}</article>`;
-}
-
-function wxActions() {
-  return `<button type="button" class="sm-btn wx-refresh" data-wx-refresh>Refresh</button>`;
+  const spoken = `${day.label || "Day"}, ${day.condition || "forecast"}. ${max} max${min ? `, ${min} min` : ""}. ${formatMm(day.rainMm)} rain, ${chance} chance. ${wind}.${day.wet ? " Wet." : ""}${day.windy ? " Wind." : ""}`;
+  return `<article class="wx-day${day.notable ? " wx-notable" : ""}" aria-label="${escapeHtml(spoken)}"><b class="wx-dow">${escapeHtml(day.label || "")}</b>${weatherIconSvg(day.symbol, day.icon)}<b class="wx-max">${escapeHtml(max)}</b><span class="wx-min">${escapeHtml(min)}</span><span class="wx-mm">${escapeHtml(formatMm(day.rainMm))} mm</span><span class="wx-pct">${escapeHtml(chance)}</span><span class="wx-wind">${escapeHtml(wind)}</span>${badges ? `<span class="wx-badges">${badges}</span>` : ""}</article>`;
 }
 
 function radarBlock(place) {
   if (!place || !Number.isFinite(+place.lat) || !Number.isFinite(+place.lng)) return "";
   const label = place.label || "This place";
-  return `<section class="hsec home-radar" aria-label="Rain map"><div class="hsec-h">Rain radar</div><p class="wx-where">${escapeHtml(label)}</p><div class="radar-map" data-wx-map data-lat="${Number(place.lat)}" data-lng="${Number(place.lng)}" role="img" aria-label="Rain map for ${escapeHtml(label)}"></div><p class="wx-credit">${escapeHtml(RAIN_MAP_CREDIT)} · OpenStreetMap</p></section>`;
+  return `<section class="hsec home-radar" aria-label="Rain radar"><h2 class="hsec-h">Rain radar</h2><p class="wx-where">${escapeHtml(label)}</p><div class="radar-map" data-wx-map data-lat="${Number(place.lat)}" data-lng="${Number(place.lng)}" role="img" aria-label="Rain radar centred on ${escapeHtml(label)}"></div><p class="wx-radar-time" data-wx-radar-time>Loading rain radar…</p><div class="wx-radar-controls"><button type="button" class="sm-btn" data-wx-radar="prev" disabled>Previous</button><button type="button" class="sm-btn" data-wx-radar="play" disabled>Play</button><button type="button" class="sm-btn" data-wx-radar="next" disabled>Next</button></div><p class="wx-credit">${escapeHtml(RADAR_CREDIT)} · Map © OpenStreetMap</p></section>`;
 }
 
 function stack(inner, place) {
@@ -508,17 +773,15 @@ function stack(inner, place) {
 /** Five-day Home card when the forecast has days. The older one-line card stays for a forecast that has no days. */
 export function homeWeatherCardHtml(forecast, { hint = "", place = null, stale = false, timeZone = "Australia/Brisbane", loading = false } = {}) {
   const where = place && place.label ? place.label : "";
+  const placeButton = `<div class="wx-foot"><button type="button" class="sm-btn wx-place-btn" data-wx-place>Place</button></div>`;
   if (forecast && Array.isArray(forecast.days) && forecast.days.length) {
     const stamp = forecastStamp(forecast.updatedAt, timeZone);
     const when = stale ? `Saved ${stamp || "on this phone"}` : (stamp || "");
-    const meta = [where, when].filter(Boolean).join(" · ");
-    return stack(`<section class="hsec home-wx" aria-label="Five-day forecast"><div class="hsec-h wx-head"><span>Five-day forecast</span>${wxActions()}</div><p class="wx-meta">${escapeHtml(meta)} <small>${escapeHtml(forecast.credit || MET_CREDIT)}</small></p><div class="wx-row">${forecast.days.map(dayCardHtml).join("")}</div><div class="wx-foot"><button type="button" class="sm-btn" data-wx-place>Place</button></div></section>`, place);
+    return stack(`<section class="hsec home-wx" aria-label="Five-day forecast"><p class="wx-title"><b class="wx-place-name">${escapeHtml(where || "Forecast")}</b>${when ? `<span class="wx-when">${escapeHtml(when)}</span>` : ""}</p><div class="wx-row">${forecast.days.map(dayCardHtml).join("")}</div>${placeButton}<p class="wx-credit">${escapeHtml(forecast.credit || OPEN_METEO_CREDIT)}</p></section>`, place);
   }
   if (hint || loading || !forecast) {
     const text = hint || (loading ? "Finding a place…" : "Checking the forecast…");
-    const titled = !(hint && !place);
-    const foot = place ? `<div class="wx-foot"><button type="button" class="sm-btn" data-wx-place>Place</button></div>` : "";
-    return stack(`<section class="hsec home-wx" aria-label="Five-day forecast"><div class="hsec-h wx-head"><span>${titled ? "Five-day forecast" : "Weather"}</span>${titled ? wxActions() : ""}</div><p class="muted pad">${escapeHtml(text)}</p>${where ? `<p class="wx-meta">${escapeHtml(where)}</p>` : ""}${foot}</section>`, place);
+    return stack(`<section class="hsec home-wx" aria-label="Five-day forecast"><p class="wx-title"><b class="wx-place-name">${escapeHtml(where || "Weather")}</b></p><p class="muted pad">${escapeHtml(text)}</p>${placeButton}</section>`, place);
   }
   const temp = forecast.temperature == null || forecast.temperature === "" ? "" : `${forecast.temperature}°`;
   const rain = Number(forecast.rainMm) > 0 ? `${forecast.rainMm} mm rain today` : "No rain today";

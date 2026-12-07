@@ -127,7 +127,7 @@ import {
 } from "./features/qld-globe.js";
 import { formatMeasure } from "./features/site-measure.js";
 import { straightRuns } from "./features/site-routes.js";
-import { forecastUrl, rainCacheKey, rainHelpText, summariseForecast, RAIN_CACHE_MS, MET_CREDIT, homeForecast, addressCacheKey, forecastAddressFrom, homeGeoCacheHit, homeWeatherCardHtml, fiveDayForecast, normalPlace, wxCacheState, BRISBANE_PLACE, WX_PLACE_KEY, reversePlaceUrl, placeLabelFromReverse, RAIN_MAP_TILES, RAIN_MAP_MAX_NATIVE_ZOOM } from "./features/site-weather.js";
+import { forecastUrl, rainCacheKey, summariseForecast, RAIN_CACHE_MS, MET_CREDIT, addressCacheKey, forecastAddressFrom, homeGeoCacheHit, homeWeatherCardHtml, normalPlace, wxCacheState, wxPlaceKeyFor, BRISBANE_PLACE, WX_PLACE_KEY, reversePlaceUrl, placeLabelFromReverse, openMeteoForecastUrl, forecastFromOpenMeteo, placeSearchUrl, parsePlaceSearch, RAINVIEWER_INDEX, radarTileUrl, selectRadarFrames, zoomForSpanKm, initialFrameIndex, formatRadarTime, RADAR_MAX_NATIVE_ZOOM } from "./features/site-weather.js";
 import { lotBox, searchBody, pickScene, STAC_SEARCH, COPERNICUS_CREDIT } from "./features/site-satellite.js";
 import { terrainTile, tilePixel, drawTerrain, decodeTerrarium, TERRAIN_CREDIT } from "./features/site-terrain.js";
 import {
@@ -291,7 +291,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v217-home-weather";
+let SHELL_VERSION = "callup-shell-v218-field-weather";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -7371,14 +7371,26 @@ async function locateForecast(address) {
   writeHomeGeo(address, hit);
   return { lat: +hit.lat, lng: +hit.lng, source: hit.source || "" };
 }
+function wxUid() {
+  return me && me.uid ? String(me.uid) : "";
+}
 function readWxPlace() {
-  try { return normalPlace(JSON.parse(localStorage.getItem(WX_PLACE_KEY) || "null")); }
-  catch { return null; }
+  const key = wxPlaceKeyFor(wxUid());
+  try {
+    const own = normalPlace(JSON.parse(localStorage.getItem(key) || "null"));
+    if (own) return own;
+  } catch { /* fall through to the place saved before logins were split */ }
+  if (key === WX_PLACE_KEY) return null;
+  try {
+    const legacy = normalPlace(JSON.parse(localStorage.getItem(WX_PLACE_KEY) || "null"));
+    if (legacy) return writeWxPlace(legacy);
+  } catch { /* private mode */ }
+  return null;
 }
 function writeWxPlace(place) {
   const next = normalPlace(place);
   if (!next) return null;
-  try { localStorage.setItem(WX_PLACE_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+  try { localStorage.setItem(wxPlaceKeyFor(wxUid()), JSON.stringify(next)); } catch { /* private mode */ }
   return next;
 }
 function wxStoreKey(place) {
@@ -7435,8 +7447,26 @@ function homeWeatherHtml() {
   if (!place) return homeWeatherCardHtml(null, { loading: true, timeZone });
   return homeWeatherCardHtml(null, { place, timeZone });
 }
+function stopRadarPlay() {
+  if (ui.homeRadarTimer) { clearInterval(ui.homeRadarTimer); ui.homeRadarTimer = null; }
+}
+function paintRadarFrame() {
+  const seq = ui.homeRadarSeq;
+  if (!seq || !seq.layer) return;
+  const frame = seq.frames[seq.index];
+  if (!frame) return;
+  const url = radarTileUrl(seq.host, frame.path);
+  if (url) seq.layer.setUrl(url);
+  const label = document.querySelector("[data-wx-radar-time]");
+  if (label) label.textContent = `${formatRadarTime(frame.time)} · ${frame.kind === "nowcast" ? "Nowcast" : "Past"}`;
+  const play = document.querySelector("[data-wx-radar='play']");
+  if (play) play.textContent = seq.playing ? "Pause" : "Play";
+}
 function destroyHomeRadar() {
+  stopRadarPlay();
+  ui.homeRadarSeq = null;
   if (ui.homeRadar) {
+    try { if (ui.homeRadar._wxOff) ui.homeRadar._wxOff(); } catch { /* already gone */ }
     try { ui.homeRadar.remove(); } catch { /* already gone */ }
     ui.homeRadar = null;
   }
@@ -7451,28 +7481,84 @@ async function mountHomeRadar(el) {
   try { L = await loadLeaflet(); }
   catch { return; }
   if (token !== ui.homeRadarToken || !el.isConnected) return;
-  const map = L.map(el, { zoomControl: true }).setView([lat, lng], 10);
+  const zoom = zoomForSpanKm(lat, el.clientWidth || 340, 130);
+  const map = L.map(el, { zoomControl: true, zoomSnap: 0.1, zoomDelta: 1, attributionControl: true }).setView([lat, lng], zoom);
+  map.setMinZoom(6);
+  map.setMaxZoom(12);
   ui.homeRadar = map;
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(map);
-  L.tileLayer(RAIN_MAP_TILES, {
-    opacity: 0.72,
-    maxNativeZoom: RAIN_MAP_MAX_NATIVE_ZOOM,
-    maxZoom: 12,
-    attribution: '<a href="https://www.earthdata.nasa.gov/">NASA</a> GIBS',
-  }).addTo(map);
-  L.circleMarker([lat, lng], { radius: 6, color: "#8a5a2b", weight: 2, fillColor: "#f0b429", fillOpacity: 1 }).addTo(map);
+  map.createPane("radar");
+  const radarPane = map.getPane("radar");
+  if (radarPane) radarPane.style.zIndex = "450";
+  L.circleMarker([lat, lng], { radius: 7, weight: 2, color: "#2a3038", fillColor: "#1a8ad4", fillOpacity: 1 }).addTo(map);
+  const onResize = () => { if (ui.homeRadar === map) map.invalidateSize(); };
+  window.addEventListener("resize", onResize);
+  map._wxOff = () => window.removeEventListener("resize", onResize);
   setTimeout(() => { if (ui.homeRadar === map) map.invalidateSize(); }, 60);
+  const note = document.querySelector("[data-wx-radar-time]");
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    if (note) note.textContent = "Rain radar needs signal.";
+    return;
+  }
+  try {
+    const res = await qldFetch(RAINVIEWER_INDEX, { headers: { Accept: "application/json" }, cache: "no-store" });
+    if (token !== ui.homeRadarToken || ui.homeRadar !== map) return;
+    if (!res.ok) throw new Error("radar");
+    const selected = selectRadarFrames(await res.json());
+    if (!selected) {
+      if (note) note.textContent = "Rain radar did not load.";
+      return;
+    }
+    const index = initialFrameIndex(selected.frames);
+    const first = selected.frames[index];
+    const layer = L.tileLayer(radarTileUrl(selected.host, first.path), {
+      pane: "radar",
+      opacity: 0.72,
+      maxNativeZoom: RADAR_MAX_NATIVE_ZOOM,
+      maxZoom: 12,
+      attribution: '&copy; <a href="https://www.rainviewer.com/">RainViewer</a>',
+    }).addTo(map);
+    ui.homeRadarSeq = { host: selected.host, frames: selected.frames, index, layer, playing: false };
+    document.querySelectorAll("[data-wx-radar]").forEach(btn => { btn.disabled = selected.frames.length < 2; });
+    paintRadarFrame();
+  } catch {
+    if (token === ui.homeRadarToken && note) note.textContent = "Rain radar needs signal.";
+  }
 }
 function bindHomeWeather(root) {
   const node = root && root.querySelector ? (root.matches?.("[data-home-wx]") ? root : root.querySelector("[data-home-wx]")) : document.querySelector("[data-home-wx]");
   if (!node) return;
-  const refresh = node.querySelector("[data-wx-refresh]");
-  if (refresh) refresh.onclick = () => { ui.wxForce = true; loadHomeWeather(); };
   const place = node.querySelector("[data-wx-place]");
   if (place) place.onclick = () => openWeatherPlace();
+  node.querySelectorAll("[data-wx-radar]").forEach(btn => {
+    btn.onclick = () => {
+      const seq = ui.homeRadarSeq;
+      if (!seq || seq.frames.length < 2) return;
+      const act = btn.getAttribute("data-wx-radar");
+      if (act === "play") {
+        seq.playing = !seq.playing;
+        stopRadarPlay();
+        if (seq.playing) {
+          ui.homeRadarTimer = setInterval(() => {
+            const live = ui.homeRadarSeq;
+            if (!live || !live.frames.length) return;
+            live.index = (live.index + 1) % live.frames.length;
+            paintRadarFrame();
+          }, 800);
+        }
+        paintRadarFrame();
+        return;
+      }
+      seq.playing = false;
+      stopRadarPlay();
+      const step = act === "prev" ? -1 : 1;
+      seq.index = (seq.index + step + seq.frames.length) % seq.frames.length;
+      paintRadarFrame();
+    };
+  });
   mountHomeRadar(node.querySelector("[data-wx-map]"));
 }
 function refreshHomeWeatherCard() {
@@ -7487,17 +7573,25 @@ function refreshHomeWeatherCard() {
   if (next) node.replaceWith(next);
   bindHomeWeather(next);
 }
+function openMeteoCache(packed) {
+  const cached = wxCacheState(packed);
+  if (!cached.forecast || cached.forecast.source !== "open-meteo") return { forecast: null, stale: false };
+  return cached;
+}
 function openWeatherPlace() {
   const d = $("#dlg");
   if (!d) return;
-  const cur = ui.wxPlace;
-  d.innerHTML = `<form class="wx-place" id="wxplace"><h3>Forecast place</h3><p class="sub">Saved on this phone only. Brisbane is used when this phone won't share a location.</p><label>Place<input name="q" value="${esc(cur && cur.source === "place" ? cur.label : "")}" placeholder="Suburb or address" autocomplete="off"></label><div class="btns"><button type="button" class="sm-btn" id="wxdevice">Use this phone</button><button type="submit" class="sm-btn primary">Save place</button><button type="button" class="sm-btn" id="wxx">Close</button></div></form>`;
+  d.className = "";
+  d.onclose = null;
+  d.innerHTML = `<form class="jf wx-place" id="wxplace"><h3>Forecast place</h3><p class="sub">Saved for your login on this phone. Search a suburb, or use this phone's location.</p><label>Suburb or town<input name="q" placeholder="Greenbank, Yatala, Beenleigh" autocomplete="off" enterkeyhint="search"></label><div class="btns"><button type="button" class="sm-btn" id="wxdevice">Use this phone</button><button type="submit" class="sm-btn primary" id="wxfind">Find place</button><button type="button" class="sm-btn" id="wxx">Close</button></div><div class="wx-hits" id="wxhits"></div><p class="hint" id="wxnote"></p></form>`;
   if (!d.open) d.showModal();
   const close = () => { if (d.open) d.close(); };
+  const note = msg => { const n = d.querySelector("#wxnote"); if (n) n.textContent = msg || ""; };
   d.querySelector("#wxx").onclick = close;
   d.querySelector("#wxdevice").onclick = async () => {
+    note("");
     const geo = await freshGeo();
-    if (!geo) { toast("This phone didn't share a location."); return; }
+    if (!geo) { toast("This phone didn't share a location."); note("Location is unavailable. Search for the suburb."); return; }
     const place = await saveDevicePlace(geo);
     if (!place) return;
     ui.wxPlace = place;
@@ -7508,29 +7602,47 @@ function openWeatherPlace() {
   d.querySelector("#wxplace").onsubmit = async ev => {
     ev.preventDefault();
     const query = String(new FormData(ev.target).get("q") || "").trim();
-    if (!query) { toast("Type a place, or use this phone."); return; }
-    let hit = null;
-    try { hit = await geocodeAddress(query, resolveConfig(), globalThis.fetch.bind(globalThis), ms => new Promise(r => setTimeout(r, ms))); }
-    catch { hit = null; }
-    if (!hit || !Number.isFinite(+hit.lat) || !Number.isFinite(+hit.lng)) { toast("Couldn't find that place."); return; }
-    const place = writeWxPlace({ lat: hit.lat, lng: hit.lng, label: query, source: "place" });
-    ui.wxPlace = place;
-    ui.wxForce = true;
-    close();
-    loadHomeWeather();
+    if (query.length < 2) { note("Type at least two letters of the suburb or town."); return; }
+    const btn = d.querySelector("#wxfind");
+    if (btn) btn.disabled = true;
+    note("");
+    try {
+      const res = await qldFetch(placeSearchUrl(query), { headers: { Accept: "application/json" }, cache: "no-store" });
+      if (!res.ok) throw new Error("search");
+      const hits = parsePlaceSearch(await res.json());
+      const box = d.querySelector("#wxhits");
+      if (!box) return;
+      box.innerHTML = hits.map((hit, i) => `<button type="button" class="sm-btn" data-wx-hit="${i}">${esc(hit.label)}</button>`).join("");
+      note(hits.length ? "" : "No Australian suburb or town matches that.");
+      box.querySelectorAll("[data-wx-hit]").forEach(button => {
+        button.onclick = () => {
+          const hit = hits[Number(button.getAttribute("data-wx-hit"))];
+          if (!hit) return;
+          const place = writeWxPlace({ lat: hit.latitude, lng: hit.longitude, label: hit.label, source: "place" });
+          if (!place) return;
+          ui.wxPlace = place;
+          ui.wxForce = true;
+          close();
+          loadHomeWeather();
+        };
+      });
+    } catch {
+      note("Place search did not respond. Try again when you have signal.");
+    } finally {
+      if (btn && btn.isConnected) btn.disabled = false;
+    }
   };
 }
 async function loadHomeWeather() {
-  if (!ui.wxForce && ui.homeWeather && ui.homeWeather.status === "ready" && ui.homeWeather.forecast && ui.homeWeather.place) {
-    const cached = wxCacheState(readWxStore(ui.homeWeather.place));
+  if (!ui.wxForce && ui.homeWeather && ui.homeWeather.status === "ready" && ui.homeWeather.forecast && ui.homeWeather.forecast.source === "open-meteo" && ui.homeWeather.place) {
+    const cached = openMeteoCache(readWxStore(ui.homeWeather.place));
     if (cached.forecast && !cached.stale) return;
   }
   const gen = (ui.homeWeatherGen = (ui.homeWeatherGen || 0) + 1);
   const place = await resolveWeatherPlace();
   if (gen !== ui.homeWeatherGen) return;
   ui.wxPlace = place;
-  const packed = readWxStore(place);
-  const cached = wxCacheState(packed);
+  const cached = openMeteoCache(readWxStore(place));
   const force = !!ui.wxForce;
   ui.wxForce = false;
   const show = (forecast, stale, status) => {
@@ -7542,13 +7654,13 @@ async function loadHomeWeather() {
   if (cached.forecast) show(cached.forecast, true, "ready");
   else show(null, false, "loading");
   const timeZone = companyTimeZone(orgSettings());
-  const today = todayStr();
   try {
-    const url = forecastUrl(place.lat, place.lng);
+    const url = openMeteoForecastUrl(place.lat, place.lng);
     if (!url) throw new Error("place");
-    const res = await qldFetch(url, { headers: { Accept: "application/json" } });
-    if (!res.ok) throw new Error("met");
-    const forecast = fiveDayForecast(await res.json(), { today, timeZone, now: new Date() });
+    const res = await qldFetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
+    if (!res.ok) throw new Error("forecast");
+    const forecast = forecastFromOpenMeteo(await res.json(), { now: new Date(), timeZone });
+    if (!forecast) throw new Error("forecast");
     writeWxStore(place, forecast);
     show(forecast, false, "ready");
   } catch {
