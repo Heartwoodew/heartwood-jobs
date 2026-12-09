@@ -359,7 +359,8 @@ body.operator main{padding:0;max-width:560px}
   /* invoices: stack every cell; checkbox top-left */
   .jt.inv tr.jr{grid-template-columns:32px 1fr}
   .jt.inv tr.jr td{grid-column:2!important;grid-row:auto!important;text-align:left!important}
-  .jt.inv tr.jr td:first-child{grid-column:1!important;grid-row:1 / 9!important}
+  .jt.inv tr.jr td:first-child{grid-column:1!important;grid-row:1!important;align-self:start}
+  .jt.inv tr.jr td.iopen{min-height:44px}
   .jt.inv .isel{width:24px;height:24px}
   .jt.inv input.idesc,.jt.inv input.iamt,.jt.inv input.iamt-inc{width:100%;min-height:44px;margin-top:4px}
   .filters #inum,.filters #icsv,.filters #imark{flex:1 1 100%}

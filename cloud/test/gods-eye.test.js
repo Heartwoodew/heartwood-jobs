@@ -155,7 +155,7 @@ test("the shell wires the eye and the inspect screen", () => {
   assert.match(app, /data-inspect-job/);
   assert.match(sw, /features\/gods-eye\.js/);
   assert.match(sw, /features\/site-inspect\.js/);
-  assert.match(sw, /callup-shell-v218-xero-send/);
+  assert.match(sw, /callup-shell-v219-invoice-open/);
   assert.match(rules, /match \/companies\/\{companyId\}\/siteChecks\/\{checkId\}/);
   assert.match(rules, /siteOffice\(\)/);
   assert.doesNotMatch(rules, /siteChecks\/\{checkId\}\/history/);

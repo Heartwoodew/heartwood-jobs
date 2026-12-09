@@ -15,7 +15,7 @@ import { firebaseConfig, useEmulator, vapidKey } from "./firebase-config.js";
 import { JOB_MONEY_COLLECTION, jobMoneyDoc, mergeJobMoney, splitJobMoney } from "./features/job-money.js";
 import { bindExIncPair, exIncText, incFromEx } from "./features/gst-display.js";
 import {
-  assignBlock, assignGapMessage, invoicePriceDefault, jobLabel, numbersFailedMessage, planXeroQueue,
+  assignBlock, assignGapMessage, invoiceClickOpensJob, invoicePriceDefault, jobLabel, numbersFailedMessage, planXeroQueue,
   priceFromInvoiceRow, xeroDraftConfirm, xeroHoldMessage, xeroSendBlock,
 } from "./features/xero-send.js";
 import { OPEN_STATUSES, staleOpenJobs, mergeJobLists, parseHoursInput } from "./features/job-window.js";
@@ -296,7 +296,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v218-xero-send";
+let SHELL_VERSION = "callup-shell-v219-invoice-open";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -8938,7 +8938,16 @@ function renderAdmin() {
   if (ui.view === "home") loadHomeWeather(true);
   CHAT.watch([...(jobs || []), ...(ui.undated || [])]);
   if (ui.view === "chat") CHAT.mount(A);
-  if (ui.view === "invoices") bindInvoices(A);
+  // Openers go on before the Xero/GST controls. A throw in that binding used to
+  // leave the rows on screen with no click handler, so the job never opened.
+  if (ui.view === "invoices") {
+    bindInvoiceRowOpen(A);
+    try { bindInvoices(A); }
+    catch (e) {
+      console.warn("invoices", e && (e.stack || e.message || e));
+      toast("Invoice controls didn't finish loading. Tap the job name to open it.");
+    }
+  }
   if (ui.view === "clients") bindClients(A);
   if (ui.view === "inbox") bindInbox(A);
   if (ui.view === "forward") bindForward(A);
@@ -9004,6 +9013,7 @@ function renderAdmin() {
     ui.navOpen = false; window.scrollTo(0, 0); ui.forceRender = true; renderAdmin(); });
   const pool = [...jobs, ...(ui.undated || [])];
   A.querySelectorAll("[data-id]").forEach(el => {
+    if (el.closest("table.jt.inv")) return;
     el.onclick = ev => { if (ev.target.closest("input,button,label,textarea")) return; editJob(pool.find(j => j.id === el.dataset.id) || (ui.done || []).find(j => j.id === el.dataset.id) || (ui.officeOpen || []).find(j => j.id === el.dataset.id)); };
     if (el.classList.contains("dchip") || el.classList.contains("mdc")) return;
     el.ondragstart = ev => { ev.dataTransfer.setData("text/plain", el.dataset.id + "|" + (el.closest("[data-staff]")?.dataset.staff || "")); el.classList.add("dragging"); };
@@ -9693,7 +9703,13 @@ function editJob(j) {
     </div></div>
     <p id="ferr" class="err"></p>
     <div class="btns jc-foot"><div class="jc-foot-secondary">${n ? "" : `<button type="button" class="sm-btn" id="emailjob">Email job</button>`}${!n && me && me.role === "admin" ? `<button type="button" class="sm-btn" id="sendco">Send to a company</button>` : ""}${!n && take5EntryVisible({ enabled: ui.take5On !== false }) ? take5StartButtonHtml({ enabled: true, done: hasTake5(ui.take5s, me && me.uid, j.id) }) : ""}${canQuote() ? `<button type="button" class="sm-btn" id="quotethis">Quote this job</button>` : ""}</div><button value="cancel" formnovalidate class="sm-btn">Close</button><button value="save" class="sm-btn primary">Save Job</button></div></form>`;
-  d.showModal();
+  try {
+    if (d.open) d.close();
+    d.showModal();
+  } catch (e) {
+    toast("Couldn't open the job.");
+    console.warn("open job", e && (e.message || e));
+  }
   fillRainFlags(d);
   bindDescriptionPicker(d);
   wireClientPrefill(d);
@@ -10955,22 +10971,22 @@ function invoicesView() {
   const head = ui.inv === "removed" ? `<th></th><th>Date</th><th>Client / Site</th><th>PO</th><th>Removed</th><th></th>` : ui.inv === "ready" ? `<th></th><th>Date</th><th>Client / Site</th><th>PO</th><th>Invoice description</th><th>Amount (ex GST)</th><th></th>`
     : `<th></th><th>Invoice #</th><th>Date</th><th>Contact</th><th>Reference</th><th>Description</th><th>Amount (ex GST)</th>${ui.inv === "recent" ? "<th>Marked</th>" : ""}`;
   const row = j => ui.inv === "removed"
-    ? `<tr class="jr" data-id="${j.id}"><td></td><td>${esc(shortDate(j.date))}<div class="sub">#${esc(jobNo(j))}</div></td>
-        <td><b>${esc(invContact(j))}</b><div class="sub">${esc(j.address || "")}</div><div class="sub">${esc(j.description || "")}</div></td>
-        <td>${esc(j.po || "no PO")}</td><td class="sub">${esc(j.invoiceExcludedByName || "")} ${esc(String(j.invoiceExcludedAt || "").slice(0, 16).replace("T", " "))}</td>
+    ? `<tr class="jr" data-id="${esc(j.id)}" title="Open job"><td></td><td class="iopen">${esc(shortDate(j.date))}<div class="sub">#${esc(jobNo(j))}</div></td>
+        <td class="iopen"><b>${esc(invContact(j))}</b><div class="sub">${esc(j.address || "")}</div><div class="sub">${esc(j.description || "")}</div></td>
+        <td class="iopen">${esc(j.po || "no PO")}</td><td class="sub">${esc(j.invoiceExcludedByName || "")} ${esc(String(j.invoiceExcludedAt || "").slice(0, 16).replace("T", " "))}</td>
         <td><button type="button" class="sm-btn irestore">↩ Restore</button></td></tr>`
     : ui.inv === "ready"
-    ? `<tr class="jr" data-id="${j.id}"><td><input type="checkbox" class="isel" ${ui.invSel.has(j.id) ? "checked" : ""}></td>
-        <td>${esc(shortDate(j.date))}<div class="sub">#${esc(jobNo(j))}</div></td>
-        <td><b>${esc(invContact(j))}</b>${STD_CLIENTS.includes(invContact(j)) || / \(private\)$/.test(invContact(j)) ? "" : ` <span class="warnt" title="Not one of the standard ${canXero() ? "Xero " : ""}contact names">⚠</span>`}<div class="sub">${esc(j.address || "")}</div>
+    ? `<tr class="jr" data-id="${esc(j.id)}" title="Open job"><td><input type="checkbox" class="isel" ${ui.invSel.has(j.id) ? "checked" : ""}></td>
+        <td class="iopen">${esc(shortDate(j.date))}<div class="sub">#${esc(jobNo(j))}</div></td>
+        <td class="iopen"><b>${esc(invContact(j))}</b>${STD_CLIENTS.includes(invContact(j)) || / \(private\)$/.test(invContact(j)) ? "" : ` <span class="warnt" title="Not one of the standard ${canXero() ? "Xero " : ""}contact names">⚠</span>`}<div class="sub">${esc(j.address || "")}</div>
           <div class="sub">${esc(j.description || "")}${mixedBadge(j)}${j.loads ? ` · <b>${esc(j.loads)} loads</b>` : ""}${j.completedByName ? " · " + esc(j.completedByName) : ""}</div></td>
-        <td>${isRealPo(j.po) ? esc(j.po) : `<span class="unal">${j.po ? esc(j.po) + " (not a PO)" : "no PO"}</span>`}${canSeeMoney() && j.poAmount != null ? `<div class="sub" title="${esc(j.poAmountBasis || "")}">${esc(gstText(j.poAmount))}</div>` : ""}</td>
+        <td class="iopen">${isRealPo(j.po) ? esc(j.po) : `<span class="unal">${j.po ? esc(j.po) + " (not a PO)" : "no PO"}</span>`}${canSeeMoney() && j.poAmount != null ? `<div class="sub" title="${esc(j.poAmountBasis || "")}">${esc(gstText(j.poAmount))}</div>` : ""}</td>
         <td><input class="idesc" value="${esc(j.invoiceDescription || invDescDefault(j))}"></td>
         <td>${canSeeMoney() ? `<input class="iamt" type="number" step="0.01" min="0" inputmode="decimal" placeholder="ex GST" value="${esc(invAmountDefault(j) ?? "")}"><input class="iamt-inc" type="number" step="0.01" min="0" inputmode="decimal" placeholder="inc GST" title="Optional. A GST-inclusive figure is divided by 1.1. The ex-GST figure is what is saved." value="${invAmountDefault(j) != null && invAmountDefault(j) !== "" ? esc(incFromEx(invAmountDefault(j)) ?? "") : ""}"><span class="sub gst-live" data-gst-live ${gstText(invAmountDefault(j)) ? "" : "hidden"}>${esc(gstText(invAmountDefault(j)))}</span>${invoicePriceDefault(j).source === "po" ? `<span class="sub po-price">PO price, ex GST. Confirm or edit before sending.</span>` : ""}<div class="opo">${overPoHtml(j, invAmountDefault(j))}</div>` : ""}</td>
         <td><button type="button" class="sm-btn iremove" title="Take off the to-invoice list (job is kept)">✕ Remove</button></td></tr>`
-    : `<tr class="jr" data-id="${j.id}"><td>${ui.inv === "numbered" ? `<input type="checkbox" class="isel" ${ui.invSel.has(j.id) ? "checked" : ""}>` : `<input type="checkbox" class="isel" ${ui.invSel.has(j.id) ? "checked" : ""}>`}</td>
-        <td class="jn">${esc(j.invoiceNo)}</td><td>${esc(xd(j.invoiceDate || j.date))}</td><td>${esc(invContact(j))}</td><td>${esc(isRealPo(j.po) ? j.po : "")}</td>
-        <td>${esc(j.invoiceDescription || invDescDefault(j))}</td><td>${j.invoiceAmount != null && j.invoiceAmount !== "" ? esc(gstText(j.invoiceAmount)) : money(j.invoiceAmount)}<div class="opo">${overPoHtml(j)}</div>${xeroPill(j)}</td>${ui.inv === "recent" ? `<td><span class="qpill q-comp">Invoiced</span></td>` : ""}</tr>`;
+    : `<tr class="jr" data-id="${esc(j.id)}" title="Open job"><td>${ui.inv === "numbered" ? `<input type="checkbox" class="isel" ${ui.invSel.has(j.id) ? "checked" : ""}>` : `<input type="checkbox" class="isel" ${ui.invSel.has(j.id) ? "checked" : ""}>`}</td>
+        <td class="jn iopen">${esc(j.invoiceNo)}</td><td class="iopen">${esc(xd(j.invoiceDate || j.date))}</td><td class="iopen">${esc(invContact(j))}</td><td class="iopen">${esc(isRealPo(j.po) ? j.po : "")}</td>
+        <td class="iopen">${esc(j.invoiceDescription || invDescDefault(j))}</td><td>${j.invoiceAmount != null && j.invoiceAmount !== "" ? esc(gstText(j.invoiceAmount)) : money(j.invoiceAmount)}<div class="opo">${overPoHtml(j)}</div>${xeroPill(j)}</td>${ui.inv === "recent" ? `<td><span class="qpill q-comp">Invoiced</span></td>` : ""}</tr>`;
   const readyBlock = ui.inv === "ready" ? assignBlock({ ...xeroActor(), selected: sel.length, xero: canXero() }) : null;
   const xeroBlock = ui.inv === "numbered" && canXero() ? xeroSendBlock({ ...xeroActor(), selected: sel.length }) : null;
   const sendWhy = (readyBlock && readyBlock.button) || (xeroBlock && xeroBlock.button) || "";
@@ -11013,6 +11029,23 @@ async function loadInvMeta() {
   const [a, b] = await Promise.all([getDoc(mr), br ? getDoc(br) : Promise.resolve(null)]).catch(e => { toast("Invoicing rules not live: " + (e.code || e.message)); return []; });
   ui.invMeta = { lastNo: a?.data()?.lastNo || 0, boxMax: b?.data()?.max || 0 };
   const el = $("#inext"); if (el) el.textContent = nextInvoiceGuess();
+}
+function bindInvoiceRowOpen(A) {
+  const findJob = id => (ui.done || []).find(j => j.id === id)
+    || (ui.officeOpen || []).find(j => j.id === id)
+    || [...(jobs || []), ...(ui.undated || [])].find(j => j.id === id);
+  A.querySelectorAll("table.jt.inv tr.jr[data-id]").forEach(el => {
+    el.draggable = false;
+    el.ondragstart = null;
+    el.ondragend = null;
+    el.onclick = ev => {
+      if (!invoiceClickOpensJob(ev.target)) return;
+      const job = findJob(el.dataset.id);
+      if (!job) { toast("That job isn't on this phone yet."); return; }
+      try { editJob(job); }
+      catch (e) { toast("Couldn't open the job."); console.warn("open job", e && (e.message || e)); }
+    };
+  });
 }
 function bindInvoices(A) {
   supervisors();

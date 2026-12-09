@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  assignBlock, assignGapMessage, invoicePriceDefault, moneyAmount, numbersFailedMessage, planXeroQueue,
+  assignBlock, assignGapMessage, invoiceClickOpensJob, invoicePriceDefault, moneyAmount, numbersFailedMessage, planXeroQueue,
   priceFromInvoiceRow, priceGapMessage, xeroDraftConfirm, xeroHoldMessage, xeroSendBlock,
 } from "../../app/features/xero-send.js";
 
@@ -109,4 +109,39 @@ test("the invoices screen shows the PO price, a disabled reason, and does not pu
   assert.doesNotMatch(jobber, /xeroQueue/);
   assert.match(jobber, /invoiceAmount/);
   assert.match(jobber, /never|stay where they are/);
+});
+
+function chain(tag, cls, parent) {
+  return { nodeType: 1, tagName: tag, className: cls || "", parentElement: parent || null };
+}
+
+test("tapping the job on an invoice row opens it, and the price and tick do not", () => {
+  const row = chain("tr", "jr");
+  const name = chain("b", "", chain("td", "iopen", row));
+  const address = chain("div", "sub", chain("td", "iopen", row));
+  assert.equal(invoiceClickOpensJob(name), true);
+  assert.equal(invoiceClickOpensJob(address), true);
+  assert.equal(invoiceClickOpensJob(row), true);
+  assert.equal(invoiceClickOpensJob({ nodeType: 3, parentElement: name }), true);
+  assert.equal(invoiceClickOpensJob(chain("input", "isel", chain("td", "", row))), false);
+  assert.equal(invoiceClickOpensJob(chain("input", "iamt", chain("td", "", row))), false);
+  assert.equal(invoiceClickOpensJob(chain("input", "iamt-inc", chain("td", "", row))), false);
+  assert.equal(invoiceClickOpensJob(chain("input", "idesc", chain("td", "", row))), false);
+  assert.equal(invoiceClickOpensJob(chain("button", "sm-btn iremove", chain("td", "", row))), false);
+  assert.equal(invoiceClickOpensJob(chain("button", "sm-btn irestore", chain("td", "", row))), false);
+  assert.equal(invoiceClickOpensJob(chain("button", "sm-btn emailsup", chain("td", "", row))), false);
+  assert.equal(invoiceClickOpensJob(chain("a", "", row)), false);
+  assert.equal(invoiceClickOpensJob(chain("td", "iopen")), false);
+  const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
+  const render = app.slice(app.indexOf("function renderAdmin"), app.indexOf("function jobFormFor"));
+  assert.ok(render.indexOf("bindInvoiceRowOpen(A)") >= 0 && render.indexOf("bindInvoiceRowOpen(A)") < render.indexOf("bindInvoices(A)"));
+  assert.match(render, /if \(el\.closest\("table\.jt\.inv"\)\) return;/);
+  const open = app.slice(app.indexOf("function bindInvoiceRowOpen"), app.indexOf("function bindInvoices"));
+  assert.match(open, /invoiceClickOpensJob\(ev\.target\)/);
+  assert.match(open, /\(ui\.done \|\| \[\]\)\.find/);
+  assert.match(open, /el\.draggable = false/);
+  const css = readFileSync(new URL("../../app/styles.css", import.meta.url), "utf8");
+  assert.match(css, /\.jt\.inv tr\.jr td:first-child\{[^}]*grid-row:1!important;align-self:start/);
+  assert.doesNotMatch(css, /\.jt\.inv tr\.jr td:first-child\{[^}]*grid-row:1 \/ 9/);
+  assert.match(css, /\.jt\.inv tr\.jr td\.iopen\{min-height:44px\}/);
 });

@@ -172,7 +172,7 @@ test("the Photos tab shows restore only for an admin, and a size mismatch is ove
   assert.match(uploadFn, /!\(file instanceof Blob\)/);
   assert.match(uploadFn, /file\.size >= 64/);
   assert.doesNotMatch(upload + picker, /stampPhoto|createImageBitmap|toBlob|compressImageBlob|emailDialog|decidePhotoEmail|enqueueUpload|photosEmailed|updateMetadata|deleteObject/);
-  assert.match(sw, /callup-shell-v218-xero-send/);
+  assert.match(sw, /callup-shell-v219-invoice-open/);
   assert.match(sw, /features\/photo-restore\.js/);
   const prod = readFileSync(new URL("../production/storage.rules", import.meta.url));
   const emu = readFileSync(new URL("../emulator/storage.rules", import.meta.url));

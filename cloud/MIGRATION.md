@@ -1,3 +1,17 @@
+## Invoice row opens the job (v219)
+
+Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent.
+
+Tapping a job on Invoices opens that job. The tick, the price boxes, the invoice description, and Remove / Restore / Email supervisor stay as they are. Prices stay on jobMoney. Xero invoices stay drafts. No functions change. No rules change.
+
+Service worker for this change is `callup-shell-v219-invoice-open`.
+
+After review, from a fresh clone of the merge commit:
+
+`bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v219-invoice-open`.
+
+No functions deploy. No rules deploy.
+
 ## Send to Xero price and worker load (v218)
 
 Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent.
