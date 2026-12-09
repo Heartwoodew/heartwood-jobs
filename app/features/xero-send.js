@@ -46,6 +46,24 @@ export function priceFromInvoiceRow(job, typed) {
   return { amount, source: fromPo ? "po" : (saved != null && amount === saved ? "invoice" : "typed"), fromPo };
 }
 
+/**
+ * A tap on an invoice row opens the job, except on the controls that have their own job.
+ * The tick, the price boxes, the invoice description, and Remove / Restore / Email stay put.
+ * The job name, address, date, PO and invoice number open the job.
+ */
+export function invoiceClickOpensJob(node) {
+  let el = node && node.nodeType === 3 ? node.parentElement : node;
+  while (el) {
+    const tag = String(el.tagName || "").toLowerCase();
+    const cls = typeof el.className === "string" ? el.className : "";
+    if (tag === "button" || tag === "a" || tag === "textarea" || tag === "select" || tag === "label") return false;
+    if (tag === "input") return false;
+    if (tag === "tr" && /(^|\s)jr(\s|$)/.test(cls)) return true;
+    el = el.parentElement || null;
+  }
+  return false;
+}
+
 export function jobLabel(job) {
   const addr = String(job && job.address || "").trim();
   if (addr) return addr;
