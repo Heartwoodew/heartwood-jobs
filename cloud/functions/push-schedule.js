@@ -11,7 +11,9 @@ import { initializeApp, getApps } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
 import { dispatchChatPush, jobCompany, logPushException } from "./chat-push.js";
-import { chatPushAllowed } from "../../app/features/civil-mode.js";
+// Vendored from app/features/civil-mode.js so this folder deploys on its own.
+// cloud/functions/test/package-self-contained.test.js fails when the copy drifts.
+import { chatPushAllowed } from "./shared/civil-mode.js";
 import {
   affectedUids, brisbaneDate, companySkipped, digestDocId, dispatchDailyChange, dispatchDailyJobs,
   scheduleFieldsChanged,

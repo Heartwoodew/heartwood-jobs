@@ -44,6 +44,24 @@
     };
   }
   if (q.get("trade")) window.HW_PREVIEW_TRADES = q.get("trade").split(",").map(s => s.trim()).filter(Boolean);
+  if (q.get("open") === "invoices") {
+    window.HW_PREVIEW_VIEW = "invoices";
+    window.HW_PREVIEW_UID = "1JKLsoxkQNfkphBBO0vDz2ziEyj2";
+    window.HW_SEARCH_JOBS = [
+      { id: "j_jobber_948_columbia", companyId: "heartwood", client: "Coral Homes Qld Pty Ltd", type: "clean",
+        address: "34 Columbia Dr, Springfield QLD 4300",
+        date: "2026-11-05", time: "07:00", status: "Done", po: "PO-9481",
+        description: "Site clean", assigned: ["patrick"], assignedNames: ["Patrick"], log: [],
+        notes: "From Jobber #948" },
+      { id: "j_noprice", companyId: "heartwood", client: "Silkwood Homes", type: "spoil",
+        address: "2 Creek Rd, Goodna QLD 4300",
+        date: "2026-11-04", time: "08:00", status: "Done", po: "440099",
+        description: "Spoil removal", assigned: ["patrick"], assignedNames: ["Patrick"], log: [] }
+    ];
+    window.HW_JOB_MONEY = [
+      { id: "j_jobber_948_columbia", jobId: "j_jobber_948_columbia", companyId: "heartwood", poAmount: 484 }
+    ];
+  }
   if (q.get("open") === "inbox") {
     window.HW_PREVIEW_VIEW = "inbox";
     window.HW_INBOX = [

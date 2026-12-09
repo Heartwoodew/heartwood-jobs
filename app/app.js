@@ -14,6 +14,10 @@ import { firebaseConfig, useEmulator, vapidKey } from "./firebase-config.js";
 // below, fetched when that screen opens and prefetched once the first screen has painted.
 import { JOB_MONEY_COLLECTION, jobMoneyDoc, mergeJobMoney, splitJobMoney } from "./features/job-money.js";
 import { bindExIncPair, exIncText, incFromEx } from "./features/gst-display.js";
+import {
+  assignBlock, assignGapMessage, invoicePriceDefault, jobLabel, numbersFailedMessage, planXeroQueue,
+  priceFromInvoiceRow, xeroDraftConfirm, xeroHoldMessage, xeroSendBlock,
+} from "./features/xero-send.js";
 import { OPEN_STATUSES, staleOpenJobs, mergeJobLists, parseHoursInput } from "./features/job-window.js";
 import { doneCutoff, crewCutoff, mergeById, isFallbackError, olderDoneDecision, doneSinceFor, crewJobs, olderDoneNote } from "./features/job-lists.js";
 import {
@@ -292,7 +296,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v217-home-weather";
+let SHELL_VERSION = "callup-shell-v218-xero-send";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -1030,6 +1034,7 @@ async function bootSignedIn(user) {
     if (window.HW_PREVIEW_VIEW === "settings" || window.HW_PREVIEW_VIEW === "company") ui.view = "settings";
     if (window.HW_PREVIEW_VIEW === "master" && me.platformOwner) ui.view = "master";
     if (window.HW_PREVIEW_VIEW === "inbox" && canSeeInbox()) ui.view = "inbox";
+    if (window.HW_PREVIEW_VIEW === "invoices") ui.view = "invoices";
     if (ui.landOnMaster && me.platformOwner) ui.view = "master";
     const ticketQ = new URLSearchParams(location.search).get("ticket") || "";
     if (/^[A-Za-z0-9]{16,28}$/.test(ticketQ)) ui.ticketFocus = ticketQ;
@@ -10139,7 +10144,7 @@ function wireFindPo(j) {
     catch (e) { toast("Not requested: " + (e.code || e.message)); }
   };
 }
-const invAmountDefault = j => (j.invoiceAmount ?? j.poAmount ?? null);
+const invAmountDefault = j => invoicePriceDefault(j).amount;
 // Over PO: the price is always free to edit; the PO value is only the pre-fill. This is a note, never a block or a correction.
 const overBy = (j, amt = j.invoiceAmount) => (amt == null || amt === "" || j.poAmount == null || !(+amt > +j.poAmount + 0.005)) ? 0 : Math.round((+amt - +j.poAmount) * 100) / 100;
 const $$ = v => canSeeMoney() ? ("$" + Number(v).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : "";
@@ -10835,21 +10840,44 @@ const csvCell = v => { v = String(v ?? ""); return /[",\r\n]/.test(v) ? `"${v.re
 function xeroPill(j) { const s = j.xeroStatus; if (!s || !canXero()) return "";
   const wait = xeroSendState(j), late = !!(wait && wait.stalled);
   return `<div class="sub"><span class="qpill ${s === "draft" ? "q-comp" : s === "error" || late ? "q-alert" : "q-wo"}" title="${esc(late ? wait.hint : j.xeroError || "")}">${s === "draft" ? "Draft in Xero" + (j.xeroInvoiceNo ? " #" + esc(j.xeroInvoiceNo) : "") : s === "error" ? "Xero error" : late ? esc(wait.label) : "Queued for Xero"}</span>${late ? ` <span class="sub">${esc(wait.hint)}</span>` : ""}</div>`; }
+function xeroActor() {
+  return {
+    role: me && me.role, companyId: myCompanyId(), uid: me && me.uid, xeroUids: XERO_UIDS,
+    civil: !invoiceAutomationAllowed(civilOn()), testCompany: testCompanyActive(),
+  };
+}
+function showInvNotice(text, tone = "err") {
+  ui.invNotice = String(text || "");
+  ui.invNoticeTone = ui.invNotice ? tone : "";
+  ui.invNoticeFocus = !!ui.invNotice;
+  if (ui.view === "invoices") renderAdmin();
+}
 async function sendToXero(list, opts = {}) {
-  if (!invoiceAutomationAllowed(civilOn())) return;
-  if (testCompanyActive()) return holdOutbound("xero", "Xero draft was not queued.");
-  if (!canXero()) return;
-  const bad = list.filter(j => !j.invoiceNo || !(+j.invoiceAmount > 0)), ok = list.filter(j => !bad.includes(j) && !["queued", "draft"].includes(j.xeroStatus));
-  if (!ok.length) { toast(bad.length ? "Those jobs need an invoice number and a price first." : list.some(j => (xeroSendState(j) || {}).stalled) ? "Still waiting to go to Xero. Use Download Xero CSV instead." : "Already sent to Xero."); return; }
-  if (!opts.skipConfirm && !confirm(`Create ${ok.length} DRAFT invoice${ok.length === 1 ? "" : "s"} in Xero?\n\nThey are not approved or emailed. Check and approve them in Xero.`)) return;
-  for (const j of ok) {
-    const req = { jobId: j.id, invoiceNo: String(j.invoiceNo), contact: invContact(j), reference: isRealPo(j.po) ? j.po : "", description: j.invoiceDescription || invDescDefault(j),
-      amountEx: +j.invoiceAmount, date: j.invoiceDate || j.date || todayStr(), accountCode: "200", taxType: "OUTPUT", status: "queued", by: auth.currentUser.uid, at: serverTimestamp() };
-    try { await addDoc(collection(db, "xeroQueue"), req); await updateDoc(doc(db, "jobs", j.id), { xeroStatus: "queued", xeroQueuedAt: serverTimestamp() }); }
-    catch (e) { if (e && e.code === "permission-denied") { alert("Send to Xero isn't switched on yet: the Firestore rules for Xero haven't been updated. Nothing was sent. Use Download Xero CSV for now."); return; }
-      toast("Couldn't queue #" + j.invoiceNo + ": " + (e.code || e.message)); return; }
+  const jobs = list || [];
+  const block = xeroSendBlock({ ...xeroActor(), selected: jobs.length });
+  if (block) {
+    if (block.code === "test") holdOutbound("xero", block.message);
+    return showInvNotice(block.message);
   }
-  toast(`Creating ${ok.length === 1 ? "draft" : ok.length + " drafts"} in Xero…${bad.length ? ` ${bad.length} skipped (no number or price).` : ""}`); renderAdmin();
+  const plan = planXeroQueue(jobs, { skipConfirm: !!opts.skipConfirm });
+  const hold = xeroHoldMessage(plan);
+  if (!plan.ready.length) return showInvNotice(hold || "Nothing was sent to Xero.");
+  if (!opts.skipConfirm && !confirm(xeroDraftConfirm(plan.ready))) return;
+  let queued = 0;
+  for (const row of plan.ready) {
+    const j = row.job;
+    const req = { jobId: j.id, invoiceNo: String(j.invoiceNo), contact: invContact(j), reference: isRealPo(j.po) ? j.po : "", description: j.invoiceDescription || invDescDefault(j),
+      amountEx: row.amount, date: j.invoiceDate || j.date || todayStr(), accountCode: "200", taxType: "OUTPUT", status: "queued", by: auth.currentUser.uid, at: serverTimestamp() };
+    try { await addDoc(collection(db, "xeroQueue"), req); await updateDoc(doc(db, "jobs", j.id), { xeroStatus: "queued", xeroQueuedAt: serverTimestamp() }); queued++; }
+    catch (e) {
+      if (e && e.code === "permission-denied") return showInvNotice("Send to Xero isn't switched on yet: the Firestore rules for Xero haven't been updated. Nothing was sent. Use Download Xero CSV for now.");
+      return showInvNotice("Couldn't queue #" + j.invoiceNo + ": " + (e.code || e.message) + ". Nothing else was sent.");
+    }
+  }
+  const ok = { length: queued };
+  const msg = `Creating ${ok.length === 1 ? "draft" : ok.length + " drafts"} in Xero…${hold ? " " + hold : ""}`;
+  toast(msg);
+  showInvNotice(msg, hold ? "err" : "ok");
 }
 function xeroCsv(list) {
   const rows = list.map(j => { const d = j.invoiceDate || j.date;
@@ -10938,18 +10966,22 @@ function invoicesView() {
           <div class="sub">${esc(j.description || "")}${mixedBadge(j)}${j.loads ? ` · <b>${esc(j.loads)} loads</b>` : ""}${j.completedByName ? " · " + esc(j.completedByName) : ""}</div></td>
         <td>${isRealPo(j.po) ? esc(j.po) : `<span class="unal">${j.po ? esc(j.po) + " (not a PO)" : "no PO"}</span>`}${canSeeMoney() && j.poAmount != null ? `<div class="sub" title="${esc(j.poAmountBasis || "")}">${esc(gstText(j.poAmount))}</div>` : ""}</td>
         <td><input class="idesc" value="${esc(j.invoiceDescription || invDescDefault(j))}"></td>
-        <td>${canSeeMoney() ? `<input class="iamt" type="number" step="0.01" min="0" inputmode="decimal" placeholder="ex GST" value="${esc(invAmountDefault(j) ?? "")}"><input class="iamt-inc" type="number" step="0.01" min="0" inputmode="decimal" placeholder="inc GST" title="Optional. A GST-inclusive figure is divided by 1.1. The ex-GST figure is what is saved." value="${invAmountDefault(j) != null && invAmountDefault(j) !== "" ? esc(incFromEx(invAmountDefault(j)) ?? "") : ""}"><span class="sub gst-live" data-gst-live ${gstText(invAmountDefault(j)) ? "" : "hidden"}>${esc(gstText(invAmountDefault(j)))}</span><div class="opo">${overPoHtml(j, invAmountDefault(j))}</div>` : ""}</td>
+        <td>${canSeeMoney() ? `<input class="iamt" type="number" step="0.01" min="0" inputmode="decimal" placeholder="ex GST" value="${esc(invAmountDefault(j) ?? "")}"><input class="iamt-inc" type="number" step="0.01" min="0" inputmode="decimal" placeholder="inc GST" title="Optional. A GST-inclusive figure is divided by 1.1. The ex-GST figure is what is saved." value="${invAmountDefault(j) != null && invAmountDefault(j) !== "" ? esc(incFromEx(invAmountDefault(j)) ?? "") : ""}"><span class="sub gst-live" data-gst-live ${gstText(invAmountDefault(j)) ? "" : "hidden"}>${esc(gstText(invAmountDefault(j)))}</span>${invoicePriceDefault(j).source === "po" ? `<span class="sub po-price">PO price, ex GST. Confirm or edit before sending.</span>` : ""}<div class="opo">${overPoHtml(j, invAmountDefault(j))}</div>` : ""}</td>
         <td><button type="button" class="sm-btn iremove" title="Take off the to-invoice list (job is kept)">✕ Remove</button></td></tr>`
     : `<tr class="jr" data-id="${j.id}"><td>${ui.inv === "numbered" ? `<input type="checkbox" class="isel" ${ui.invSel.has(j.id) ? "checked" : ""}>` : `<input type="checkbox" class="isel" ${ui.invSel.has(j.id) ? "checked" : ""}>`}</td>
         <td class="jn">${esc(j.invoiceNo)}</td><td>${esc(xd(j.invoiceDate || j.date))}</td><td>${esc(invContact(j))}</td><td>${esc(isRealPo(j.po) ? j.po : "")}</td>
         <td>${esc(j.invoiceDescription || invDescDefault(j))}</td><td>${j.invoiceAmount != null && j.invoiceAmount !== "" ? esc(gstText(j.invoiceAmount)) : money(j.invoiceAmount)}<div class="opo">${overPoHtml(j)}</div>${xeroPill(j)}</td>${ui.inv === "recent" ? `<td><span class="qpill q-comp">Invoiced</span></td>` : ""}</tr>`;
+  const readyBlock = ui.inv === "ready" ? assignBlock({ ...xeroActor(), selected: sel.length, xero: canXero() }) : null;
+  const xeroBlock = ui.inv === "numbered" && canXero() ? xeroSendBlock({ ...xeroActor(), selected: sel.length }) : null;
+  const sendWhy = (readyBlock && readyBlock.button) || (xeroBlock && xeroBlock.button) || "";
   const acts = ui.inv === "removed" ? `<span class="sub">Removed jobs are kept but never invoiced or exported. Restore puts a job back on Ready to invoice.</span>` : ui.inv === "ready"
-    ? `<button id="inum" class="sm-btn primary${canXero() ? " xero" : ""}" ${sel.length ? "" : "disabled"}">${canXero() ? `Send to Xero (${sel.length})` : `Assign invoice numbers &amp; download invoice CSV (${sel.length})`}</button>`
+    ? `<button id="inum" class="sm-btn primary${canXero() ? " xero" : ""}" ${readyBlock ? "disabled" : ""} ${sendWhy ? `title="${esc(sendWhy)}"` : ""}>${canXero() ? `Send to Xero (${sel.length})` : `Assign invoice numbers &amp; download invoice CSV (${sel.length})`}</button>${sendWhy ? `<span class="err" id="xero-why" role="status">${esc(sendWhy)}</span>` : ""}`
     : `<button id="icsv" class="sm-btn" ${sel.length ? "" : "disabled"}>Download ${canXero() ? "Xero" : "invoice"} CSV (${sel.length})</button>
-       ${ui.inv === "numbered" ? `<button id="imark" class="sm-btn primary" ${sel.length ? "" : "disabled"}>Mark invoiced (${sel.length})</button>${canXero() ? ` <button id="ixero" class="sm-btn xero" title="Creates DRAFT invoices in Xero (not approved, not emailed). If one is still waiting after 30 minutes it says so, and you can use Download Xero CSV." ${sel.length ? "" : "disabled"}>Send to Xero as draft (${sel.length})</button>` : ""}` : ""}`;
+       ${ui.inv === "numbered" ? `<button id="imark" class="sm-btn primary" ${sel.length ? "" : "disabled"}>Mark invoiced (${sel.length})</button>${canXero() ? ` <button id="ixero" class="sm-btn xero" title="${esc(sendWhy || "Creates DRAFT invoices in Xero (not approved, not emailed). If one is still waiting after 30 minutes it says so, and you can use Download Xero CSV.")}" ${xeroBlock ? "disabled" : ""}>Send to Xero as draft (${sel.length})</button>${sendWhy ? `<span class="err" id="xero-why" role="status">${esc(sendWhy)}</span>` : ""}` : ""}` : ""}`;
   return `<div class="sm-head"><h1>Invoices</h1>${canFindPo() && PO_LOOKUP_AUTOMATIC ? `<button id="findall" class="sm-btn" title="Run Find PO on every open and not-yet-invoiced job">🔎 Find all POs</button>` : ""}<span class="sub">Next invoice number: <b id="inext">${nextInvoiceGuess()}</b></span></div>
     ${searchBar()}${strip}
     ${olderDoneHtml()}<div class="qtabs">${tab("ready", "Ready to invoice", ready)}${tab("numbered", canXero() ? "Invoiced (numbered, import into Xero)" : "Invoiced (numbered)", numbered)}${tab("recent", "Recent (last 30 days)", recent)}${tab("removed", "Removed", removed)}</div>
+    ${ui.invNotice ? `<p class="${ui.invNoticeTone === "ok" ? "sub" : "err"}" id="xero-msg" role="alert" tabindex="-1">${esc(ui.invNotice)}</p>` : ""}
     <div class="filters">${acts}<label class="ck sub"><input type="checkbox" id="iall"> select all</label>
       <span class="sub">${canSeeMoney() ? `Selected total ${esc(gstText(tot(sel)))}` : ""}</span>
       <span class="sub muted" style="margin-left:auto">${ui.inv === "ready" ? (canXero() ? "Completed jobs with no invoice number. Price and description save as you type. Send to Xero assigns numbers and queues DRAFT invoices (not approved or emailed). Invoice date = job date, due +7 days." : "Completed jobs with no invoice number. Price and description save as you type. Invoice date = job date, due +7 days.") : ui.inv === "numbered" ? (canXero() ? "Import the CSV into Xero, then Mark invoiced." : "Import the CSV, then Mark invoiced.") : ""}</span></div>
@@ -10994,13 +11026,14 @@ function bindInvoices(A) {
     try { await writeJob(id, { [field]: conv(el.value), updatedAt: serverTimestamp(), updatedBy: me.uid }); toast("Saved"); }
     catch (e) { toast("Not saved: " + (e.code || e.message)); } };
   A.querySelectorAll(".iamt").forEach(el => save(el, "invoiceAmount", v => v === "" ? null : Math.round(+v * 100) / 100));
+  // Declared first: bindExIncPair paints immediately and the over-PO note calls this.
+  const bindSup = root => root.querySelectorAll(".emailsup").forEach(b => b.onclick = ev => { ev.stopPropagation();
+    const tr = b.closest("[data-id]"), j = byId(tr.dataset.id), inp = tr.querySelector(".iamt");
+    if (j) emailSupervisor(j, inp ? (inp.value === "" ? null : +inp.value) : j.invoiceAmount).catch(e => toast(e.message)); });
   A.querySelectorAll(".iamt").forEach(el => bindExIncPair(el, el.parentNode.querySelector(".iamt-inc"), el.parentNode.querySelector("[data-gst-live]"), () => {
     const j = byId(el.closest("[data-id]").dataset.id); const o = el.parentNode.querySelector(".opo");
     if (j && o) { o.innerHTML = overPoHtml(j, el.value); bindSup(o); }
   }));
-  const bindSup = root => root.querySelectorAll(".emailsup").forEach(b => b.onclick = ev => { ev.stopPropagation();
-    const tr = b.closest("[data-id]"), j = byId(tr.dataset.id), inp = tr.querySelector(".iamt");
-    if (j) emailSupervisor(j, inp ? (inp.value === "" ? null : +inp.value) : j.invoiceAmount).catch(e => toast(e.message)); });
   bindSup(A);
   A.querySelectorAll(".idesc").forEach(el => save(el, "invoiceDescription", v => v.trim() || null));
   const setExcl = async (j, on) => {
@@ -11025,41 +11058,65 @@ function bindInvoices(A) {
   if ($("#icsv")) $("#icsv").onclick = () => downloadCsv([...ui.invSel].map(byId).filter(Boolean));
   if ($("#imark")) $("#imark").onclick = () => markInvoiced([...ui.invSel].map(byId).filter(Boolean));
   if (canXero() && $("#ixero")) $("#ixero").onclick = () => sendToXero([...ui.invSel].map(byId).filter(Boolean));
+  if (ui.invNoticeFocus && $("#xero-msg")) { ui.invNoticeFocus = false; $("#xero-msg").focus(); }
 }
 async function assignNumbers(list) {
-  // read the current inputs (in case onchange hasn't fired yet)
-  for (const j of list) { const tr = document.querySelector(`tr[data-id="${j.id}"]`); if (!tr) continue;
-    const v = tr.querySelector(".iamt").value; j.invoiceAmount = v === "" ? null : Math.round(+v * 100) / 100;
-    j.invoiceDescription = tr.querySelector(".idesc").value.trim() || invDescDefault(j); }
-  const bad = list.filter(j => j.invoiceAmount == null || !(j.invoiceAmount >= 0) || !j.date || !invContact(j));
-  if (bad.length) return alert("Set a price first for:\n" + bad.map(j => `• ${shortDate(j.date)} ${j.address}`).join("\n"));
-  const nopo = list.filter(j => STD_CLIENTS.includes(invContact(j)) && !isRealPo(j.po));
+  const block = assignBlock({ ...xeroActor(), selected: (list || []).length, xero: canXero() });
+  if (block) {
+    if (block.code === "test") holdOutbound("xero", block.message);
+    return showInvNotice(block.message);
+  }
+  // read the current inputs (in case onchange hasn't fired yet). An empty box is not filled from the PO here.
+  const drafts = [];
+  for (const j of list) {
+    const tr = document.querySelector(`tr[data-id="${CSS.escape(j.id)}"]`);
+    const amt = tr && tr.querySelector(".iamt");
+    const desc = tr && tr.querySelector(".idesc");
+    const price = priceFromInvoiceRow(j, amt ? amt.value : undefined);
+    const invoiceDescription = desc ? (desc.value.trim() || invDescDefault(j)) : (j.invoiceDescription || invDescDefault(j));
+    drafts.push({
+      ...j,
+      invoiceAmount: price.amount,
+      invoiceAmountFromPo: price.fromPo,
+      invoiceDescription,
+      _label: jobLabel(j),
+      _po: invoicePriceDefault(j).source === "po" ? invoicePriceDefault(j).amount : (price.fromPo ? price.amount : null),
+      _date: j.date,
+      _contact: invContact(j),
+    });
+  }
+  const bad = drafts.filter(j => !(j.invoiceAmount > 0) || !j._date || !j._contact);
+  if (bad.length) return showInvNotice(assignGapMessage(bad.map(j => ({
+    label: j._label, amount: j.invoiceAmount, date: j._date, contact: j._contact,
+    po: !(j.invoiceAmount > 0) && invoicePriceDefault(j).source === "po" ? invoicePriceDefault(j).amount : null,
+  }))));
+  const nopo = drafts.filter(j => STD_CLIENTS.includes(invContact(j)) && !isRealPo(j.po));
   if (nopo.length && !confirm(`${nopo.length} job(s) have no PO (Reference will be blank):\n` + nopo.map(j => "• " + j.address).join("\n") + "\n\nContinue?")) return;
-  const over = list.filter(j => overBy(j));      // review note only; the price is used exactly as typed
+  const over = drafts.filter(j => overBy(j));      // review note only; the price is used exactly as typed or confirmed
   if (over.length && !confirm(`Over PO (note only, prices are kept as entered):\n` + over.map(j => `• ${j.address} PO ${j.po}: ${gstText(j.invoiceAmount)} vs PO ${gstText(j.poAmount)} - Over PO by ${$$(overBy(j))}`).join("\n") + "\n\nContinue?")) return;
-  // Xero users: one click assigns numbers then queues drafts (no CSV). Same confirm wording as #ixero, plus assign.
-  if (canXero() && !confirm(`Assign invoice numbers and create ${list.length} DRAFT invoice${list.length === 1 ? "" : "s"} in Xero?\n\nThey are not approved or emailed. Check and approve them in Xero.`)) return;
-  list.sort((a, b) => (a.date || "").localeCompare(b.date || "") || a.id.localeCompare(b.id));   // date order, like hwdata
+  // Xero users: one click assigns numbers then queues drafts (no CSV). The confirm names each ex-GST price.
+  if (canXero() && !confirm(xeroDraftConfirm(drafts.map(j => ({ label: j._label, amount: j.invoiceAmount, fromPo: j.invoiceAmountFromPo })), { assigning: true }))) return;
+  drafts.sort((a, b) => (a.date || "").localeCompare(b.date || "") || a.id.localeCompare(b.id));   // date order, like hwdata
   let out;
   try {
     out = await runTransaction(db, async tx => {
       const [mRef, bRef] = invMetaRefs();
       const m = await tx.get(mRef); const b = bRef ? await tx.get(bRef) : null;
-      const snaps = []; for (const j of list) snaps.push(await tx.get(doc(db, "jobs", j.id)));
+      const snaps = []; for (const j of drafts) snaps.push(await tx.get(doc(db, "jobs", j.id)));
       const taken = snaps.filter(s => s.data()?.invoiceNo); if (taken.length) throw new Error(`already numbered: ${taken.map(s => s.data().invoiceNo).join(", ")}`);
       let n = Math.max(invFloor(), m.data()?.lastNo || 0, b?.data()?.max || 0, ...(ui.done || []).map(j => parseInt(j.invoiceNo) || 0));
       const res = [];
-      for (const j of list) { n++;
+      for (const j of drafts) { n++;
         const f = { invoiceNo: String(n), invoiceDescription: j.invoiceDescription, invoiceContact: invContact(j),
           invoiceDate: j.date, invoiced: false, numberedAt: serverTimestamp(), numberedBy: me.uid, updatedAt: serverTimestamp(), updatedBy: me.uid };
         // The price is office only: it goes to jobMoney/{jobId} in the same transaction; any legacy copy on the job is removed.
         tx.update(doc(db, "jobs", j.id), { ...f, invoiceAmount: deleteField() });
         tx.set(doc(db, JOB_MONEY_COLLECTION, j.id), jobMoneyDoc(j.id, myCompanyId(), { invoiceAmount: j.invoiceAmount }, { updatedAt: serverTimestamp(), updatedBy: me.uid }), { merge: true });
-        res.push({ ...j, ...f, invoiceAmount: j.invoiceAmount }); }
+        res.push({ ...j, ...f, invoiceAmount: j.invoiceAmount, priceConfirmed: true }); }
       tx.set(mRef, { lastNo: n, updatedAt: serverTimestamp(), updatedBy: me.uid, ...(myCompanyId() === "heartwood" ? {} : { companyId: myCompanyId() }) }, { merge: true });
       return res;
     });
-  } catch (e) { return alert("Numbers NOT assigned: " + txFail(e)); }
+  } catch (e) { return showInvNotice(numbersFailedMessage(txFail(e))); }
   ui.invMeta = null; ui.invSel.clear();
   if (canXero()) { ui.inv = "numbered"; await sendToXero(out, { skipConfirm: true }); }  // queues xeroQueue + xeroStatus queued; no CSV
   else { downloadCsv(out); ui.inv = "numbered"; renderAdmin(); }

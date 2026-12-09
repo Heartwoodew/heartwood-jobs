@@ -83,6 +83,7 @@ function role() {
   return (typeof window !== "undefined" && window.HW_PREVIEW_ROLE) || "operator";
 }
 function uidFor(r) {
+  if (typeof window !== "undefined" && window.HW_PREVIEW_UID) return window.HW_PREVIEW_UID;
   return r === "admin" ? "admin-preview" : "patrick";
 }
 function snap(rows) {
@@ -320,7 +321,13 @@ export function onSnapshot(ref, onNext) {
       else if (col === "liveLocations") onNext(snap((typeof window !== "undefined" && window.HW_LIVE) || []));
       else if (col === "timesheets" && id) onNext({ id, exists: () => false, data: () => undefined });
       else if ((col === "take5Settings" || col === "performanceSettings" || col === "take5s") && id) onNext({ id, exists: () => false, data: () => undefined });
-      else if (col === "jobMoney" && id) onNext({ id, exists: () => false, data: () => undefined });
+      else if (col === "jobMoney") {
+        const table = (typeof window !== "undefined" && window.HW_JOB_MONEY) || [];
+        if (id) {
+          const row = table.find(r => r.id === id);
+          onNext({ id, exists: () => !!row, data: () => { if (!row) return undefined; const { id: _id, ...rest } = row; return rest; } });
+        } else onNext(snap(table));
+      }
       else if (col === "chatSettings") onNext({ id, exists: () => false, data: () => undefined });
       else if (col === "timesheets") onNext(snap((typeof window !== "undefined" && window.HW_TIMESHEETS) || []));
       else if (col === "swmsSignatures") {
