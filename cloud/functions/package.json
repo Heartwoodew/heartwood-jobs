@@ -6,6 +6,9 @@
     "node": "22"
   },
   "main": "index.js",
+  "scripts": {
+    "test": "node --test test/package-self-contained.test.js"
+  },
   "dependencies": {
     "firebase-admin": "^13.0.2",
     "firebase-functions": "^6.3.0",

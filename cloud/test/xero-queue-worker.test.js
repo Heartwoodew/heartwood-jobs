@@ -94,6 +94,7 @@ test("a queued Orbit invoice is created as one DRAFT and written back without a 
   assert.equal(put.url, "https://api.xero.com/api.xro/2.0/Invoices?summarizeErrors=true");
   assert.equal(body.Invoices.length, 1);
   assert.equal(body.Invoices[0].Status, "DRAFT");
+  assert.equal(body.Invoices[0].LineAmountTypes, "Exclusive");
   assert.equal(body.Invoices[0].Type, "ACCREC");
   assert.equal(body.Invoices[0].Contact.ContactID, ORBIT);
   assert.equal(body.Invoices[0].LineItems[0].UnitAmount, 100.13);

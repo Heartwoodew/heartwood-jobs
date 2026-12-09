@@ -272,8 +272,8 @@ test("foreman SWMS catalogue starts empty and does not rewrite the Heartwood lis
 test("the shell version is the roster and diary shell", () => {
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v217-home-weather/);
-  assert.match(app, /callup-shell-v217-home-weather/);
+  assert.match(sw, /callup-shell-v218-xero-send/);
+  assert.match(app, /callup-shell-v218-xero-send/);
   assert.match(sw, /features\/foreman-dispatch\.js/);
   assert.match(sw, /features\/foreman-roster\.js/);
   assert.match(sw, /features\/foreman-diary\.js/);
