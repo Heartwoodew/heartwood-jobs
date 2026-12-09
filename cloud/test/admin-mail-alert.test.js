@@ -132,6 +132,8 @@ test("the schedule is declared with the Gmail secrets and does not send mail", (
   assert.match(src, /defineSecret\("GMAIL_REFRESH_TOKEN"\)/);
   assert.match(src, /defineSecret\("GMAIL_CLIENT_SECRET"\)/);
   assert.match(src, /admin@callupapp\.com\.au/);
-  assert.match(index, /export \{ adminMailAlert \} from "\.\/admin-mail-alert\.js"/);
+  assert.match(index, /ADMIN_MAIL_ALERT === "true"/);
+  assert.match(index, /await import\("\.\/admin-mail-alert\.js"\)/);
+  assert.doesNotMatch(index, /export \{ adminMailAlert \} from "\.\/admin-mail-alert\.js"/);
   assert.doesNotMatch(src, /sendViaResend|messages\/send|nodemailer/);
 });

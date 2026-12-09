@@ -8,7 +8,8 @@
  * Retention is exported as retentionSweepHandler and is NOT scheduled.
  * xeroQueueWorker (xero-queue-worker.js) creates Heartwood Xero DRAFT invoices and
  * runs Check Xero. pro/xero-queue.js is a stub and is not the live worker.
- * adminMailAlert pushes Alex when admin@callupapp.com.au receives mail.
+ * adminMailAlert is not loaded unless ADMIN_MAIL_ALERT is the string "true".
+ * Its Gmail secrets are not in Secret Manager, and loading the module blocks every deploy.
  * tomorrowJobsPush pushes him the next working day's Heartwood jobs at 07:49 Brisbane.
  *
  * Staff invites: previewStaffInvite and acceptStaffInvite are callable.
@@ -194,10 +195,21 @@ export {
 // hoursExportRetry resends failures every 15 minutes. Same RESEND_API_KEY and INVITE_EMAIL_ENABLED switch as other CallUp mail.
 export { hoursExportMailer, hoursExportRetry } from "./hours-export-mail.js";
 export { routeProxy } from "./route-proxy-fn.js";
-// Box routines moved here. Deploy these three by name from an isolated copy of
-// cloud/functions. Do not deploy from cloud/firebase.json. pro/xero-queue.js is not used.
+// Box routines moved here. Deploy xeroQueueWorker and tomorrowJobsPush by name
+// from an isolated copy of cloud/functions. Do not deploy from cloud/firebase.json.
+// pro/xero-queue.js is not used.
+//
+// adminMailAlert reads admin@callupapp.com.au. It stays out of this codebase
+// unless ADMIN_MAIL_ALERT is the string "true". admin-mail-alert.js calls
+// defineSecret for GMAIL_CLIENT_SECRET and GMAIL_REFRESH_TOKEN. Those secrets
+// are not in Secret Manager. Firebase checks every defineSecret while it
+// analyses source, so loading that file blocks xeroQueueWorker and
+// tomorrowJobsPush as well. Set the flag only after both secrets exist.
+// Do not add placeholder values.
 export { xeroQueueWorker } from "./xero-queue-worker.js";
-export { adminMailAlert } from "./admin-mail-alert.js";
+export const adminMailAlert = process.env.ADMIN_MAIL_ALERT === "true"
+  ? (await import("./admin-mail-alert.js")).adminMailAlert
+  : undefined;
 export { tomorrowJobsPush } from "./tomorrow-jobs.js";
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
