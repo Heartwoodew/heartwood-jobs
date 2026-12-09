@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -95,6 +95,62 @@ test("turning the inbound webhook flag on is what registers the missing Resend i
   const index = readFileSync(join(ROOT, "index.js"), "utf8");
   assert.match(index, /INBOUND_EMAIL_WEBHOOK === "true"/);
   assert.doesNotMatch(index, /const RESEND_INBOUND_WEBHOOK_SECRET = defineSecret\("RESEND_INBOUND_WEBHOOK_SECRET"\)/);
+});
+
+function entryFiles(file, seen = new Set()) {
+  const abs = resolve(file);
+  if (seen.has(abs)) return seen;
+  seen.add(abs);
+  const src = readFileSync(abs, "utf8");
+  for (const match of src.matchAll(/from\s+["'](\.[^"']+)["']/g)) {
+    let next = resolve(dirname(abs), match[1]);
+    if (!next.endsWith(".js")) next += ".js";
+    entryFiles(next, seen);
+  }
+  return seen;
+}
+
+function valueParams(src) {
+  const found = [];
+  const re = /define(String|Int|Boolean|Float)\(\s*["']([^"']+)["']\s*(?:,\s*(\{[\s\S]*?\}))?\s*\)/g;
+  for (const match of src.matchAll(re)) {
+    const options = match[3] || "";
+    const def = options.match(/default:\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|true|false|-?\d+(?:\.\d+)?)/);
+    let value = null;
+    if (def) {
+      const raw = def[1];
+      value = raw.startsWith('"') || raw.startsWith("'") ? raw.slice(1, -1) : raw;
+    }
+    found.push({ kind: match[1], name: match[2], default: value });
+  }
+  return found;
+}
+
+function heartwoodEnv() {
+  const text = readFileSync(join(ROOT, ".env.heartwood-9f37f"), "utf8");
+  const values = new Map();
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq < 0) continue;
+    values.set(trimmed.slice(0, eq).trim(), trimmed.slice(eq + 1).trim());
+  }
+  return values;
+}
+
+test("every value param from the xero-push entry is set in the heartwood env file", () => {
+  const files = entryFiles(join(ROOT, "entries/xero-push.js"));
+  const params = [...files].flatMap(file => valueParams(readFileSync(file, "utf8")));
+  assert.deepEqual(params, [{
+    kind: "String",
+    name: "XERO_CLIENT_ID",
+    default: "730DD6D7B19C40AE8705B816885A1671",
+  }]);
+  const env = heartwoodEnv();
+  for (const param of params) {
+    assert.equal(env.get(param.name), param.default, param.name);
+  }
 });
 
 test("xero-push discovery registers only XERO_CLIENT_SECRET", () => {
