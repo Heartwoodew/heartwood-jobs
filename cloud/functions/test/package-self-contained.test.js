@@ -100,10 +100,14 @@ test("every export in index.js loads from an isolated copy of this folder", { ti
     assert.equal(statSync(join(ROOT, "node_modules")).isDirectory(), true);
     symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"));
     process.env.NODE_TEST_CONTEXT = "1";
+    delete process.env.ADMIN_MAIL_ALERT;
+    delete process.env.INBOUND_EMAIL_WEBHOOK;
     const loaded = await import(pathToFileURL(join(dir, "index.js")).href);
-    const missing = names.filter(name => name !== "adminMailAlert" && typeof loaded[name] !== "function");
+    const optional = new Set(["adminMailAlert", "inboundEmailWebhook"]);
+    const missing = names.filter(name => !optional.has(name) && typeof loaded[name] !== "function");
     assert.deepEqual(missing, []);
     assert.equal(loaded.adminMailAlert, undefined);
+    assert.equal(loaded.inboundEmailWebhook, undefined);
     assert.equal(typeof loaded.xeroQueueWorker, "function");
     assert.equal(typeof loaded.tomorrowJobsPush, "function");
   } finally {
