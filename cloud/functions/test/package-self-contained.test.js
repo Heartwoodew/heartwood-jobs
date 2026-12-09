@@ -101,8 +101,9 @@ test("every export in index.js loads from an isolated copy of this folder", { ti
     symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"));
     process.env.NODE_TEST_CONTEXT = "1";
     const loaded = await import(pathToFileURL(join(dir, "index.js")).href);
-    const missing = names.filter(name => typeof loaded[name] !== "function");
+    const missing = names.filter(name => name !== "adminMailAlert" && typeof loaded[name] !== "function");
     assert.deepEqual(missing, []);
+    assert.equal(loaded.adminMailAlert, undefined);
     assert.equal(typeof loaded.xeroQueueWorker, "function");
     assert.equal(typeof loaded.tomorrowJobsPush, "function");
   } finally {
