@@ -7,7 +7,7 @@
   },
   "main": "index.js",
   "scripts": {
-    "test": "node --test test/package-self-contained.test.js test/secrets-allowlist.test.js"
+    "test": "node --test test/package-self-contained.test.js test/secrets-allowlist.test.js test/xero-contact-lookup.test.js"
   },
   "dependencies": {
     "firebase-admin": "^13.0.2",
