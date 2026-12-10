@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   NO_BUILDER_NOTE, OLIVER_FRANK_NAME, XERO_CONTACTS, XeroErr, addrKeys, checkContact, contactLookupName,
+  redactLogText, workerLogFields,
   createXeroClient, draftInvoiceBody, handleXeroQueueItem, isHeartwoodJob, scoreJob,
 } from "../functions/xero-queue-worker.js";
 
@@ -63,6 +64,10 @@ test("Coral, Dixon and Joyful Drops resolve to Oliver Frank; the three builders 
   assert.equal(contactLookupName("Dixon Homes"), OLIVER_FRANK_NAME);
   assert.equal(contactLookupName("Joyful Drops Pty Ltd"), OLIVER_FRANK_NAME);
   assert.equal(contactLookupName("Oliver Frank"), OLIVER_FRANK_NAME);
+  assert.equal(contactLookupName("oliver frank"), OLIVER_FRANK_NAME);
+  assert.equal(contactLookupName("OLIVER FRANK"), OLIVER_FRANK_NAME);
+  assert.equal(contactLookupName("Oliver Frank (Dixon Homes)"), OLIVER_FRANK_NAME);
+  assert.equal(contactLookupName("  oliver frank (dixon homes) "), OLIVER_FRANK_NAME);
   assert.equal(contactLookupName("Orbit Homes (Qld) Pty Ltd"), "Orbit Homes (Qld) Pty Ltd");
   assert.equal(checkContact("Orbit Homes (Qld) Pty Ltd").id, ORBIT);
   assert.equal(checkContact("Coral Homes").name, OLIVER_FRANK_NAME);
@@ -293,6 +298,16 @@ test("the trigger is the live worker, and Jobber imports do not queue Xero", () 
   const appJobber = readFileSync(new URL("../../app/features/jobber-complete.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
   assert.match(src, /document: "xeroQueue\/\{id\}"/);
+  assert.match(src, /\.\.\.workerLogFields\(result\)/);
+  const failed = workerLogFields({ action: "error", error: "Xero contact 'Oliver Frank (Dixon Homes)': 0 matches (need exactly 1)" });
+  assert.deepEqual(failed, ["error", "Xero contact 'Oliver Frank (Dixon Homes)': 0 matches (need exactly 1)"]);
+  const leaked = "token HTTP 401: access_token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.aaa.bbb client_secret=super-secret-value Bearer eyJhbGciOiJIUzI1NiJ9.ccc.ddd";
+  const hidden = redactLogText(leaked);
+  assert.equal(hidden.includes("eyJ"), false);
+  assert.equal(hidden.includes("super-secret-value"), false);
+  assert.match(hidden, /access_token=\[secret\]/);
+  assert.match(hidden, /Bearer \[token\]/);
+  assert.deepEqual(workerLogFields({ action: "draft", invoiceNo: "5489" }), ["draft", "5489"]);
   assert.match(src, /concurrency: 1/);
   assert.match(src, /defineSecret\("XERO_CLIENT_SECRET"\)/);
   assert.match(src, /730DD6D7B19C40AE8705B816885A1671/);
