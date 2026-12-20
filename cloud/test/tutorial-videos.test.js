@@ -39,6 +39,23 @@ test("the video list is well formed and unique", () => {
   assert.equal(videoUrl(TUTORIAL_VIDEOS.find(v => v.n === 12)), "https://youtu.be/JxdJoLF8SzY");
   assert.equal(TUTORIAL_VIDEOS.find(v => v.n === 12).audience, "office");
   assert.deepEqual(TUTORIAL_VIDEOS.find(v => v.n === 12).keywords, ["quote", "quotes", "guided quote", "pricing", "estimate"]);
+  assert.equal(videoUrl(TUTORIAL_VIDEOS.find(v => v.n === 13)), "https://youtu.be/5N3bC7YOppg");
+  assert.equal(videoUrl(TUTORIAL_VIDEOS.find(v => v.n === 14)), "https://youtu.be/DcDH9XHJi3s");
+  assert.equal(videoUrl(TUTORIAL_VIDEOS.find(v => v.n === 15)), "https://youtu.be/R-121DztonU");
+  assert.equal(videoUrl(TUTORIAL_VIDEOS.find(v => v.n === 16)), "https://youtu.be/nZRtoMYTfZo");
+  assert.equal(videoUrl(TUTORIAL_VIDEOS.find(v => v.n === 17)), "https://youtu.be/KSVIfzZ3Ft0");
+  assert.equal(videoUrl(TUTORIAL_VIDEOS.find(v => v.n === 18)), "https://youtu.be/5FpiGiiWpIo");
+  assert.equal(videoUrl(TUTORIAL_VIDEOS.find(v => v.n === 19)), "https://youtu.be/IFxEIpfMI8M");
+  assert.equal(videoUrl(TUTORIAL_VIDEOS.find(v => v.n === 20)), "https://youtu.be/ccKpMYEHjuY");
+  assert.equal(videoUrl(TUTORIAL_VIDEOS.find(v => v.n === 21)), "https://youtu.be/asiZw2cVATc");
+  assert.equal(videoUrl(TUTORIAL_VIDEOS.find(v => v.n === 22)), "https://youtu.be/dLFpeQLwkZQ");
+  assert.equal(videoUrl(TUTORIAL_VIDEOS.find(v => v.n === 23)), "https://youtu.be/eiLbyJMVCEM");
+  assert.equal(videoUrl(TUTORIAL_VIDEOS.find(v => v.n === 24)), "https://youtu.be/4ee-Dp83bQE");
+  assert.equal(videoUrl(TUTORIAL_VIDEOS.find(v => v.n === 25)), "https://youtu.be/yUOPz4iWOfE");
+  assert.equal(TUTORIAL_VIDEOS.find(v => v.n === 13).audience, "office");
+  assert.equal(TUTORIAL_VIDEOS.find(v => v.n === 14).audience, "all");
+  assert.equal(TUTORIAL_VIDEOS.find(v => v.n === 17).audience, "office");
+  assert.equal(TUTORIAL_VIDEOS.find(v => v.n === 25).audience, "office");
   assert.equal(videoUrl({ youtubeId: "bad id\"><script>" }), "");
 });
 
@@ -92,18 +109,50 @@ test("questions map to the matching video", () => {
   assert.equal(matchVideo("how do I write an estimate", crew), null);
   assert.equal(matchVideo("how do I set the start times", crew), null);
   assert.equal(matchVideo("how do I stop this series", crew), null);
-  assert.equal(matchVideo("how do I clock on", office), null);
+  assert.equal(matchVideo("how do I send a quote", office).n, 13);
+  assert.equal(matchVideo("where is the accept link", office).n, 13);
+  assert.equal(matchVideo("how do I send a quote", crew), null);
+  assert.equal(matchVideo("how do I clock on", office).n, 14);
+  assert.equal(matchVideo("how do I clock on", crew).n, 14);
+  assert.equal(matchVideo("where are my timesheets", office).n, 14);
+  assert.equal(matchVideo("how do I claim a receipt", crew).n, 15);
+  assert.equal(matchVideo("how do reimbursements work", office).n, 15);
+  assert.equal(matchVideo("How do I do a prestart?", office).n, 16);
+  assert.equal(matchVideo("How do I do a prestart?", crew).n, 16);
+  assert.equal(matchVideo("how do I do a take 5", crew).n, 16);
+  assert.equal(matchVideo("where is the fleet list", office).n, 17);
+  assert.equal(matchVideo("how do I check registration", office).n, 17);
+  assert.equal(matchVideo("where is the fleet list", crew), null);
+  assert.equal(matchVideo("how do I request leave", crew).n, 18);
+  assert.equal(matchVideo("how do I approve leave", office).n, 18);
+  assert.equal(matchVideo("how do I invoice a finished job", office).n, 19);
+  assert.equal(matchVideo("how does invoicing work", office).n, 19);
+  assert.equal(matchVideo("how do I invoice a finished job", crew), null);
+  assert.equal(matchVideo("how do I open team chat", crew).n, 20);
+  assert.equal(matchVideo("where is job chat", office).n, 20);
+  assert.equal(matchVideo("how do I report an incident", crew).n, 21);
+  assert.equal(matchVideo("where is the swms", office).n, 21);
+  assert.equal(matchVideo("how do I subcontract a job", office).n, 22);
+  assert.equal(matchVideo("how do I subcontract a job", crew), null);
+  assert.equal(matchVideo("how do I import from the inbox", office).n, 23);
+  assert.equal(matchVideo("how do I import from the inbox", crew), null);
+  assert.equal(matchVideo("where are the completed jobs", office).n, 24);
+  assert.equal(matchVideo("where are the unscheduled jobs", office).n, 24);
+  assert.equal(matchVideo("where are the completed jobs", crew), null);
+  assert.equal(matchVideo("how do I change company settings", office).n, 25);
+  assert.equal(matchVideo("how do I raise a support ticket", office).n, 25);
+  assert.equal(matchVideo("how do I change company settings", crew), null);
   assert.equal(matchVideo("", office), null);
-  assert.equal(matchVideo("staffing levels for leave", office), null);
+  assert.equal(matchVideo("staffing levels", office), null);
 });
 
 test("crew are never pointed at office-only videos", () => {
   assert.equal(matchVideo("how do I invite staff", crew), null);
   assert.equal(matchVideo("how do I create a company", operator), null);
-  assert.deepEqual(videosFor(crew).map(v => v.n), [3, 4, 6, 8, 9]);
-  assert.deepEqual(videosFor({ role: "admin", staffRole: "labourer", canSeeMoney: true }).map(v => v.n), [3, 4, 6, 8, 9]);
-  assert.deepEqual(videosFor(supervisor).map(v => v.n), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-  assert.deepEqual(videosFor(manager).map(v => v.n), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  assert.deepEqual(videosFor(crew).map(v => v.n), [3, 4, 6, 8, 9, 14, 15, 16, 18, 20, 21]);
+  assert.deepEqual(videosFor({ role: "admin", staffRole: "labourer", canSeeMoney: true }).map(v => v.n), [3, 4, 6, 8, 9, 14, 15, 16, 18, 20, 21]);
+  assert.deepEqual(videosFor(supervisor).map(v => v.n), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
+  assert.deepEqual(videosFor(manager).map(v => v.n), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
   assert.equal(videoById(1, crew), null);
   assert.equal(videoById(5, crew), null);
   assert.equal(videoById(7, crew), null);
@@ -112,6 +161,14 @@ test("crew are never pointed at office-only videos", () => {
   assert.equal(videoById(12, crew), null);
   assert.equal(videoById(12, operator), null);
   assert.equal(videoById(12, { role: "labourer", canSeeMoney: true }), null);
+  assert.equal(videoById(13, crew), null);
+  assert.equal(videoById(17, crew), null);
+  assert.equal(videoById(19, crew), null);
+  assert.equal(videoById(22, crew), null);
+  assert.equal(videoById(23, crew), null);
+  assert.equal(videoById(24, crew), null);
+  assert.equal(videoById(25, crew), null);
+  assert.equal(videoById(25, operator), null);
   assert.equal(videoById(5, office).title, "Add a client and book a job");
   assert.equal(videoById(6, crew).title, "Today and the planner");
   assert.equal(videoById(7, office).title, "Start times and who's free");
@@ -122,6 +179,19 @@ test("crew are never pointed at office-only videos", () => {
   assert.equal(videoById(12, office).title, "Make a guided quote");
   assert.equal(videoById(12, supervisor).title, "Make a guided quote");
   assert.equal(videoById(12, manager).title, "Make a guided quote");
+  assert.equal(videoById(13, office).title, "Send a quote and the Accept link");
+  assert.equal(videoById(14, crew).title, "Clock on and timesheets");
+  assert.equal(videoById(15, crew).title, "Receipts and reimbursements");
+  assert.equal(videoById(16, crew).title, "Prestart checks and Take 5");
+  assert.equal(videoById(17, office).title, "Fleet, registration and servicing");
+  assert.equal(videoById(18, crew).title, "Leave requests and approvals");
+  assert.equal(videoById(19, office).title, "Invoicing finished jobs");
+  assert.equal(videoById(20, crew).title, "Team chat and job chat");
+  assert.equal(videoById(21, crew).title, "Safety incidents and SWMS");
+  assert.equal(videoById(22, office).title, "Subcontracting jobs to another company");
+  assert.equal(videoById(23, office).title, "Job email and inbox import");
+  assert.equal(videoById(24, office).title, "Completed jobs, search, and cleaning up old jobs");
+  assert.equal(videoById(25, office).title, "Company settings, Help, and support tickets");
   assert.equal(videoById(3, crew).n, 3);
   assert.equal(videoById(4, crew).title, "Turn on phone alerts");
   assert.deepEqual(videoListForModel(crew), [
@@ -130,6 +200,12 @@ test("crew are never pointed at office-only videos", () => {
     { id: 6, title: "Today and the planner", url: "https://youtu.be/jHNTdyxts5U" },
     { id: 8, title: "Job photos and documents", url: "https://youtu.be/K3C_Mi3q8_8" },
     { id: 9, title: "Email a job to the client", url: "https://youtu.be/sQLnh8dBD1s" },
+    { id: 14, title: "Clock on and timesheets", url: "https://youtu.be/DcDH9XHJi3s" },
+    { id: 15, title: "Receipts and reimbursements", url: "https://youtu.be/R-121DztonU" },
+    { id: 16, title: "Prestart checks and Take 5", url: "https://youtu.be/nZRtoMYTfZo" },
+    { id: 18, title: "Leave requests and approvals", url: "https://youtu.be/5FpiGiiWpIo" },
+    { id: 20, title: "Team chat and job chat", url: "https://youtu.be/ccKpMYEHjuY" },
+    { id: 21, title: "Safety incidents and SWMS", url: "https://youtu.be/asiZw2cVATc" },
   ]);
 });
 
@@ -187,8 +263,11 @@ test("Help answers carry a plain YouTube link, never an embed", () => {
   assert.equal(matchHelp("What's on today?", crew).video.n, 6);
   assert.equal(matchHelp("how do I drag a job to another day", office).video.n, 6);
   assert.equal(matchHelp("How do I do a prestart?", office).topic, "prestart");
-  assert.equal(matchHelp("How do I do a prestart?", office).video, null);
-  assert.equal(matchHelp("where are the unscheduled jobs", office).video, null);
+  assert.equal(matchHelp("How do I do a prestart?", office).video.n, 16);
+  assert.equal(matchHelp("How do I do a prestart?", crew).video.n, 16);
+  assert.match(helpAnswerHtml(matchHelp("How do I do a prestart?", crew)), /▶ Video 16: Prestart checks and Take 5/);
+  assert.equal(matchHelp("where are the unscheduled jobs", office).video.n, 24);
+  assert.equal(matchHelp("where are the unscheduled jobs", crew).video, null);
   const times = matchHelp("how do I set the start times", office);
   assert.equal(times.topic, "capacity");
   assert.equal(times.video.n, 7);
@@ -252,22 +331,38 @@ test("Help answers carry a plain YouTube link, never an embed", () => {
   assert.equal(matchHelp("How do I create a company?", office).video.n, 1);
   assert.equal(matchHelp("how do I turn on notifications", crew).video.n, 4);
   assert.equal(matchHelp("how do I clock on", crew).topic, "timesheet");
-  assert.equal(matchHelp("how do I clock on", crew).video, null);
+  assert.equal(matchHelp("how do I clock on", crew).video.n, 14);
+  assert.match(helpAnswerHtml(matchHelp("how do I clock on", crew)), /▶ Video 14: Clock on and timesheets/);
+  assert.equal(matchHelp("how do I send a quote", office).video.n, 13);
+  assert.equal(matchHelp("how do I send a quote", crew).video, null);
+  assert.equal(matchHelp("how do I request leave", crew).video.n, 18);
+  assert.equal(matchHelp("how do I invoice a finished job", office).video.n, 19);
+  assert.equal(matchHelp("how do I invoice a finished job", crew).video, null);
+  assert.equal(matchHelp("how do I change company settings", office).video.n, 25);
+  assert.equal(matchHelp("how do I change company settings", crew).video, null);
 });
 
 test("the Help panel lists the videos this viewer may watch", () => {
   const officePanel = helpPanelHtml(office);
   assert.match(officePanel, /Video guides/);
-  for (const id of ["DvWc6O-Keq4", "ftywiJMuqlI", "KEkXIp8eoyM", "GvZ84q2Qkmg", "aJs2Gsunet0", "jHNTdyxts5U", "j7sGIRRXNkA", "K3C_Mi3q8_8", "sQLnh8dBD1s", "bgo_WB5diDU", "jJ2RLxS-QrQ", "JxdJoLF8SzY"]) assert.match(officePanel, new RegExp("youtu\\.be/" + id));
+  for (const id of ["DvWc6O-Keq4", "ftywiJMuqlI", "KEkXIp8eoyM", "GvZ84q2Qkmg", "aJs2Gsunet0", "jHNTdyxts5U", "j7sGIRRXNkA", "K3C_Mi3q8_8", "sQLnh8dBD1s", "bgo_WB5diDU", "jJ2RLxS-QrQ", "JxdJoLF8SzY", "5N3bC7YOppg", "DcDH9XHJi3s", "R-121DztonU", "nZRtoMYTfZo", "KSVIfzZ3Ft0", "5FpiGiiWpIo", "IFxEIpfMI8M", "ccKpMYEHjuY", "asiZw2cVATc", "dLFpeQLwkZQ", "eiLbyJMVCEM", "4ee-Dp83bQE", "yUOPz4iWOfE"]) assert.match(officePanel, new RegExp("youtu\\.be/" + id));
   const crewPanel = helpPanelHtml(crew);
   assert.match(crewPanel, /KEkXIp8eoyM/);
   assert.match(crewPanel, /GvZ84q2Qkmg/);
   assert.match(crewPanel, /jHNTdyxts5U/);
   assert.match(crewPanel, /K3C_Mi3q8_8/);
   assert.match(crewPanel, /sQLnh8dBD1s/);
-  assert.doesNotMatch(crewPanel, /DvWc6O-Keq4|ftywiJMuqlI|aJs2Gsunet0|j7sGIRRXNkA|bgo_WB5diDU|jJ2RLxS-QrQ|JxdJoLF8SzY/);
+  assert.match(crewPanel, /DcDH9XHJi3s/);
+  assert.match(crewPanel, /R-121DztonU/);
+  assert.match(crewPanel, /nZRtoMYTfZo/);
+  assert.match(crewPanel, /5FpiGiiWpIo/);
+  assert.match(crewPanel, /ccKpMYEHjuY/);
+  assert.match(crewPanel, /asiZw2cVATc/);
+  assert.doesNotMatch(crewPanel, /DvWc6O-Keq4|ftywiJMuqlI|aJs2Gsunet0|j7sGIRRXNkA|bgo_WB5diDU|jJ2RLxS-QrQ|JxdJoLF8SzY|5N3bC7YOppg|KSVIfzZ3Ft0|IFxEIpfMI8M|dLFpeQLwkZQ|eiLbyJMVCEM|4ee-Dp83bQE|yUOPz4iWOfE/);
   assert.match(helpPanelHtml(manager), /JxdJoLF8SzY/);
+  assert.match(helpPanelHtml(manager), /yUOPz4iWOfE/);
   assert.match(helpPanelHtml(supervisor), /Make a guided quote/);
+  assert.match(helpPanelHtml(supervisor), /Company settings, Help, and support tickets/);
   assert.doesNotMatch(officePanel + crewPanel, /iframe|youtube-nocookie/i);
   assert.equal(helpVideosHtml({ role: "operator", canSeeMoney: false }).includes("Install the app"), true);
 });
@@ -307,7 +402,13 @@ test("helperAsk gives the model the filtered list and returns a checked videoId"
   assert.equal(pickVideo("Sure.\nVIDEO: 12", "how do I make a quote", crew), null);
   assert.equal(pickVideo("Sure.\nVIDEO: 12", "how does pricing work", operator), null);
   assert.equal(pickVideo("Sure.", "how do I write an estimate", manager), 12);
-  assert.equal(pickVideo("Sure.", "how do I clock on", office), null);
+  assert.equal(pickVideo("Sure.", "how do I clock on", office), 14);
+  assert.equal(pickVideo("Clock on from Home.\nVIDEO: 14", "how do I clock on", crew), 14);
+  assert.equal(pickVideo("Open Quotes.\nVIDEO: 13", "how do I send a quote", office), 13);
+  assert.equal(pickVideo("Sure.\nVIDEO: 13", "how do I send a quote", crew), null);
+  assert.equal(pickVideo("Open Prestart.\nVIDEO: 16", "how do I do a prestart", crew), 16);
+  assert.equal(pickVideo("Sure.\nVIDEO: 25", "how do I change company settings", office), 25);
+  assert.equal(pickVideo("Sure.\nVIDEO: 25", "how do I change company settings", crew), null);
   const store = sampleStore();
   const run = async (uid, question, reply) => {
     const seen = [];
@@ -320,11 +421,11 @@ test("helperAsk gives the model the filtered list and returns a checked videoId"
   const sup = await run("sup1", "how do I invite staff to callup", "Open Staff and send an invite.\nVIDEO: 2");
   assert.equal(sup.result.videoId, 2);
   assert.doesNotMatch(sup.result.reply, /VIDEO:/);
-  assert.deepEqual(sup.payload.tutorialVideos.map(v => v.id), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  assert.deepEqual(sup.payload.tutorialVideos.map(v => v.id), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
   assert.match(sup.system, /VIDEO: <id>/);
   const lab = await run("lab1", "how do I invite staff", "Ask a supervisor.\nVIDEO: 2");
   assert.equal(lab.result.videoId, null);
-  assert.deepEqual(lab.payload.tutorialVideos.map(v => v.id), [3, 4, 6, 8, 9]);
+  assert.deepEqual(lab.payload.tutorialVideos.map(v => v.id), [3, 4, 6, 8, 9, 14, 15, 16, 18, 20, 21]);
 });
 
 test("no embed: the CSP and hosting config are not widened for YouTube frames", () => {

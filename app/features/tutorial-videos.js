@@ -25,6 +25,19 @@ export const TUTORIAL_VIDEOS = Object.freeze([
   { n: 10, title: "Recurring jobs", youtubeId: "bgo_WB5diDU", audience: "office", keywords: ["recurring", "this job repeats", "repeating jobs", "repeating job", "stop this series", "stop a series", "stop the series", "skip this visit"] },
   { n: 11, title: "Live crew map", youtubeId: "jJ2RLxS-QrQ", audience: "office", keywords: ["crew map", "live crew map", "live crew", "who is clocked on", "who's clocked on", "clocked on right now"] },
   { n: 12, title: "Make a guided quote", youtubeId: "JxdJoLF8SzY", audience: "office", keywords: ["quote", "quotes", "guided quote", "pricing", "estimate"] },
+  { n: 13, title: "Send a quote and the Accept link", youtubeId: "5N3bC7YOppg", audience: "office", keywords: ["send a quote", "send quote", "accept link", "customer accept", "quote link", "email quote", "public quote"] },
+  { n: 14, title: "Clock on and timesheets", youtubeId: "DcDH9XHJi3s", audience: "all", keywords: ["clock on", "clock off", "timesheet", "timesheets", "manual hours", "break start", "break end", "hours csv", "weekly hours"] },
+  { n: 15, title: "Receipts and reimbursements", youtubeId: "R-121DztonU", audience: "all", keywords: ["reimbursement", "reimbursements", "claim", "receipt", "receipts", "paid back", "out of pocket", "expense"] },
+  { n: 16, title: "Prestart checks and Take 5", youtubeId: "nZRtoMYTfZo", audience: "all", keywords: ["prestart", "pre-start", "prestart check", "take 5", "take five", "machine check", "defect", "safety check"] },
+  { n: 17, title: "Fleet, registration and servicing", youtubeId: "KSVIfzZ3Ft0", audience: "office", keywords: ["fleet", "compliance", "registration", "coi", "certificate of inspection", "servicing", "service plan", "insurance policy", "policies"] },
+  { n: 18, title: "Leave requests and approvals", youtubeId: "5FpiGiiWpIo", audience: "all", keywords: ["leave", "annual leave", "sick leave", "request leave", "time off", "day off", "approve leave", "medical certificate"] },
+  { n: 19, title: "Invoicing finished jobs", youtubeId: "IFxEIpfMI8M", audience: "office", keywords: ["invoice", "invoices", "invoicing", "ready to invoice", "assign numbers", "invoice csv", "mark invoiced", "billing"] },
+  { n: 20, title: "Team chat and job chat", youtubeId: "ccKpMYEHjuY", audience: "all", keywords: ["chat", "team chat", "job chat", "message", "messages", "crew chat", "staff chat"] },
+  { n: 21, title: "Safety incidents and SWMS", youtubeId: "asiZw2cVATc", audience: "all", keywords: ["incident", "incidents", "near miss", "hazard", "injury", "safety report", "swms", "safe work method"] },
+  { n: 22, title: "Subcontracting jobs to another company", youtubeId: "dLFpeQLwkZQ", audience: "office", keywords: ["subcontract", "subcontractor", "send to a company", "partner company", "overflow work"] },
+  { n: 23, title: "Job email and inbox import", youtubeId: "eiLbyJMVCEM", audience: "office", keywords: ["job email", "inbound", "forward email", "work order email", "inbox", "email import"] },
+  { n: 24, title: "Completed jobs, search, and cleaning up old jobs", youtubeId: "4ee-Dp83bQE", audience: "office", keywords: ["completed", "completed jobs", "search", "find a job", "clean up", "old jobs", "unscheduled"] },
+  { n: 25, title: "Company settings, Help, and support tickets", youtubeId: "yUOPz4iWOfE", audience: "office", keywords: ["company settings", "company", "logo", "abn", "help", "support", "raise ticket", "ticket", "subscription"] },
 ].map(v => Object.freeze({ ...v, keywords: Object.freeze([...v.keywords]) })));
 
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
