@@ -75,3 +75,26 @@ test("sign-in page and manifest are generic CallUp", () => {
   assert.doesNotMatch(login, /Heartwood/);
   assert.doesNotMatch(readFileSync(new URL("../../app/manifest.webmanifest", import.meta.url), "utf8"), /Heartwood/);
 });
+
+test("CallUp app branding is olive, orange and the clipboard icons", () => {
+  const html = readFileSync(new URL("../../app/index.html", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../../app/styles.css", import.meta.url), "utf8");
+  const manifest = JSON.parse(readFileSync(new URL("../../app/manifest.webmanifest", import.meta.url), "utf8"));
+  const wordmark = readFileSync(new URL("../../app/icons/callup-wordmark.svg", import.meta.url), "utf8");
+  const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
+  assert.match(html, /theme-color" content="#191b14"/);
+  assert.match(html, /icons\/favicon-32\.png/);
+  assert.equal(manifest.theme_color, "#191b14");
+  assert.equal(manifest.background_color, "#191b14");
+  assert.match(css, /\.top,body\.admin \.top,body\.operator \.top\{background:#191b14/);
+  assert.match(css, /\.brand \.wordmark span\{color:#f05a16/);
+  assert.match(css, /\.login-brand \.wordmark\{color:#191b14/);
+  assert.match(css, /\.login-brand \.wordmark span\{color:#f05a16/);
+  assert.match(wordmark, /fill="#191b14"/);
+  assert.match(wordmark, /fill="#f05a16"/);
+  assert.doesNotMatch(html + css + wordmark + JSON.stringify(manifest), /#142033|#f0b429/);
+  assert.match(sw, /icons\/favicon-32\.png/);
+  assert.match(sw, /icons\/icon-192\.png/);
+  assert.match(sw, /icons\/icon-512\.png/);
+  assert.match(sw, /icons\/apple-touch-icon-180\.png/);
+});

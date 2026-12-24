@@ -955,7 +955,7 @@ dialog.jobcard form.jc:not(.qw) > .jc-foot > .jc-foot-secondary:empty{display:no
 :root{--bg:#f6f1ea;--cream:#f6f1ea;--card:#fffdf9;--ink:#2b2118;--mut:#7a6a5a;--br:#3b2a1a;--acc:#8a5a2b;--line:#e4d9cc;--caramel:#8a5a2b}
 body,body.admin,body.operator{background:var(--cream);color:var(--ink)}
 .mark{width:26px;height:26px;margin-right:8px;vertical-align:-6px;flex:none}
-.top,body.admin .top,body.operator .top{background:#142033;color:#f6f1ea;border-bottom:none;box-shadow:none;height:auto;min-height:56px;padding:10px 16px}
+.top,body.admin .top,body.operator .top{background:#191b14;color:#f6f1ea;border-bottom:none;box-shadow:none;height:auto;min-height:56px;padding:10px 16px}
 .brand,body.admin .brand,body.operator .brand{color:#f6f1ea;display:flex;align-items:center;gap:8px}
 .brand span,body.admin .brand span,body.operator .brand span{color:#e7c59a!important;font-weight:650;margin-left:0}
 .top button.ghost,.top #logout,body.admin .top #logout,body.operator .top #logout{color:#f6f1ea;border-color:#8a7058;background:transparent}
@@ -1337,7 +1337,7 @@ body.admin .mdisp .route-open{display:block;width:calc(100% - 24px);margin:10px 
 /* CallUp wordmark. Organisation name sits under it. No picture logo shipped. */
 .brand,body.admin .brand,body.operator .brand{flex:1 1 auto;flex-direction:column;align-items:flex-start;gap:1px;line-height:1.05;min-width:0;max-width:100%}
 .brand .wordmark,body.admin .brand .wordmark,body.operator .brand .wordmark{color:#f7f4ef!important;font-weight:800;font-size:20px;letter-spacing:-0.045em;line-height:1}
-.brand .wordmark span{color:#f0b429!important;font-weight:800;display:inline!important}
+.brand .wordmark span{color:#f05a16!important;font-weight:800;display:inline!important}
 .brand .orgline,body.admin .brand .orgline,body.operator .brand .orgline{display:block!important;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:650;letter-spacing:0;color:#e7d7b8!important}
 .orglogo{height:14px;width:auto;display:block;border-radius:2px}
 .logofield{display:grid;gap:4px;font-size:13px;color:var(--mut)}
@@ -1345,16 +1345,16 @@ body.admin .mdisp .route-open{display:block;width:calc(100% - 24px);margin:10px 
 .logofield .logopreview[hidden]{display:none}
 .logofield .orglogo-preview{height:64px;width:auto;max-width:min(100%,240px);display:block;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px}
 
-.login .sent{color:#142033;font-weight:600}
+.login .sent{color:#191b14;font-weight:600}
 .login-brand{display:grid;gap:2px;justify-items:start;margin-bottom:2px}
-.login-brand .wordmark{color:#142033;font-size:36px;font-weight:800;letter-spacing:-0.045em;line-height:1}
-.login-brand .wordmark span{color:#c47a12}
+.login-brand .wordmark{color:#191b14;font-size:36px;font-weight:800;letter-spacing:-0.045em;line-height:1}
+.login-brand .wordmark span{color:#f05a16}
 .login-brand .orgline{display:flex;align-items:center;gap:6px;color:#5c4e42;font-size:15px;font-weight:700;margin:4px 0 0}
 .login .powered{margin-top:4px}
 .powered{font-size:12px;color:#7a6a5a;margin:0}
 .mob-brandline{display:flex;align-items:baseline;gap:8px;margin-top:2px}
-.mob-brandline .wordmark{color:#142033;font-size:15px;font-weight:800;letter-spacing:-0.04em}
-.mob-brandline .wordmark span{color:#c47a12}
+.mob-brandline .wordmark{color:#191b14;font-size:15px;font-weight:800;letter-spacing:-0.04em}
+.mob-brandline .wordmark span{color:#f05a16}
 .mob-brandline .orgbit{font-size:12px;font-weight:650;color:#5c4e42}
 .det-powered{margin:4px 0 8px}
 @media (max-width:760px){
@@ -1531,8 +1531,8 @@ abbr.req{color:#9b2c2c;text-decoration:none;font-weight:700}
   padding:0 16px;
   border-radius:999px;
   border:1px solid #8a7058;
-  background:#142033;
-  color:#f0b429;
+  background:#191b14;
+  color:#f05a16;
   font-weight:800;
   font-size:15px;
   letter-spacing:.01em;
@@ -1540,7 +1540,7 @@ abbr.req{color:#9b2c2c;text-decoration:none;font-weight:700}
   box-shadow:0 4px 16px rgba(20,32,51,.4);
   -webkit-tap-highlight-color:transparent
 }
-#helpbtn.help-fab:focus-visible{outline:2px solid #f0b429;outline-offset:2px}
+#helpbtn.help-fab:focus-visible{outline:2px solid #f05a16;outline-offset:2px}
 #helpbtn.help-fab:active{filter:brightness(1.12)}
 @media (max-width:760px){
   #helpbtn.help-fab{right:max(10px, env(safe-area-inset-right, 0px))}
