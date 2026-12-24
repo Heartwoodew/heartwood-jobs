@@ -20,10 +20,10 @@
   },
   "android": {
     "allowMixedContent": false,
-    "backgroundColor": "#142033"
+    "backgroundColor": "#191b14"
   },
   "ios": {
-    "backgroundColor": "#142033",
+    "backgroundColor": "#191b14",
     "contentInset": "automatic"
   }
 }

@@ -11,7 +11,7 @@ const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
 const ticket = readFileSync(new URL("../app/features/support-ticket.js", import.meta.url), "utf8");
 const help = readFileSync(new URL("../app/features/help.js", import.meta.url), "utf8");
 
-const SHELL = "callup-shell-v220-field-weather";
+const SHELL = "callup-shell-v221-callup-brand";
 function between(src, start, end) {
   const a = src.indexOf(start);
   const b = end ? src.indexOf(end, a + start.length) : src.length;
@@ -32,7 +32,7 @@ test("Help? is a floating button, not in the top header, and still opens help", 
   assert.match(help, /export function helpVisible\(me\) \{\n  return !!\(me && \(me\.uid \|\| me\.role \|\| me\.staffRole\)\);/);
 });
 
-test("Help? is a 44px navy and amber pill, above page content, below overlays, and respects the iOS safe area", () => {
+test("Help? is a 44px olive and orange pill, above page content, below overlays, and respects the iOS safe area", () => {
   const fab = between(css, "#helpbtn.help-fab{", "body:has(#helppanel)");
   assert.match(fab, /position:fixed/);
   assert.match(fab, /right:max\(16px, env\(safe-area-inset-right, 0px\)\)/);
@@ -40,8 +40,8 @@ test("Help? is a 44px navy and amber pill, above page content, below overlays, a
   assert.match(fab, /z-index:35/);
   assert.match(fab, /min-height:44px/);
   assert.match(fab, /border-radius:999px/);
-  assert.match(fab, /background:#142033/);
-  assert.match(fab, /color:#f0b429/);
+  assert.match(fab, /background:#191b14/);
+  assert.match(fab, /color:#f05a16/);
   assert.match(css, /body\.operator #helpbtn\.help-fab\{bottom:calc\(78px \+ env\(safe-area-inset-bottom, 0px\)\)\}/);
   // Help panel (z-index 80), photo gallery and chat sit above the button.
   assert.match(css, /\.callup-help\{[^}]*z-index:80/);
@@ -58,7 +58,7 @@ test("scroll containers keep the last row clear of Help?", () => {
   assert.match(css, /body\.operator \.mob\{padding-bottom:calc\(144px \+ env\(safe-area-inset-bottom, 0px\)\)\}/);
 });
 
-test("the shell is callup-shell-v220-field-weather", () => {  assert.match(sw, new RegExp(`const VERSION = "${SHELL}"`));
+test("the shell is callup-shell-v221-callup-brand", () => {  assert.match(sw, new RegExp(`const VERSION = "${SHELL}"`));
   assert.match(app, new RegExp(`let SHELL_VERSION = "${SHELL}"`));
   assert.match(ticket, new RegExp(`export const SHELL_VERSION = "${SHELL}"`));
 });

@@ -128,7 +128,7 @@ export function buildFriendInviteEmail(code, invite, config = {}) {
   const html = `<!doctype html><html><body style="margin:0;padding:0;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#142033">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f5f7;padding:24px 0"><tr><td align="center">
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:12px;padding:32px">
-<tr><td style="font-size:26px;font-weight:bold;padding-bottom:16px">Call<span style="color:#c47a12">Up</span></td></tr>
+<tr><td style="font-size:26px;font-weight:bold;padding-bottom:16px;color:#191b14">Call<span style="color:#f05a16">Up</span></td></tr>
 <tr><td style="font-size:16px;line-height:24px;padding-bottom:12px">You've been invited to try CallUp, the jobs app for trades crews, on a free friend trial. There is nothing to pay and no card is needed.</td></tr>
 <tr><td style="padding:16px 0 20px"><a href="${escHtml(link)}" style="display:inline-block;background:#c47a12;color:#ffffff;text-decoration:none;font-weight:bold;font-size:16px;padding:14px 24px;border-radius:8px">Start your friend trial</a></td></tr>
 <tr><td style="font-size:14px;line-height:22px;color:#4a5263;padding-bottom:12px">You'll set up your login and your company, then you can add jobs and invite your crew. ${escHtml(until ? `This link works once and expires on ${until}.` : "This link works once.")}</td></tr>
