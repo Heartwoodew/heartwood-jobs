@@ -25,4 +25,4 @@ test("top-level code does not call $() or $$() before they are declared", () => 
 
 test("service worker version is bumped for the boot fix", () => {
   const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v219-invoice-open/);});
+  assert.match(sw, /callup-shell-v220-field-weather/);});
