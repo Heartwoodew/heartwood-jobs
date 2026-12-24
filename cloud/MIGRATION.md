@@ -1,4 +1,4 @@
-## Home weather matches Field Helper (v218)
+## Home weather matches Field Helper (v220)
 
 Not deployed to hosting. Do not run a Firebase hosting deploy from this change. Do not deploy from this branch.
 
@@ -6,7 +6,38 @@ Home still shows a five-day forecast and a rain map for every role. The numbers 
 
 The rain map is RainViewer’s public radar frames on OpenStreetMap, the same source and tile path as Field Helper, with plus and minus zoom. It opens on the latest observation. Previous, Play and Next step through the last two hours and the nowcast. Job pins still use the MET Norway forecast. No Firestore rules or Cloud Functions change. The marketing site is unchanged.
 
-Service worker for this change is `callup-shell-v218-field-weather`.
+Service worker for this change is `callup-shell-v220-field-weather`.
+
+## Invoice row opens the job (v219)
+
+Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent.
+
+Tapping a job on Invoices opens that job. The tick, the price boxes, the invoice description, and Remove / Restore / Email supervisor stay as they are. Prices stay on jobMoney. Xero invoices stay drafts. No functions change. No rules change.
+
+Service worker for this change is `callup-shell-v219-invoice-open`.
+
+After review, from a fresh clone of the merge commit:
+
+`bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v219-invoice-open`.
+
+No functions deploy. No rules deploy.
+
+## Send to Xero price and worker load (v218)
+
+Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent.
+
+Send to Xero shows the PO amount (ex GST) when no invoice price is saved, and the office confirms or edits that figure before a DRAFT is queued. A disabled button says why. Early stops (not an admin, the wrong company, Civil Foreman mode, a test company, no price, nothing ticked, already sent, still queued, a failed numbering) stay on the Invoices screen. `xeroQueueWorker` still creates DRAFT invoices with LineAmountTypes Exclusive. Prices stay on jobMoney. Jobber imports do not set an invoice price or queue Xero.
+
+`cloud/functions` no longer imports `app/features/civil-mode.js`. The chat-push check is vendored at `cloud/functions/shared/civil-mode.js`, and `npm test` in that folder fails if the copy drifts. `cloud/firebase.json` still refuses a live deploy. Do not remove that hook. Do not deploy `pro/xero-queue.js`.
+
+Service worker for this change is `callup-shell-v218-xero-send`.
+
+After review, from a fresh clone of the merge commit, and not from `cloud/firebase.json`:
+
+1. Copy `cloud/functions` (including `shared/civil-mode.js`, `.env` and `.env.heartwood-9f37f`) into a fresh isolated `functions-deploy/` folder. `npm ci` there. Deploy only these two names, in australia-southeast1, on heartwood-9f37f: `firebase deploy --only functions:xeroQueueWorker,functions:tomorrowJobsPush --project heartwood-9f37f`. Do not deploy the rest of the functions codebase.
+2. `bash tools/build-callup-hosting.sh`, then `firebase deploy --only hosting --config cloud/firebase.hosting.json --project heartwood-9f37f` so phones pick up `callup-shell-v218-xero-send`.
+
+No rules deploy. No index deploy. No Storage change. No Stripe change.
 
 ## Home forecast, rain map, search and crew clock (v217)
 

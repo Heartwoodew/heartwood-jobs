@@ -108,11 +108,11 @@ function foldName(name) {
   return String(name || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
-/** Coral / Dixon / Joyful Drops are sent to Oliver Frank. Everyone else keeps their own name. */
+/** Coral / Dixon / Joyful Drops, and any Oliver Frank name, are sent to Oliver Frank. Everyone else keeps their own name. */
 export function contactLookupName(name) {
   const raw = String(name || "").trim();
   const fold = foldName(raw);
-  if (fold === foldName(OLIVER_FRANK_NAME)) return OLIVER_FRANK_NAME;
+  if (fold === foldName(OLIVER_FRANK_NAME) || fold.includes("oliver frank")) return OLIVER_FRANK_NAME;
   if (fold.startsWith("coral homes") || fold.startsWith("dixon homes") || fold.startsWith("joyful drops")) return OLIVER_FRANK_NAME;
   return raw;
 }
@@ -246,6 +246,23 @@ function scrub(err, secret) {
   let text = String((err && err.message) || err || "xero error").slice(0, 300);
   if (secret && secret.length > 4) text = text.split(secret).join("[secret]");
   return text;
+}
+
+/** Drop tokens and secrets before a log line. The queue error is already scrubbed of the client secret. */
+export function redactLogText(text) {
+  return String(text || "")
+    .replace(/Bearer\s+\S+/gi, "Bearer [token]")
+    .replace(/(access_token|refresh_token|id_token|client_secret)(["']?\s*[:=]\s*["']?)[^"',\s}&]+/gi, "$1$2[secret]")
+    .slice(0, 300);
+}
+
+/** Fields after the queue id. Failures include the error text; successes do not. */
+export function workerLogFields(result) {
+  const row = result || {};
+  const head = row.reason || row.status || row.invoiceNo || "";
+  if (row.action !== "error") return [row.action || "", head];
+  const err = redactLogText(row.error || "");
+  return head ? [row.action, head, err] : [row.action, err];
 }
 
 function assertDraftBody(body) {
@@ -518,6 +535,6 @@ export const xeroQueueWorker = onDocumentCreated(
     if (process.env.NODE_TEST_CONTEXT) return;
     ensureAdmin();
     const result = await handleXeroQueueItem(event.params.id, xeroLiveDeps(getFirestore()));
-    console.log("xeroQueueWorker", event.params.id, result.action, result.reason || result.status || result.invoiceNo || "");
+    console.log("xeroQueueWorker", event.params.id, ...workerLogFields(result));
   },
 );

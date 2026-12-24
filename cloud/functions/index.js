@@ -8,7 +8,8 @@
  * Retention is exported as retentionSweepHandler and is NOT scheduled.
  * xeroQueueWorker (xero-queue-worker.js) creates Heartwood Xero DRAFT invoices and
  * runs Check Xero. pro/xero-queue.js is a stub and is not the live worker.
- * adminMailAlert pushes Alex when admin@callupapp.com.au receives mail.
+ * adminMailAlert is not loaded unless ADMIN_MAIL_ALERT is the string "true".
+ * Its Gmail secrets are not in Secret Manager, and loading the module blocks every deploy.
  * tomorrowJobsPush pushes him the next working day's Heartwood jobs at 07:49 Brisbane.
  *
  * Staff invites: previewStaffInvite and acceptStaffInvite are callable.
@@ -98,9 +99,11 @@
  * OpenRouteService JSON unchanged. Do not deploy it from this branch.
  *
  * inboundEmailWebhook receives Resend email.received events for
- * <company>-<token>@inbound.callupapp.com.au. It verifies the Svix signature,
- * matches the sender to that company's saved supervisors, and stores a draft.
- * It does not send email. DNS is not changed here. Do not deploy it from this branch.
+ * <company>-<token>@inbound.callupapp.com.au. It is not loaded unless
+ * INBOUND_EMAIL_WEBHOOK is the string "true". RESEND_INBOUND_WEBHOOK_SECRET
+ * is not in Secret Manager, and defining it blocks every functions deploy.
+ * It verifies the Svix signature, matches the sender to that company's saved
+ * supervisors, and stores a draft. It does not send email. DNS is not changed here.
  *
  * qldGlobeVerify checks a job address with Queensland Globe when the address is
  * new or changed and the job has no pin for that address. It writes geo,
@@ -194,10 +197,21 @@ export {
 // hoursExportRetry resends failures every 15 minutes. Same RESEND_API_KEY and INVITE_EMAIL_ENABLED switch as other CallUp mail.
 export { hoursExportMailer, hoursExportRetry } from "./hours-export-mail.js";
 export { routeProxy } from "./route-proxy-fn.js";
-// Box routines moved here. Deploy these three by name from an isolated copy of
-// cloud/functions. Do not deploy from cloud/firebase.json. pro/xero-queue.js is not used.
+// Box routines moved here. Deploy xeroQueueWorker and tomorrowJobsPush by name
+// from an isolated copy of cloud/functions. Do not deploy from cloud/firebase.json.
+// pro/xero-queue.js is not used.
+//
+// adminMailAlert reads admin@callupapp.com.au. It stays out of this codebase
+// unless ADMIN_MAIL_ALERT is the string "true". admin-mail-alert.js calls
+// defineSecret for GMAIL_CLIENT_SECRET and GMAIL_REFRESH_TOKEN. Those secrets
+// are not in Secret Manager. Firebase checks every defineSecret while it
+// analyses source, so loading that file blocks xeroQueueWorker and
+// tomorrowJobsPush as well. Set the flag only after both secrets exist.
+// Do not add placeholder values.
 export { xeroQueueWorker } from "./xero-queue-worker.js";
-export { adminMailAlert } from "./admin-mail-alert.js";
+export const adminMailAlert = process.env.ADMIN_MAIL_ALERT === "true"
+  ? (await import("./admin-mail-alert.js")).adminMailAlert
+  : undefined;
 export { tomorrowJobsPush } from "./tomorrow-jobs.js";
 
 const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
@@ -205,9 +219,11 @@ const STRIPE_SECRET_KEY = defineSecret("STRIPE_SECRET_KEY");
 // INVITE_EMAIL_ENABLED is not set in the analyze-time environment. Runtime INVITE_EMAIL_ENABLED
 // and INVITE_EMAIL_ALLOW_TO still control whether mail is actually sent.
 const RESEND_API_KEY = defineSecret("RESEND_API_KEY");
-// Svix signing secret for Resend inbound (email.received). Declared so a later
-// deploy binds it. The handler rejects any request it cannot verify. Never log it.
-const RESEND_INBOUND_WEBHOOK_SECRET = defineSecret("RESEND_INBOUND_WEBHOOK_SECRET");
+// Svix signing secret for Resend inbound (email.received). Not in Secret Manager.
+// defineSecret runs only when INBOUND_EMAIL_WEBHOOK is the string "true", because
+// Firebase checks every registered secret during source analysis. Never log it.
+const INBOUND_EMAIL_ON = process.env.INBOUND_EMAIL_WEBHOOK === "true";
+const RESEND_INBOUND_WEBHOOK_SECRET = INBOUND_EMAIL_ON ? defineSecret("RESEND_INBOUND_WEBHOOK_SECRET") : null;
 const INVITE_MAIL_ON = process.env.INVITE_EMAIL_ENABLED === "true";
 const STRIPE_WEBHOOK_SECRET = defineSecret("STRIPE_WEBHOOK_SECRET");
 // Live Stripe. Only declared, bound and required in Secret Manager when STRIPE_MODE=live in functions/.env.heartwood-9f37f
@@ -1179,7 +1195,7 @@ function brisbaneToday(now = Date.now()) {
   return new Date(now + 10 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
-export const inboundEmailWebhook = onRequest(
+export const inboundEmailWebhook = INBOUND_EMAIL_ON ? onRequest(
   {
     region: INVITE_REGION,
     secrets: [RESEND_INBOUND_WEBHOOK_SECRET, RESEND_API_KEY],
@@ -1221,7 +1237,7 @@ export const inboundEmailWebhook = onRequest(
     });
     res.status(outcome.status).json(outcome.body);
   },
-);
+) : undefined;
 
 export const supportTicketCreated = onDocumentCreated(
   { document: "supportTickets/{ticketId}", region: "australia-southeast1", secrets: [RESEND_API_KEY] },
