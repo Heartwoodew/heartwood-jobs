@@ -89,11 +89,11 @@ const LABELS = Object.freeze({
   }),
   US: Object.freeze({
     regionName: "United States",
-    taxId: "EIN (Tax ID)",
-    taxIdHint: "Required, including on a trial. The company record needs an EIN. 9 digits (for example 12-3456789).",
+    taxId: "EIN (optional)",
+    taxIdHint: "Optional. Leave blank if you do not have one. 9 digits if you enter it (for example 12-3456789).",
     taxIdPlaceholder: "12-3456789",
     taxIdError: "Enter a 9-digit EIN. A hyphen is allowed.",
-    taxIdSignupError: "Enter a 9-digit EIN. A hyphen is allowed. A trial company still needs an EIN.",
+    taxIdSignupError: "Enter a 9-digit EIN. A hyphen is allowed.",
     tax: "Sales tax",
     taxPlus: "+ sales tax",
     taxEx: "plus sales tax",
@@ -286,6 +286,14 @@ export function postcodeOk(value, region = activeRegion) {
 
 export function einOk(value) {
   return /^\d{2}-?\d{7}$/.test(String(value || "").replace(/\s+/g, ""));
+}
+
+export function einBlank(value) {
+  return !String(value || "").trim();
+}
+
+export function einOkOrBlank(value) {
+  return einBlank(value) || einOk(value);
 }
 
 export function einDigits(value) {

@@ -1,3 +1,11 @@
+## US EIN optional on signup and company settings (v224)
+
+Not deployed to hosting. Do not run a Firebase hosting deploy from this change. Do not deploy from this branch. Do not deploy to prod Firebase (`heartwood-9f37f`).
+
+United States company signup and Company Settings no longer require an EIN. A blank EIN is stored as an empty string. A filled EIN is still checked as 9 digits, with an optional hyphen. Australian ABN stays required, including on a trial. Firestore company writes allow an empty `abn` only when `region` is `US`. Quotes, invoices and PDFs already omit a blank tax ID.
+
+Service worker for this change is `callup-shell-v224-us-ein-optional`.
+
 ## CallUp olive, orange and clipboard branding (v221)
 
 Not deployed to hosting. Do not run a Firebase hosting deploy from this change. Do not deploy from this branch.

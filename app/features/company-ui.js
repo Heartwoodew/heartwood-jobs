@@ -114,7 +114,7 @@ export function signupFormHtml({ friend = false, region } = {}) {
     ${fieldErr("name")}
     <label>${req("Legal name")}<input name="legalName" required maxlength="120"></label>
     ${fieldErr("legalName")}
-    <label>${req(label("taxId", picked))}<span class="sub">${esc(label("taxIdHint", picked))}</span><input name="abn" required maxlength="20" inputmode="numeric" placeholder="${esc(label("taxIdPlaceholder", picked))}"></label>
+    <label>${picked === "US" ? esc(label("taxId", picked)) : req(label("taxId", picked))}<span class="sub">${esc(label("taxIdHint", picked))}</span><input name="abn"${picked === "US" ? "" : " required"} maxlength="20" inputmode="numeric" placeholder="${esc(label("taxIdPlaceholder", picked))}"></label>
     ${fieldErr("abn")}
     ${picked === "US" ? `<label>Sales tax rate %<span class="sub">Optional. Leave blank for 0%. Used on quotes and invoices.</span><input name="taxRate" type="number" min="0" max="100" step="0.001" inputmode="decimal" placeholder="0"></label>` : ""}
     ${addressFieldsHtml({}, { required: true, region: picked })}
@@ -216,7 +216,7 @@ export function companySettingsHtml(org, { canEdit = false, trades = [], canEdit
       ${regionChoiceHtml(region, { locked: !canEdit })}
       <label>Company name<input name="name" required maxlength="80" value="${esc(org.name)}"${lock}></label>
       <label>Legal name<input name="legalName" required maxlength="120" value="${esc(org.legalName)}"${lock}></label>
-      <label>${esc(label("taxId", region))}<input name="abn" required maxlength="20" value="${esc(org.abn)}"${lock}></label>
+      <label>${esc(label("taxId", region))}${region === "US" ? `<span class="sub">${esc(label("taxIdHint", region))}</span>` : ""}<input name="abn"${region === "US" ? "" : " required"} maxlength="20" value="${esc(org.abn || "")}" placeholder="${esc(label("taxIdPlaceholder", region))}"${lock}></label>
       ${region === "US" ? `<label>Sales tax rate %<span class="sub">Used on quotes and invoices. 0% shows amounts with no sales tax added.</span><input name="taxRate" type="number" min="0" max="100" step="0.001" inputmode="decimal" value="${esc(org.taxRate == null ? 0 : org.taxRate)}"${lock}></label>` : ""}
       ${addressFieldsHtml(address, { locked: !canEdit, region })}
       <label>Phone<input name="phone" maxlength="40" value="${esc(org.phone || "")}" placeholder="${esc(label("phonePlaceholder", region))}"${lock}></label>
