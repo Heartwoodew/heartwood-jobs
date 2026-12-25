@@ -227,7 +227,7 @@ export function companyFieldErrors(input = {}) {
 
 const CLIENT_EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-/** One client plus an optional contact. Heartwood keeps its unscoped client docs. */
+/** One client plus an optional contact. Heartwood writes companyId heartwood so lists can filter. */
 export function buildClientCreate({ companyId, name, contactName, phone, email, address, notes } = {}) {
   const clean = clip(name, 120).replace(/ +/g, " ");
   if (!clean) return { ok: false, reason: "name" };
@@ -251,11 +251,8 @@ export function buildClientCreate({ companyId, name, contactName, phone, email, 
       default: true,
     });
   }
-  const data = { name: clean, office: { address: addr, phone: tel }, contacts, notes: note };
-  if (!isHeartwoodCompany(companyId)) {
-    data.companyId = companyId;
-    data.tenantId = companyId;
-  }
+  const data = { name: clean, office: { address: addr, phone: tel }, contacts, notes: note, companyId: isHeartwoodCompany(companyId) ? "heartwood" : companyId };
+  if (!isHeartwoodCompany(companyId)) data.tenantId = companyId;
   return { ok: true, id: clientDocId(companyId, clean), data };
 }
 

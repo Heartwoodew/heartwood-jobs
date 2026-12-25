@@ -12,6 +12,7 @@ import {
   callOpenRoute,
   validateRouteRequest,
 } from "./route-proxy.js";
+import { allowedOrsBase } from "./ors-base.js";
 
 const REGION = "australia-southeast1";
 const ORS_API_KEY = defineSecret("ORS_API_KEY");
@@ -47,7 +48,7 @@ export const routeProxy = onCall(
     if (!claimed.ok) throw new HttpsError(claimed.code || "resource-exhausted", claimed.message);
     const key = String(ORS_API_KEY.value() || "").trim();
     if (!key) throw new HttpsError("failed-precondition", "Road routing is not configured.");
-    const base = String(process.env.ORS_BASE_URL || ORS_BASE);
+    const base = allowedOrsBase(process.env.ORS_BASE_URL || ORS_BASE);
     let called;
     try {
       called = await callOpenRoute(checked, { key, baseUrl: base, fetchImpl: fetch });

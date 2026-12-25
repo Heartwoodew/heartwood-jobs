@@ -102,7 +102,7 @@ test("add client is a form that stores the contact with the client", () => {
   assert.equal(built.data.contacts[0].email, "jo@creek.example");
   assert.equal(built.data.office.address, "1 Creek St");
   const heartwood = buildClientCreate({ companyId: "heartwood", name: "Orbit Homes" });
-  assert.equal(heartwood.data.companyId, undefined);
+  assert.equal(heartwood.data.companyId, "heartwood");
   assert.equal(buildClientCreate({ companyId: "newco", name: "" }).ok, false);
 });
 
@@ -169,5 +169,5 @@ test("help answers every role from the knowledge list and hides money from crew"
   const officeAnswer = await askHelp("How do I add a job?", office, async () => ({ enabled: true, reply: "Open Jobs and tap New Job." }));
   assert.equal(officeAnswer.source, "helper");
   assert.equal(helpVisible({ uid: "owner", role: "admin", companyId: "brand-new" }), true);
-  assert.match(sw, /callup-shell-v224-us-ein-optional/);  assert.match(sw, /features\/help\.js/);
+  assert.match(sw, /callup-shell-v225-security-hardening/);  assert.match(sw, /features\/help\.js/);
 });

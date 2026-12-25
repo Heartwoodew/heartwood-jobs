@@ -191,7 +191,7 @@ export function inviteCardHtml(invite = {}) {
   return `<article class="sub-card" data-subcontract="invite">
     <h2>Not on CallUp yet</h2>
     <p>Send them this trial link.</p>
-    <p><a href="${esc(invite.url)}">${esc(invite.url)}</a></p>
+    <p>${/^https:\/\//i.test(String(invite.url || "")) ? `<a href="${esc(invite.url)}">${esc(invite.url)}</a>` : esc(invite.url)}</p>
     <p class="sub">${esc(mailed)}</p>
   </article>`;
 }

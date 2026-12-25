@@ -66,8 +66,10 @@ service firebase.storage {
     function jobData(jobId) { return firestore.get(jobPath(jobId)).data; }
     function userData() { return firestore.get(userPath()).data; }
     function jobTenant(jobId) {
-      return "tenantId" in jobData(jobId) && jobData(jobId).tenantId is string && jobData(jobId).tenantId.size() > 0
-        ? jobData(jobId).tenantId : "heartwood";
+      let job = jobData(jobId);
+      return "companyId" in job && job.companyId is string && job.companyId.size() > 0
+        ? job.companyId
+        : ("tenantId" in job && job.tenantId is string && job.tenantId.size() > 0 ? job.tenantId : "heartwood");
     }
     function accountTenant() {
       return "tenantId" in userData() && userData().tenantId is string && userData().tenantId.size() > 0
@@ -277,7 +279,9 @@ service firebase.storage {
     function jobChatPhotoReader(tenantId, jobId) {
       let job = firestore.get(jobPath(jobId)).data;
       let user = firestore.get(userPath()).data;
-      let jobTenant = "tenantId" in job && job.tenantId is string && job.tenantId.size() > 0 ? job.tenantId : "heartwood";
+      let jobTenant = "companyId" in job && job.companyId is string && job.companyId.size() > 0
+        ? job.companyId
+        : ("tenantId" in job && job.tenantId is string && job.tenantId.size() > 0 ? job.tenantId : "heartwood");
       let accountCompany = "companyId" in user && user.companyId is string && user.companyId.size() > 0
         ? user.companyId
         : ("tenantId" in user && user.tenantId is string && user.tenantId.size() > 0 ? user.tenantId : "heartwood");

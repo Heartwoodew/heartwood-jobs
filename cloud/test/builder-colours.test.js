@@ -102,9 +102,9 @@ test("the legend names builders and does not carry a price", () => {
 });
 
 test("the board, the job list, my jobs and the crew map use the colour, and status marks stay", () => {
-  assert.match(sw, /callup-shell-v224-us-ein-optional/);
+  assert.match(sw, /callup-shell-v225-security-hardening/);
   assert.match(sw, /features\/builder-colours\.js/);
-  assert.match(app, /callup-shell-v224-us-ein-optional/);
+  assert.match(app, /callup-shell-v225-security-hardening/);
   const chip = app.slice(app.indexOf("function dispatchChip"), app.indexOf("function inviteDisplayNow"));
   assert.match(chip, /builderTone\(builderNameOf\(j\)\)/);
   assert.match(chip, /past-finish/);
@@ -141,7 +141,7 @@ test("only an admin can set a builder colour, and crew still cannot read prices 
   assert.match(block, /function clientColourOk\(\)/);
   assert.match(block, /docData\(\)\.color\.matches\("\^#\[0-9A-Fa-f\]\{6\}\$"\)/);
   assert.match(block, /allow list: if companyStaff\(\) && prevData\(\)\.companyId == callerCompany\(\)/);
-  assert.match(block, /allow write: if isAdmin\(\) && clientColourOk\(\)/);
-  assert.match(block, /Heartwood supervisors are not companyStaff and are not isWorker/);
+  assert.match(block, /allow create: if isAdmin\(\) && clientColourOk\(\) && docCompany\(docData\(\)\) == "heartwood"/);
+  assert.match(block, /Heartwood supervisors/);
   assert.match(rules, /function jobMoneyKeys\(\) \{ return \["poAmount"/);
 });

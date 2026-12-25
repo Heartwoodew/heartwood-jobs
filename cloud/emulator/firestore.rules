@@ -976,9 +976,12 @@ service cloud.firestore {
     function chatJobPath(jobId) { return /databases/$(database)/documents/jobs/$(jobId); }
     function chatJob(jobId) { return get(chatJobPath(jobId)).data; }
     function chatJobTenant(jobId) {
-      return "tenantId" in chatJob(jobId) && chatJob(jobId).tenantId is string && chatJob(jobId).tenantId.size() > 0
-        ? chatJob(jobId).tenantId
-        : "heartwood";
+      let job = chatJob(jobId);
+      return ("companyId" in job && job.companyId is string && job.companyId.size() > 0)
+        ? job.companyId
+        : (("tenantId" in job && job.tenantId is string && job.tenantId.size() > 0)
+          ? job.tenantId
+          : "heartwood");
     }
     function chatAccountTenant() {
       return chatExplicitTenant() ? chatProfile().tenantId : "heartwood";

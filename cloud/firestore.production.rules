@@ -1347,9 +1347,16 @@ service cloud.firestore {
 
     // Invoicing counters (invoice numbers). Admins only; operators can neither read nor write.
     match /meta/{docId} {
-      allow read, write: if isAdmin() && docId != "profitHistory";
+      function quoteMapsUrlOk(d) {
+        return !("yardMapsUrl" in d)
+          || (d.yardMapsUrl is string && d.yardMapsUrl.size() <= 500
+            && (d.yardMapsUrl.size() == 0 || d.yardMapsUrl.matches('^https://[^\\s]+$')));
+      }
+      allow read: if isAdmin() && docId != "profitHistory";
+      allow create, update: if isAdmin() && docId != "profitHistory" && (docId != "quoteRates" || quoteMapsUrlOk(docData()));
+      allow delete: if isAdmin() && docId != "profitHistory";
       allow get: if heartwoodManager() && docId == "quoteRates";
-      allow create, update: if heartwoodManager() && docId == "quoteRates";
+      allow create, update: if heartwoodManager() && docId == "quoteRates" && quoteMapsUrlOk(docData());
     }
     // Per-company settings for companies other than Heartwood (Heartwood keeps meta/quoteRates and meta/supervisors).
     // {companyId}_quoteRates: office reads, company admins write. {companyId}_supervisors: office reads and writes.
@@ -1384,12 +1391,17 @@ service cloud.firestore {
         return signedIn() && c != "heartwood" && cmRole() in ["admin", "supervisor", "manager"]
           && docId in [c + "_quoteRates", c + "_supervisors", c + "_invoicing", c + "_dispatch"];
       }
+      function cmMapsUrlOk(d) {
+        return !("yardMapsUrl" in d)
+          || (d.yardMapsUrl is string && d.yardMapsUrl.size() <= 500
+            && (d.yardMapsUrl.size() == 0 || d.yardMapsUrl.matches('^https://[^\\s]+$')));
+      }
       function cmWriteOk(docId) {
         let c = incProfileCompany();
         let role = cmRole();
         return signedIn() && c != "heartwood" && docData().get("companyId", "") == c
           && ((docId == c + "_supervisors" && role in ["admin", "supervisor", "manager"])
-            || (docId == c + "_quoteRates" && role in ["admin", "manager"])
+            || (docId == c + "_quoteRates" && role in ["admin", "manager"] && cmMapsUrlOk(docData()))
             || (docId == c + "_invoicing" && role == "admin")
             || (docId == c + "_dispatch" && role in ["admin", "manager"] && dispatchMetaOk(docData())));
       }
@@ -1658,9 +1670,9 @@ service cloud.firestore {
     match /swmsChunks/{cid} { allow read: if (isWorker() || isFieldSupervisor()) && notOtherCompany(); allow write: if isOwner() || isSync(); }
     // Clients + contacts (supervisor / accounts names, mobiles, emails from builders' emails). Workers read (job Supervisor
     // card, tap-to-call); admins (Alex, Patrick, box) add/edit.
-    // Open decision, left closed: this read is isWorker() && notOtherCompany() with no company check on the
-    // document. Heartwood supervisors are not isWorker(), so they still cannot read clients. Widening it, or
-    // scoping it by companyId, needs a decision (legacy Heartwood clients may have no companyId).
+    // Heartwood reads are scoped with docCompany(): a missing companyId is Heartwood, so legacy
+    // Heartwood clients still load, and another company's clients are denied. Heartwood supervisors
+    // are not companyStaff and are not isWorker, so they still cannot read clients.
     match /clients/{cid} {
       // Optional builder colour. Absent, or exactly #rrggbb. A delete does not read the new document.
       function clientColourOk() {
@@ -1668,13 +1680,16 @@ service cloud.firestore {
           || !docData().keys().hasAny(["color"])
           || (docData().color is string && docData().color.matches("^#[0-9A-Fa-f]{6}$"));
       }
-      allow read: if isWorker() && notOtherCompany();
+      // Heartwood supervisors are not companyStaff and are not isWorker.
+      allow get: if isWorker() && notOtherCompany() && docCompany(prevData()) == "heartwood";
       allow get: if companyStaff() && docCompany(prevData()) == callerCompany();
-      // A non-Heartwood company's own crew can list that company's clients (name, contacts, colour).
-      // The query has to filter companyId, so another company's clients are not included.
-      // Heartwood crew still use the read above. Heartwood supervisors are not companyStaff and are not isWorker.
+      // Heartwood lists must filter companyId. Legacy Heartwood clients with no companyId stay
+      // readable by get. Other companies already filter companyId.
+      allow list: if isWorker() && notOtherCompany() && prevData().companyId == "heartwood";
       allow list: if companyStaff() && prevData().companyId == callerCompany();
-      allow write: if isAdmin() && clientColourOk();
+      allow create: if isAdmin() && clientColourOk() && docCompany(docData()) == "heartwood";
+      allow update: if isAdmin() && clientColourOk() && docCompany(prevData()) == "heartwood" && docCompany(docData()) == "heartwood";
+      allow delete: if isAdmin() && docCompany(prevData()) == "heartwood";
       allow create, update: if companyOffice() && docData().companyId == callerCompany() && clientColourOk();
     }
 // BEGIN INBOX IMPORT RULES
@@ -3491,9 +3506,7 @@ service cloud.firestore {
           }
 
     function chatJobTenant(jobId) {
-            return "tenantId" in chatJob(jobId) && chatJob(jobId).tenantId is string && chatJob(jobId).tenantId.size() > 0
-              ? chatJob(jobId).tenantId
-              : "heartwood";
+            return docCompany(chatJob(jobId));
           }
 
     // Tip / dump sites for Best route. A name, an address and a pin.

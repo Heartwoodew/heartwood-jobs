@@ -47,6 +47,7 @@ const HEARTWOOD_OK = new Set([
   "heartwood-default", // requirement template id; the picker label is the reviewed word Heartwood
   "heartwood", "demo-heartwood", "heartwood-held", "heartwood-not-approved",
   "heartwood-9f37f", "heartwood-9f37f.firebaseapp.com", "heartwood-9f37f.firebasestorage.app",
+  "https://heartwood-9f37f.web.app", "https://heartwood-9f37f.firebaseapp.com",
   "https://australia-southeast1-heartwood-9f37f.cloudfunctions.net/stripeWebhook",
   "alex@heartwoodew.com", "accounts@heartwoodew.com", "https://jobs.heartwoodew.com", "https://jobs.heartwoodew.com/app",
   "-Quotes/1.0 (alex@heartwoodew.com)",
