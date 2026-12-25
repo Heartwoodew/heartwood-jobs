@@ -85,7 +85,7 @@ test("zero quantities do not demand a rate", () => {
 test("quote module and service worker stay in place", () => {
   const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
 
-  assert.match(sw, /callup-shell-v223-us-region/);  assert.match(sw, /org-settings\.js/);
+  assert.match(sw, /callup-shell-v224-security-hardening/);  assert.match(sw, /org-settings\.js/);
   assert.match(sw, /features\/servicing\.js/);
   assert.match(sw, /features\/leave\.js/);
   assert.match(sw, /features\/prestart\.js/);
@@ -102,10 +102,11 @@ test("quote module and service worker stay in place", () => {
   assert.match(sw, /features\/cloud-storage\.js/);
   assert.match(sw, /features\/quotes\.js/);
   const app = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
+  const crew = readFileSync(new URL("../app/features/ux-crew.js", import.meta.url), "utf8");
   assert.match(app, /id="emailph"/);
-  assert.match(app, /data-act="start"/);
-  assert.match(app, /data-act="done"/);
-  assert.match(app, /data-act="note"/);
+  assert.match(app + crew, /data-act="start"/);
+  assert.match(app + crew, /data-act="done"/);
+  assert.match(app + crew, /data-act="note"/);
   assert.match(app, /id="back"/);
   assert.match(app, /canSeeMoney = \(\) => !!me && \(me\.role === "admin" \|\| me\.role === "manager" \|\| me\.role === "supervisor" \|\| me\.staffRole === "manager" \|\| me\.staffRole === "supervisor"\)/);
   assert.match(app, /canEditQuoteRates = \(\) => !!\(me && \(me\.role === "admin" \|\| me\.role === "manager" \|\| me\.staffRole === "manager"\)\)/);

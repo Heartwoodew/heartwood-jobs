@@ -94,7 +94,7 @@ test("the sheet is the Clients form, and saving selects the client without dropp
   assert.equal(built.ok, true);
   assert.equal(built.data.companyId, "newco");
   assert.equal(built.data.tenantId, "newco");
-  assert.equal(buildClientCreate({ companyId: "heartwood", name: "Orbit Homes" }).data.companyId, undefined);
+  assert.equal(buildClientCreate({ companyId: "heartwood", name: "Orbit Homes" }).data.companyId, "heartwood");
   const draft = {
     client: "Or", address: "1 Creek St", description: "Dig the trench", date: "2026-11-26", time: "07:00",
     notes: "Side gate", po: "PO9", contactName: "Pat", contactPhone: "0400", contactEmail: "pat@creek.example",
@@ -145,5 +145,5 @@ test("New Job and Edit Job share the picker and the Clients write", () => {
   assert.doesNotMatch(crew.text, /Add new client|\$|GST/);
   assert.match(css, /dialog\.clientdlg/);
   assert.match(css, /max-width:760px\)\{\s*dialog\.clientdlg\{width:100vw/);
-  assert.match(sw, /callup-shell-v223-us-region/);  assert.match(sw, /features\/client-picker\.js/);
+  assert.match(sw, /callup-shell-v224-security-hardening/);  assert.match(sw, /features\/client-picker\.js/);
 });

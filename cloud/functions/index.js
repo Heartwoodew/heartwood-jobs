@@ -177,6 +177,7 @@ import { handleInboundWebhook, saveInboundDecision } from "./inbound-email.js";
 import { createBuilderStore } from "./builder-store.js";
 import { deliverSupportTicket, notifyPatch, SUPPORT_OWNER_UID } from "./support-ticket.js";
 import { logPushException } from "./chat-push.js";
+import { CALLABLE_CORS, allowRate, clientIp } from "./callable-cors.js";
 export { pauseRetentionSweep } from "./pause-retention.js";
 // Quote links, repeating jobs and certificate email. Not deployed from this branch.
 // sendCustomerQuote and sendCertificateEmail use RESEND_API_KEY. publicQuotePage is the
@@ -361,11 +362,13 @@ async function runInviteCall(fn, data) {
   }
 }
 
-export const previewStaffInvite = onCall({ region: INVITE_REGION, invoker: "public", cors: true }, request => {
+export const previewStaffInvite = onCall({ region: INVITE_REGION, invoker: "public", cors: CALLABLE_CORS }, request => {
+  if (!allowRate("preview:" + clientIp(request), { limit: 30 })) throw new HttpsError("resource-exhausted", "invite-failed");
   return runInviteCall(previewInvite, request.data);
 });
 
-export const acceptStaffInvite = onCall({ region: INVITE_REGION, invoker: "public", cors: true }, request => {
+export const acceptStaffInvite = onCall({ region: INVITE_REGION, invoker: "public", cors: CALLABLE_CORS }, request => {
+  if (!allowRate("accept:" + clientIp(request), { limit: 10 })) throw new HttpsError("resource-exhausted", "invite-failed");
   return runInviteCall(acceptInvite, request.data);
 });
 
@@ -883,7 +886,7 @@ async function stripeClient() {
 }
 
 export const ensureReferralCode = onCall(
-  { region: INVITE_REGION, invoker: "public", cors: true },
+  { region: INVITE_REGION, invoker: "public", cors: CALLABLE_CORS },
   async request => {
     if (!request.auth) throw new HttpsError("unauthenticated", "sign-in");
     ensureAdmin();
@@ -917,7 +920,7 @@ export const ensureReferralCode = onCall(
 );
 
 export const attachSignupReferral = onCall(
-  { region: INVITE_REGION, invoker: "public", cors: true },
+  { region: INVITE_REGION, invoker: "public", cors: CALLABLE_CORS },
   async request => {
     if (!request.auth) throw new HttpsError("unauthenticated", "sign-in");
     ensureAdmin();
@@ -1083,7 +1086,7 @@ export const syncStripeStaff = onDocumentWritten(
 );
 
 export const deleteCompanyAccount = onCall(
-  { region: INVITE_REGION, secrets: STRIPE_KEY_SECRETS, invoker: "public", cors: true },
+  { region: INVITE_REGION, secrets: STRIPE_KEY_SECRETS, invoker: "public", cors: CALLABLE_CORS },
   async request => {
     if (!request.auth) throw new HttpsError("unauthenticated", "Sign in.");
     ensureAdmin();

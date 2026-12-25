@@ -306,7 +306,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v223-us-region";
+let SHELL_VERSION = "callup-shell-v224-security-hardening";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -10685,7 +10685,7 @@ function bindForward(A) {
 let CLI = null, CLI_ERR = "";
 async function loadClients(force) {
   if (!CLI || force) {
-    const ref = myCompanyId() === "heartwood" ? collection(db, "clients") : query(collection(db, "clients"), where("companyId", "==", myCompanyId()));
+    const ref = query(collection(db, "clients"), where("companyId", "==", myCompanyId()));
     try { CLI = (await getDocs(ref)).docs.map(d => ({ id: d.id, ...d.data() })).filter(c => docCompanyId(c) === myCompanyId()); CLI_ERR = ""; } catch (e) { CLI = []; CLI_ERR = e.code || e.message; }
     refreshClientLists();
   }
@@ -13146,7 +13146,7 @@ function swmsAdminHtml() {
 function sigDetail(id) {
   const s = (ui.allSigs || ui.mySigs || []).find(x => x.id === id) || (ui.mySigs || []).find(x => x.id === id); if (!s) return;
   const v = incOverlay(`<h3>✍ ${esc(s.swmsTitle || s.swmsId)}</h3>
-    <div class="sigimg"><img src="${s.sig}" alt="Signature of ${esc(s.name)}"></div>
+    <div class="sigimg">${/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(s.sig || "") ? `<img src="${s.sig}" alt="Signature of ${esc(s.name)}">` : `<p class="muted">Signature image is not available.</p>`}</div>
     <dl class="sigdl"><dt>Printed name</dt><dd>${esc(s.name)}</dd><dt>Signed</dt><dd>${esc(swDT(sigMs(s)))}</dd><dt>Expires</dt><dd>${esc(swD(sigExp(s)))}</dd>
     <dt>SWMS version</dt><dd>${esc(s.version)}</dd><dt>Job</dt><dd>${esc(s.jobLabel || "—")}</dd><dt>User ID</dt><dd><small>${esc(s.uid)}</small></dd></dl>
     <div class="btns"><button type="button" class="mbtn ghost" data-x>Close</button></div>`);

@@ -1,10 +1,30 @@
+## Security audit and hardening (v224)
+
+Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves.
+
+Heartwood crew could read every `clients/{id}` document, including another company's builder contacts, because the Heartwood read did not check `companyId`. Heartwood admins could also write any client document. Those reads and writes are now Heartwood-only. A missing `companyId` still counts as Heartwood on get. Heartwood client lists now filter `companyId == heartwood`. New Heartwood clients write `companyId: "heartwood"`. Existing Heartwood clients with no `companyId` stay readable by id and drop out of the Clients list until they are backfilled.
+
+Quote depot Maps links now accept only `https:` URLs, in the app and in quote-rates rules. Hosting for the jobs app and the marketing site sends CSP, `nosniff`, frame denial, Referrer-Policy and Permissions-Policy. Public invite and billing callables use an origin allowlist. Invite preview/accept have a per-instance rate limit. The route proxy ignores a non-HeiGIT `ORS_BASE_URL`.
+
+Service worker for this change is `callup-shell-v224-security-hardening`.
+
+Manual steps after approval, from a fresh clone, and not from `cloud/firebase.json`:
+1. Backfill `companyId: "heartwood"` on Heartwood `clients` documents that have no `companyId`. Do not change other companies' clients.
+2. Publish `cloud/firestore.production.rules` only (never the emulator rules).
+3. Publish Storage rules from `cloud/production/storage.rules` if photo/chat tenant matching should follow `companyId` first.
+4. Deploy functions whose CORS or invite/route checks changed: `previewStaffInvite`, `acceptStaffInvite`, `ensureReferralCode`, `attachSignupReferral`, `deleteCompanyAccount`, `routeProxy`.
+5. `bash tools/build-callup-hosting.sh`, then hosting with `--config cloud/firebase.hosting.json`.
+6. Marketing site hosting from `callup-site/` with that folder's `firebase.json`.
+
+No production data was changed by this branch.
+
 ## CallUp olive, orange and clipboard branding (v221)
 
 Not deployed to hosting. Do not run a Firebase hosting deploy from this change. Do not deploy from this branch.
 
 CallUp app icons, favicon, PWA manifest, top bar and wordmark now use the olive (`#191b14`), orange (`#f05a16`) and brown clipboard (`#362012`) look from `callup-site/` and callupapp.com.au. Heartwood Earthworx still shows as the signed-in company name and logo under the CallUp wordmark. Help tutorial videos 11, 19, 22 and 24 now follow the same screen permissions as the app: the live crew map is manager/admin, and invoicing, subcontracting and old-job cleanup are admin-only.
 
-Service worker for this change is `callup-shell-v223-us-region`.
+Service worker for this change is `callup-shell-v224-security-hardening`.
 
 ## Home weather matches Field Helper (v220)
 

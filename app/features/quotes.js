@@ -19,6 +19,7 @@ import { measureReviewHtml, measureSetupHtml } from "./packs/form.js";
 import { changeLines, compareHtml, commercialSnapshot, diffRevisions, revisionBody, revisionDocId, revisionNeeded, revisionsPanelHtml } from "./quote-revisions.js";
 import { customerAcceptedNote } from "./quote-public.js";
 import { deviceOnline, needsSignal } from "./offline.js";
+import { safeHttpUrl } from "./html-safe.js";
 // Rates from meta/quoteRates only — never invent business rates.
 // Draft/Accepted are explicit quoteStatus fields.
 // Admins, managers and supervisors (canQuote / canSeeMoney). Rate edits: admin or manager (canEditQuoteRates).
@@ -672,7 +673,7 @@ export function quotesViewHtml(ui, esc, $$, helpers = {}) {
     ${quotePackNote(quoteTrade)}
     ${quoteTrade ? tradeToolsHtml(quoteTrade, { canEdit: editRates, focus: activeQuoteTradeId() }) : ""}
     <p class="pad sub">Depot (travel start): <b>${esc(rates.yardAddress || DEFAULT_DEPOT.yardAddress || "not set")}</b>
-      · <a href="${esc(rates.yardMapsUrl || DEFAULT_DEPOT.yardMapsUrl)}" target="_blank" rel="noopener">Maps</a></p>
+      ${safeHttpUrl(rates.yardMapsUrl || DEFAULT_DEPOT.yardMapsUrl) ? `· <a href="${esc(safeHttpUrl(rates.yardMapsUrl || DEFAULT_DEPOT.yardMapsUrl))}" target="_blank" rel="noopener noreferrer">Maps</a>` : ""}</p>
     ${measuredView || !earthworksOn
       ? `<p class="pad warnt">Prices in this pack are starting-point defaults to review (A$ ex GST). Change a price on the quote, or save it as your company default.</p>`
       : (rateWarn ? `<p class="pad warnt">Set plant (incl. operator), labourer, travel, materials and tip rates before accepting — nothing is invented for you.</p>` : "")}
@@ -804,7 +805,7 @@ function sharedRatesSectionHtml(rates, esc) {
 
 /** Rates dialog body, one section per selected trade, then the shared travel and depot block. */
 export function ratesEditorHtml(rates, setup, escFn) {
-  const esc = escFn || (s => String(s ?? ""));
+  const esc = escFn || (s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
   const stored = rates || {};
   const trades = rateTrades(setup);
   const sections = trades.map(id => id === "earthworks" ? earthworksRatesSectionHtml(stored, esc) : measuredRatesSectionHtml(id, stored, esc)).filter(Boolean).join("");
@@ -828,7 +829,7 @@ export function buildQuoteRatesSave(values, previous, setup) {
   const fields = {
     travelPerKm: numOrNull(v.travelPerKm),
     yardAddress: String(v.yardAddress || "").trim() || DEFAULT_DEPOT.yardAddress,
-    yardMapsUrl: String(v.yardMapsUrl || "").trim() || DEFAULT_DEPOT.yardMapsUrl,
+    yardMapsUrl: safeHttpUrl(String(v.yardMapsUrl || "").trim()) || safeHttpUrl(DEFAULT_DEPOT.yardMapsUrl),
     extraPresets: sanitizeSavedPresets((prev.extraPresets || []).filter(p => !remove.has(p.id))),
   };
   if (earth) {
@@ -2323,12 +2324,12 @@ function earthworksSetupHtml(sec, rates, esc, canSeeMoney, showDay) {
 
 function earthworksReviewFields(sec, rates, esc, canSeeMoney) {
   const depot = rates.yardAddress || DEFAULT_DEPOT.yardAddress;
-  const maps = rates.yardMapsUrl || DEFAULT_DEPOT.yardMapsUrl;
+  const maps = safeHttpUrl(rates.yardMapsUrl || DEFAULT_DEPOT.yardMapsUrl);
   const rateTxt = (v, suffix) => (v != null && canSeeMoney) ? `$${Number(v).toFixed(2)}${suffix} ex GST` : "not set yet";
   const anyDay = (sec.machines || []).some(id => machineRateOf(rates, id).unit === "day")
     || (sec.includeLabourer && rates.labourerUnit === "day");
   return `<details class="qw-extra"><summary>Travel, materials and rubbish</summary>
-    <p class="sub">Depot (start): <b>${esc(depot)}</b> · <a href="${esc(maps)}" target="_blank" rel="noopener">Maps link</a>. Calculate travel uses a road distance (OSRM). Straight-line is never filled in as travel km.</p>
+    <p class="sub">Depot (start): <b>${esc(depot)}</b>${maps ? ` · <a href="${esc(maps)}" target="_blank" rel="noopener noreferrer">Maps link</a>` : ""}. Calculate travel uses a road distance (OSRM). Straight-line is never filled in as travel km.</p>
     <div class="row gap">
       <label class="ck"><input type="radio" data-field="travelMode" data-sec="${esc(sec.id)}" name="travelMode-${esc(sec.id)}" value="oneway" ${sec.travelMode !== "return" ? "checked" : ""}> One-way</label>
       <label class="ck"><input type="radio" data-field="travelMode" data-sec="${esc(sec.id)}" name="travelMode-${esc(sec.id)}" value="return" ${sec.travelMode === "return" ? "checked" : ""}> Return (×2)</label>
