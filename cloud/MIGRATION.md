@@ -4,7 +4,7 @@ Not deployed to hosting. Do not run a Firebase hosting deploy from this change. 
 
 CallUp app icons, favicon, PWA manifest, top bar and wordmark now use the olive (`#191b14`), orange (`#f05a16`) and brown clipboard (`#362012`) look from `callup-site/` and callupapp.com.au. Heartwood Earthworx still shows as the signed-in company name and logo under the CallUp wordmark. Help tutorial videos 11, 19, 22 and 24 now follow the same screen permissions as the app: the live crew map is manager/admin, and invoicing, subcontracting and old-job cleanup are admin-only.
 
-Service worker for this change is `callup-shell-v222-ux-polish`.
+Service worker for this change is `callup-shell-v223-us-region`.
 
 ## Home weather matches Field Helper (v220)
 

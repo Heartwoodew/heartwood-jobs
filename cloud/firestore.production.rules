@@ -249,8 +249,8 @@ service cloud.firestore {
           data.addressParts.size() == 4
           && data.addressParts.street.size() > 0 && data.addressParts.street.size() <= 80
           && data.addressParts.suburb.size() > 0 && data.addressParts.suburb.size() <= 40
-          && data.addressParts.state.size() == 3
-          && data.addressParts.postcode.size() == 4);
+          && (data.addressParts.state.size() == 2 || data.addressParts.state.size() == 3)
+          && (data.addressParts.postcode.size() == 4 || data.addressParts.postcode.size() == 5 || data.addressParts.postcode.size() == 10));
       }
             function companyDetailText(data) {
         return data.name is string && data.name.size() >= 1 && data.name.size() <= 80
@@ -264,7 +264,9 @@ service cloud.firestore {
           && data.accountsEmail is string && data.accountsEmail.size() >= 6 && data.accountsEmail.size() <= 120
           && data.hubdocAddress is string && data.hubdocAddress.size() <= 120
           && (data.hubdocAddress == "" || data.hubdocAddress.matches('^[a-z0-9._+-]+@app[.]hubdoc[.]com$'))
-          && addressPartsOk(data);
+          && addressPartsOk(data)
+          && (!("region" in data) || data.region == "AU" || data.region == "US")
+          && (!("taxRate" in data) || (data.taxRate is number && data.taxRate >= 0 && data.taxRate <= 100));
       }
       function companyBillingLocked(data) {
         return data.billing is map
@@ -311,7 +313,7 @@ service cloud.firestore {
           && !hasProfile()
           && companyIdOk(companyId)
           && companyId != "heartwood"
-          && d.keys().hasOnly(["name", "legalName", "abn", "signoff", "logoUrl", "address", "addressParts", "phone", "email", "accountsEmail", "hubdocAddress", "ownerUid", "createdBy", "status", "plan", "origin", "isTest", "signedUpAt", "trialEndsAt", "staffCount", "jobCount", "lastActivityAt", "billing", "trade", "trades"])
+          && d.keys().hasOnly(["name", "legalName", "abn", "signoff", "logoUrl", "address", "addressParts", "phone", "email", "accountsEmail", "hubdocAddress", "region", "taxRate", "ownerUid", "createdBy", "status", "plan", "origin", "isTest", "signedUpAt", "trialEndsAt", "staffCount", "jobCount", "lastActivityAt", "billing", "trade", "trades"])
           && companyDetailText(d) && tradeFieldOk(d) && (!("trades" in d) || tradesListOk(d.trades))
           && d.ownerUid == request.auth.uid
           && d.createdBy == request.auth.uid
@@ -333,7 +335,7 @@ service cloud.firestore {
         let next = docData();
         let prev = prevData();
         let diff = next.diff(prev).affectedKeys();
-        return diff.hasOnly(["name", "legalName", "abn", "signoff", "logoUrl", "address", "addressParts", "phone", "email", "accountsEmail", "hubdocAddress", "jobPrefix", "accountsName"])
+        return diff.hasOnly(["name", "legalName", "abn", "signoff", "logoUrl", "address", "addressParts", "phone", "email", "accountsEmail", "hubdocAddress", "jobPrefix", "accountsName", "region", "taxRate"])
           && referralFieldsSame()
           && signedIn()
           && companyId == callerCompany()
@@ -357,7 +359,7 @@ service cloud.firestore {
         return platformOwner()
           && companyIdOk(companyId)
           && companyId != "heartwood"
-          && d.keys().hasOnly(["name", "legalName", "abn", "signoff", "logoUrl", "address", "addressParts", "phone", "email", "accountsEmail", "hubdocAddress", "ownerUid", "createdBy", "status", "plan", "origin", "isTest", "demoData", "signedUpAt", "trialEndsAt", "staffCount", "jobCount", "lastActivityAt", "billing", "trade", "trades"])
+          && d.keys().hasOnly(["name", "legalName", "abn", "signoff", "logoUrl", "address", "addressParts", "phone", "email", "accountsEmail", "hubdocAddress", "region", "taxRate", "ownerUid", "createdBy", "status", "plan", "origin", "isTest", "demoData", "signedUpAt", "trialEndsAt", "staffCount", "jobCount", "lastActivityAt", "billing", "trade", "trades"])
           && companyDetailText(d) && tradeFieldOk(d) && (!("trades" in d) || tradesListOk(d.trades))
           && d.isTest == true
           && d.plan == "trial"
@@ -381,7 +383,7 @@ service cloud.firestore {
           && !hasProfile()
           && companyIdOk(companyId)
           && companyId != "heartwood"
-          && d.keys().hasOnly(["name", "legalName", "abn", "signoff", "logoUrl", "address", "addressParts", "phone", "email", "accountsEmail", "hubdocAddress", "ownerUid", "createdBy", "status", "plan", "origin", "isTest", "demoData", "friendInvite", "friendEndsAt", "signedUpAt", "trialEndsAt", "staffCount", "jobCount", "lastActivityAt", "billing", "trade", "trades"])
+          && d.keys().hasOnly(["name", "legalName", "abn", "signoff", "logoUrl", "address", "addressParts", "phone", "email", "accountsEmail", "hubdocAddress", "region", "taxRate", "ownerUid", "createdBy", "status", "plan", "origin", "isTest", "demoData", "friendInvite", "friendEndsAt", "signedUpAt", "trialEndsAt", "staffCount", "jobCount", "lastActivityAt", "billing", "trade", "trades"])
           && companyDetailText(d) && tradeFieldOk(d) && (!("trades" in d) || tradesListOk(d.trades))
           && d.plan == "friend"
           && d.isTest == false

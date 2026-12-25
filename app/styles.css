@@ -1,3 +1,6 @@
+.regionpick{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0 12px}
+.regionpick legend{font-weight:700;padding:0 4px}
+.regionpick .ck{display:flex;align-items:center;gap:8px;margin:6px 0}
 :root{--bg:#f6f1ea;--card:#fffdf9;--ink:#2b2118;--mut:#7a6a5a;--br:#3b2a1a;--acc:#8a5a2b;--line:#e4d9cc;
  --spoil:#b5651d;--backslab:#4a6fa5;--clean:#3f8f5a;--other:#7d6b9e}
 *{box-sizing:border-box}body{margin:0;font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}

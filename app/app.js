@@ -87,6 +87,7 @@ import {
   jobUnallocated, tapAssignHintHtml, crewLoadHtml, crewLoadLabel, bookedHoursFor, dayCapacityHours, jobsClash,
 } from "./features/ux-dispatch.js";
 import { PRODUCT_NAME, POWERED_BY, clearSavedOrg, orgSettings, saveOrgSettings, setActiveCompany } from "./org-settings.js";
+import { activeCompanyRegion, activeTimeZoneValue, guessSignupRegion, localizeCopy, localizeDom, mapsQuerySuffix } from "./features/region.js";
 import {
   buildCompanyCreate, buildFriendCompany, buildTestCompany, companyAccess, companyDetailPatch, companyIdFromName, demoBundle,
   friendCodeOk, friendInviteLink, hoursBrand, isPlatformOwner, newFriendCode,
@@ -305,7 +306,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v222-ux-polish";
+let SHELL_VERSION = "callup-shell-v223-us-region";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -534,7 +535,10 @@ if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("message",
 export const CLIENTS = ["Orbit Homes (Qld) Pty Ltd", "Torsion Built Pty Ltd", "Silkwood Homes", "OJ Pippin Homes", "Envision Homes", "Coral Homes Qld Pty Ltd", "Private"];
 const TYPES = { spoil: "Spoil removal", backslab: "Backslab", waterproof: "Waterproofing", clean: "Site clean", other: "Other" };
 const STATUSES = ["Scheduled", "In progress", "Done", "Cancelled"];
-const TZ = "Australia/Brisbane";
+let TZ = "Australia/Brisbane";
+function refreshRegionClock() {
+  TZ = activeTimeZoneValue() || (activeCompanyRegion() === "US" ? "America/New_York" : "Australia/Brisbane");
+}
 const $ = (s, el = document) => el.querySelector(s);
 function paintApp(html) {
   if (bootGuard) {
@@ -542,21 +546,43 @@ function paintApp(html) {
     bootGuard.done();
   }
   const root = $("#app");
-  if (root) root.innerHTML = html;
+  if (root) {
+    root.innerHTML = html;
+    localizeDom(root);
+  }
 }
+let regionWatchOn = false;
+function watchRegionCopy() {
+  if (regionWatchOn || typeof MutationObserver === "undefined" || !document.body) return;
+  regionWatchOn = true;
+  const obs = new MutationObserver(records => {
+    if (activeCompanyRegion() !== "US") return;
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node.nodeType === 1) localizeDom(node);
+        else if (node.nodeType === 3 && node.parentElement) localizeDom(node.parentElement);
+      }
+    }
+  });
+  obs.observe(document.body, { childList: true, subtree: true });
+}
+watchRegionCopy();
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ymd = d => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(d);           // YYYY-MM-DD in Brisbane
 const todayStr = () => (window.HW_TODAY || ymd(new Date()));
 const addDays = (s, n) => { const d = new Date(s + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const dayLabel = s => new Date(s + "T00:00:00Z").toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" });
 const dowMon = s => (new Date(s + "T00:00:00Z").getUTCDay() + 6) % 7;      // 0 = Monday
-const mapsUrl = a => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(a + ", QLD");
+const mapsUrl = a => {
+  const suffix = mapsQuerySuffix();
+  return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(suffix ? a + ", " + suffix : a);
+};
 function undoToast(msg, undo, ms = 7000) {
   const t = $("#toast"); t.innerHTML = `${esc(msg)} <button type="button" class="toast-undo">Undo</button>`; t.classList.remove("hidden");
   t.querySelector(".toast-undo").onclick = async () => { t.classList.add("hidden"); try { await undo(); } catch (e) { toast("Undo failed: " + (e.code || e.message)); } };
   clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add("hidden"), ms);
 }
-function toast(msg) { const t = $("#toast"); t.classList.remove("done-mode"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add("hidden"), 2500); }
+function toast(msg) { const t = $("#toast"); t.classList.remove("done-mode"); t.textContent = localizeCopy(msg); t.classList.remove("hidden"); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add("hidden"), 2500); }
 function crewCallTarget(job) {
   const mobile = String(job && (job.contactPhone || job.supervisorMobile) || "").trim();
   if (mobile) return { href: telHref(mobile), label: "Call supervisor" };
@@ -1379,6 +1405,7 @@ async function loadCompanyBrand() {
   const fallback = { companyId: id, name: id === "heartwood" ? "" : "Your company" };
   if (loaded) setActiveCompany(loaded);
   else setActiveCompany(id === "heartwood" ? null : fallback);
+  refreshRegionClock();
   ui.companyAccess = companyAccess(loaded, id);
   if (ui.companyAccess.paused) {
     paintBrand();
@@ -1937,9 +1964,10 @@ async function companyIdTaken(companyId) {
     throw e;
   }
 }
-function renderSignup(friendCode = "") {
+function renderSignup(friendCode = "", regionOverride = "") {
   paintBrand();
-  paintApp(signupFormHtml({ friend: friendCodeOk(friendCode) }));
+  const signupRegion = regionOverride || guessSignupRegion({ search: location.search });
+  paintApp(signupFormHtml({ friend: friendCodeOk(friendCode), region: signupRegion }));
   if (friendCode && !friendCodeOk(friendCode)) {
     const err = $("#signuperr");
     if (err) err.textContent = "That friend invite code is not valid.";
@@ -1949,6 +1977,22 @@ function renderSignup(friendCode = "") {
   const invitedEmail = friendCodeOk(friendCode) ? (new URLSearchParams(location.search).get("email") || "").trim().slice(0, 120) : "";
   if (invitedEmail && $("#signup").ownerEmail && !$("#signup").ownerEmail.value) $("#signup").ownerEmail.value = invitedEmail;
   bindTradeSearch($("#signup"));
+  $("#signup").querySelectorAll("input[name=region]").forEach(el => {
+    el.addEventListener("change", () => {
+      const form = $("#signup");
+      if (!form) return;
+      const kept = {};
+      for (const field of ["ownerName", "ownerEmail", "password", "name", "legalName", "abn", "taxRate", "street", "suburb", "state", "postcode", "phone", "email", "accountsEmail", "hubdocAddress"]) {
+        if (form[field]) kept[field] = form[field].value;
+      }
+      const trades = [...form.querySelectorAll("input[name=trades]:checked")].map(box => box.value);
+      renderSignup(friendCode, el.value);
+      const next = $("#signup");
+      if (!next) return;
+      for (const [field, value] of Object.entries(kept)) if (next[field]) next[field].value = value;
+      next.querySelectorAll("input[name=trades]").forEach(box => { box.checked = trades.includes(box.value); });
+    });
+  });
   const tradeOrder = [];
   $("#signup").querySelectorAll("input[name=trades]").forEach(el => {
     el.addEventListener("change", () => {
@@ -1985,9 +2029,11 @@ function renderSignup(friendCode = "") {
     const checkedIds = [...(f.querySelectorAll("input[name=trades]:checked") || [])].map(el => el.value);
     const trades = sanitizeTradeList([...tradeOrder.filter(id => checkedIds.includes(id)), ...checkedIds]);
     if (f.accountsEmail && !f.accountsEmail.value.trim() && f.email.value.trim()) f.accountsEmail.value = f.email.value.trim();
+    const region = (f.querySelector("input[name=region]:checked") || {}).value || "AU";
     const problems = signupFieldErrors({
       ownerName: f.ownerName.value, ownerEmail: f.ownerEmail.value, password: f.password.value, trades,
-      name: f.name.value, legalName: f.legalName.value, abn: f.abn.value,
+      name: f.name.value, legalName: f.legalName.value, abn: f.abn.value, region,
+      taxRate: f.taxRate ? f.taxRate.value : "",
       street: f.street.value, suburb: f.suburb.value, state: f.state.value, postcode: f.postcode.value,
       phone: f.phone.value, email: f.email.value, accountsEmail: f.accountsEmail.value, hubdocAddress: f.hubdocAddress.value,
     });
@@ -2008,12 +2054,13 @@ function renderSignup(friendCode = "") {
       return;
     }
     const checked = validateCompanyInput({
-      name: f.name.value, legalName: f.legalName.value, abn: f.abn.value,
+      name: f.name.value, legalName: f.legalName.value, abn: f.abn.value, region,
+      taxRate: f.taxRate ? f.taxRate.value : "",
       street: f.street.value, suburb: f.suburb.value, state: f.state.value, postcode: f.postcode.value,
       phone: f.phone.value, email: f.email.value, accountsEmail: f.accountsEmail.value,
       hubdocAddress: f.hubdocAddress.value, logoUrl: "", signoff: f.name.value,
     });
-    if (!checked.ok) { err.textContent = companyFailure(checked.reason); return; }
+    if (!checked.ok) { err.textContent = companyFailure(checked.reason, region); return; }
     const logoFile = f.logoFile && f.logoFile.files && f.logoFile.files[0];
     if (logoFile) {
       const logoCheck = await inspectLogoFile(logoFile);
@@ -2086,7 +2133,7 @@ function renderSignup(friendCode = "") {
       const code = e && e.code === "auth/email-already-in-use" ? "email-in-use"
         : e && e.code === "auth/weak-password" ? "weak-password"
         : (e && e.code) || "permission-denied";
-      err.textContent = companyFailure(code) || (e.code || e.message);
+      err.textContent = companyFailure(code, region) || (e.code || e.message);
     }
   };
 }
@@ -2318,17 +2365,20 @@ function bindSettings(A) {
     }
     if (form.logoUrl) form.logoUrl.value = logoUrl;
     const prevAddressKey = addressCacheKey(org.address);
+    const region = (form.querySelector("input[name=region]:checked") || {}).value || org.region || "AU";
     const checked = companyDetailPatch(org, {
-      name: form.name.value, legalName: form.legalName.value, abn: form.abn.value,
+      name: form.name.value, legalName: form.legalName.value, abn: form.abn.value, region,
+      taxRate: form.taxRate ? form.taxRate.value : org.taxRate,
       street: form.street.value, suburb: form.suburb.value, state: form.state.value, postcode: form.postcode.value,
       phone: form.phone.value, email: form.email.value, accountsEmail: form.accountsEmail.value,
       hubdocAddress: form.hubdocAddress.value, signoff: form.signoff.value, logoUrl,
       ...(form.jobPrefix ? { jobPrefix: form.jobPrefix.value } : {}), ...(form.accountsName ? { accountsName: form.accountsName.value } : {}),
     });
-    if (!checked.ok) { toast(companyFailure(checked.reason)); return; }
+    if (!checked.ok) { toast(companyFailure(checked.reason, region)); return; }
     try {
       if (Object.keys(checked.patch).length) await updateDoc(doc(db, "companies", org.companyId), checked.patch);
       setActiveCompany({ ...org, ...checked.value, companyId: org.companyId });
+      refreshRegionClock();
       if (addressCacheKey(checked.value.address) !== prevAddressKey) clearHomeGeo();
       paintBrand();
       toast("Company details saved");

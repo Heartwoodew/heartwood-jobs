@@ -2,6 +2,7 @@
 // Restricted to Australia, biased to South East Queensland. Off (plain typing) when no key is configured,
 // when the script fails to load, or when Google rejects the key / API — the input keeps working either way.
 import { mapsConfig } from "../maps-config.js";
+import { activeCompanyRegion, activeLocale, geocodeCountry } from "./region.js";
 
 // SE QLD: roughly Toowoomba to the coast, Gympie to the NSW border.
 export const SEQ_BOUNDS = { south: -28.35, west: 151.8, north: -26.1, east: 153.65 };
@@ -48,7 +49,7 @@ function loadPlaces(cfg = mapsConfig) {
     const s = document.createElement("script");
     s.async = true;
     s.src = "https://maps.googleapis.com/maps/api/js?key=" + encodeURIComponent(cfg.placesApiKey.trim())
-      + "&v=weekly&loading=async&language=en-AU&region=AU&callback=__hwPlacesReady";
+      + "&v=weekly&loading=async&language=" + encodeURIComponent(activeLocale()) + "&region=" + encodeURIComponent(geocodeCountry().toUpperCase()) + "&callback=__hwPlacesReady";
     s.onerror = () => fail("script-blocked");
     document.head.appendChild(s);
   });
@@ -88,7 +89,7 @@ export function attachAddressSearch(input, { onPick, cfg = mapsConfig, lib: inje
     try {
       token = token || new lib.AutocompleteSessionToken();
       const { suggestions } = await lib.AutocompleteSuggestion.fetchAutocompleteSuggestions({
-        input: q, sessionToken: token, includedRegionCodes: ["au"], locationBias: SEQ_BOUNDS, language: "en-AU", region: "au"
+        input: q, sessionToken: token, includedRegionCodes: [geocodeCountry()], ...(activeCompanyRegion() === "US" ? {} : { locationBias: SEQ_BOUNDS }), language: activeLocale(), region: geocodeCountry()
       });
       if (my !== seq) return;
       const preds = (suggestions || []).map(s => s.placePrediction).filter(Boolean).slice(0, 5);

@@ -1,5 +1,6 @@
 // CallUp guided Quotes (Nov 2026). Prices always ex GST.
 import { orgSettings, POWERED_BY, PRODUCT_NAME } from "../org-settings.js";
+import { activeCompanyRegion, activeTaxRate, geocodeCountry } from "./region.js";
 import { scopeRecord } from "./company.js";
 import { JOB_MONEY_COLLECTION, jobMoneyDoc } from "./job-money.js";
 import { attachAddressSearch, placesEnabled, sanitizePlace } from "./places.js";
@@ -529,7 +530,7 @@ export function calcQuote(inputs, rates) {
   const gst = totalEx == null ? null : Math.round(Math.round(totalEx * 100) / 10) / 100;
   const totalInc = totalEx == null ? null : r2(totalEx + gst);
   return {
-    lines: rounded, totalEx, subtotalEx: totalEx, gst, totalInc, gstRate: GST_RATE,
+    lines: rounded, totalEx, subtotalEx: totalEx, gst, totalInc, gstRate: activeTaxRate(),
     adjustmentEx, extrasEx, extraItems, priceOverrides: overrides,
     missingRates, travelKm, hours, machineDays, matQty, tipLoads,
     machines, includeLabourer, presetId: resolvePresetId(machines),
@@ -599,7 +600,8 @@ async function geocodeAu(address) {
   const wait = Math.max(0, 1100 - (Date.now() - (ui._nomAt || 0)));
   if (wait) await new Promise(r => setTimeout(r, wait));
   ui._nomAt = Date.now();
-  const url = `${NOMINATIM}?format=json&limit=1&countrycodes=au&q=${encodeURIComponent(address + ", Queensland, Australia")}`;
+  const us = activeCompanyRegion() === "US";
+  const url = `${NOMINATIM}?format=json&limit=1&countrycodes=${geocodeCountry()}&q=${encodeURIComponent(us ? address : address + ", Queensland, Australia")}`;
   try {
     const res = await fetch(url, { headers: { Accept: "application/json", "User-Agent": `${PRODUCT_NAME}-Quotes/1.0 (alex@heartwoodew.com)` } });
     if (!res.ok) return null;
@@ -1353,7 +1355,7 @@ export function calcSections(input, rates) {
     subtotalEx: totalEx,
     gst: tax.gst,
     totalInc: tax.totalInc,
-    gstRate: GST_RATE,
+    gstRate: activeTaxRate(),
     adjustmentEx: r2(lines.filter(l => l.overridden && l.originalAmount != null).reduce((t, l) => t + ((l.amount || 0) - l.originalAmount), 0)),
     extrasEx: r2(lines.filter(l => l.extra && l.amount != null).reduce((t, l) => t + l.amount, 0)),
     allocatedHours,

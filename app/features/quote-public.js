@@ -80,9 +80,24 @@ export function publicLines(quote) {
   }).filter(line => line.label);
 }
 
+function quoteRegion(company) {
+  return String((company && (company.region || company.country)) || "").toUpperCase() === "US" ? "US" : "AU";
+}
+
+function taxCopy(company, quote) {
+  if (quoteRegion(company) !== "US") {
+    return { ex: "ex GST", subtotal: "Subtotal ex GST", tax: "GST", total: "Total inc GST", lang: "en-AU", taxId: "ABN" };
+  }
+  const rate = Number((quote && quote.gstRate) != null ? quote.gstRate : (company && company.taxRate != null ? Number(company.taxRate) / 100 : 0));
+  if (!rate) return { ex: "", subtotal: "Subtotal", tax: "Sales tax", total: "Total", lang: "en-US", taxId: "EIN" };
+  const pct = Math.round(rate * 1000) / 10;
+  return { ex: "plus sales tax", subtotal: "Subtotal", tax: `Sales tax (${pct}%)`, total: "Total with sales tax", lang: "en-US", taxId: "EIN" };
+}
+
 export function quoteEmailText({ company, quote, link }) {
   const who = (company && (company.name || company.legalName)) || "CallUp";
-  const lines = publicLines(quote).map(line => `- ${line.label}${line.amount != null ? `: ${money(line.amount)} ex GST` : ""}`);
+  const tax = taxCopy(company, quote);
+  const lines = publicLines(quote).map(line => `- ${line.label}${line.amount != null ? `: ${money(line.amount)}${tax.ex ? " " + tax.ex : ""}` : ""}`);
   return [
     `${who} sent you a quote.`,
     "",
@@ -92,9 +107,9 @@ export function quoteEmailText({ company, quote, link }) {
     lines.length ? "" : "",
     ...lines,
     "",
-    quote && quote.totalEx != null ? `Subtotal ex GST: ${money(quote.totalEx)}` : "",
-    quote && quote.gst != null ? `GST: ${money(quote.gst)}` : "",
-    quote && quote.totalInc != null ? `Total inc GST: ${money(quote.totalInc)}` : "",
+    quote && quote.totalEx != null ? `${tax.subtotal}: ${money(quote.totalEx)}` : "",
+    quote && quote.gst != null && !(quoteRegion(company) === "US" && !Number(quote.gst)) ? `${tax.tax}: ${money(quote.gst)}` : "",
+    quote && quote.totalInc != null ? `${tax.total}: ${money(quote.totalInc)}` : "",
     "",
     `Open the quote: ${link}`,
     "",
@@ -147,7 +162,8 @@ export function acceptCustomerQuote({ quote, name, ip, userAgent, now }) {
 
 function brandBlock(company) {
   const name = (company && (company.legalName || company.name)) || "Quote";
-  const bits = [company && company.abn ? `ABN ${company.abn}` : "", company && company.phone || "", company && company.email || ""].filter(Boolean);
+  const tax = taxCopy(company, null);
+  const bits = [company && company.abn ? `${tax.taxId} ${company.abn}` : "", company && company.phone || "", company && company.email || ""].filter(Boolean);
   const logo = company && /^https:\/\//.test(String(company.logoUrl || ""))
     ? `<img class="logo" alt="" src="${esc(company.logoUrl)}">` : "";
   return `${logo}<h1>${esc(name)}</h1>${bits.length ? `<p class="org">${esc(bits.join(" · "))}</p>` : ""}`;
@@ -156,17 +172,19 @@ function brandBlock(company) {
 export function publicQuoteHtml({ company, quote, accepted, token }) {
   const lines = publicLines(quote);
   const rows = lines.map(line => `<tr><td>${esc(line.label)}</td><td class="r">${line.amount != null ? esc(money(line.amount)) : ""}</td></tr>`).join("");
+  const tax = taxCopy(company, quote);
+  const hideTax = quoteRegion(company) === "US" && !Number(quote && quote.gst);
   const totals = quote && quote.totalEx != null
-    ? `<tr><td class="r">Subtotal ex GST</td><td class="r">${esc(money(quote.totalEx))}</td></tr>
-       <tr><td class="r">GST</td><td class="r">${esc(money(quote.gst))}</td></tr>
-       <tr class="t"><td class="r">Total inc GST</td><td class="r">${esc(money(quote.totalInc))}</td></tr>`
+    ? `<tr><td class="r">${esc(tax.subtotal)}</td><td class="r">${esc(money(quote.totalEx))}</td></tr>
+       ${hideTax ? "" : `<tr><td class="r">${esc(tax.tax)}</td><td class="r">${esc(money(quote.gst))}</td></tr>`}
+       <tr class="t"><td class="r">${esc(tax.total)}</td><td class="r">${esc(money(quote.totalInc))}</td></tr>`
     : `<tr><td colspan="2">This quote is not ready to price yet.</td></tr>`;
   const done = accepted && accepted.name;
   const form = done
     ? `<p class="ok">Accepted by ${esc(accepted.name)}.</p>`
     : `<form method="post" action="/q/${esc(token)}"><label>Your name<input name="name" required maxlength="80" autocomplete="name"></label>
         <button type="submit">Accept</button><p class="n">Accepting records your name and the time. There is no decline and no deposit.</p></form>`;
-  return `<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  return `<!doctype html><html lang="${tax.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Quote</title>
 <style>body{font:16px/1.45 system-ui,sans-serif;color:#1d1a16;max-width:640px;margin:24px auto;padding:0 16px}h1{font-size:22px;margin:0}.org,.n{color:#5c4e42}.logo{max-height:48px;display:block;margin-bottom:8px}table{width:100%;border-collapse:collapse;margin:12px 0}td{padding:8px 4px;border-bottom:1px solid #e4dbd0;vertical-align:top}.r{text-align:right;white-space:nowrap}tr.t td{font-weight:800;border-top:2px solid #1d1a16}button,input{font:inherit}input{display:block;width:100%;padding:8px;margin:6px 0 12px}button{background:#8a5a2b;color:#fff;border:0;border-radius:10px;padding:12px 16px;font-weight:700}.ok{background:#e7f5ea;padding:12px;border-radius:10px}</style></head><body>
 ${brandBlock(company)}
