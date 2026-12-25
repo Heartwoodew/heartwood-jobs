@@ -2,12 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  companyRegion, displayDistance, displayMeter, formatEin, formatIsoDate, formatPhone,
+  companyRegion, displayDistance, displayMeter, einOk, einOkOrBlank, formatEin, formatIsoDate, formatPhone,
   guessSignupRegion, localizeCopy, normalizeRegion, postcodeOk, regionFromQuery,
   stateOk, taxPercentOf,
 } from "../app/features/region.js";
-import { validateCompanyInput, companyDetailPatch, parseCompanyAddress } from "../app/features/company.js";
+import { validateCompanyInput, companyDetailPatch, companyFieldErrors, parseCompanyAddress } from "../app/features/company.js";
 import { signupFieldErrors, signupFormHtml, companySettingsHtml, failureText } from "../app/features/company-ui.js";
+import { matchHelp } from "../app/features/help.js";
 import { exIncText, incFromEx } from "../app/features/gst-display.js";
 import { gstFromEx } from "../app/features/packs/money.js";
 import { publicQuoteHtml, quoteEmailText } from "../app/features/quote-public.js";
@@ -58,14 +59,18 @@ test("signup query, country alias and US timezone preselect United States", () =
   assert.equal(guessSignupRegion({ search: "", timeZone: "Australia/Brisbane" }), "AU");
   const html = signupFormHtml({ region: "US" });
   assert.match(html, /United States/);
-  assert.match(html, /EIN \(Tax ID\)/);
+  assert.match(html, /EIN \(optional\)/);
+  assert.match(html, /placeholder="12-3456789"/);
   assert.match(html, /ZIP code/);
   assert.match(html, />City /);
   assert.match(html, /TX — Texas/);
   assert.match(html, /\(xxx\) xxx-xxxx/);
   assert.doesNotMatch(html, /needs an ABN/);
+  assert.doesNotMatch(html, /needs an EIN/);
+  assert.doesNotMatch(html, /name="abn" required/);
   const au = signupFormHtml({ region: "AU" });
   assert.match(au, /needs an ABN/);
+  assert.match(au, /name="abn" required/);
   assert.match(au, /QLD — Queensland/);
   assert.match(au, /Postcode/);
 });
@@ -106,6 +111,79 @@ test("US company validation accepts EIN, state and ZIP and rejects an ABN-only r
   assert.match(failureText("postcode", "US"), /ZIP/);
 });
 
+test("US signup and settings succeed with a blank EIN and still check a filled EIN", () => {
+  const blank = validateCompanyInput({
+    region: "US", taxRate: "0",
+    name: "Solo Civil", legalName: "Solo Civil LLC", abn: "",
+    street: "100 Main St", suburb: "Austin", state: "TX", postcode: "78701",
+    phone: "", email: "office@solo.test", accountsEmail: "accounts@solo.test",
+    hubdocAddress: "", logoUrl: "", signoff: "Solo Civil",
+  });
+  assert.equal(blank.ok, true);
+  assert.equal(blank.value.abn, "");
+  assert.equal(blank.value.region, "US");
+  const blankSignup = signupFieldErrors({
+    ownerName: "Ada", ownerEmail: "ada@example.com", password: "long-enough", trades: ["earthworks"],
+    region: "US", name: "Solo Civil", legalName: "Solo Civil LLC", abn: "  ",
+    street: "100 Main St", suburb: "Austin", state: "TX", postcode: "78701",
+    email: "office@solo.test",
+  });
+  assert.deepEqual(blankSignup, []);
+  assert.equal(companyFieldErrors({
+    region: "US", name: "Solo Civil", legalName: "Solo Civil LLC", abn: "",
+    street: "100 Main St", suburb: "Austin", state: "TX", postcode: "78701",
+    email: "office@solo.test", accountsEmail: "accounts@solo.test",
+  }).includes("abn"), false);
+  assert.equal(validateCompanyInput({
+    region: "US", name: "Solo Civil", legalName: "Solo Civil LLC", abn: "123456789",
+    street: "100 Main St", suburb: "Austin", state: "TX", postcode: "78701",
+    email: "office@solo.test", accountsEmail: "accounts@solo.test",
+  }).value.abn, "12-3456789");
+  assert.equal(validateCompanyInput({
+    region: "US", name: "Solo Civil", legalName: "Solo Civil LLC", abn: "12-3456789",
+    street: "100 Main St", suburb: "Austin", state: "TX", postcode: "78701",
+    email: "office@solo.test", accountsEmail: "accounts@solo.test",
+  }).ok, true);
+  assert.equal(validateCompanyInput({
+    region: "US", name: "Solo Civil", legalName: "Solo Civil LLC", abn: "12-345",
+    street: "100 Main St", suburb: "Austin", state: "TX", postcode: "78701",
+    email: "office@solo.test", accountsEmail: "accounts@solo.test",
+  }).reason, "abn");
+  assert.equal(einOk("12-3456789"), true);
+  assert.equal(einOk("123456789"), true);
+  assert.equal(einOk("12-345"), false);
+  assert.equal(einOkOrBlank(""), true);
+  assert.equal(einOkOrBlank("12-345"), false);
+  const settings = companySettingsHtml({
+    companyId: "solo", name: "Solo Civil", legalName: "Solo Civil LLC",
+    abn: "", region: "US", taxRate: 0, signoff: "Solo Civil",
+    address: "100 Main St, Austin TX 78701", phone: "", email: "office@solo.test",
+    accountsEmail: "accounts@solo.test",
+  }, { canEdit: true });
+  assert.match(settings, /EIN \(optional\)/);
+  assert.doesNotMatch(settings, /name="abn" required/);
+  const cleared = companyDetailPatch(
+    { name: "Solo Civil", legalName: "Solo Civil LLC", abn: "12-3456789", region: "US", taxRate: 0, address: "100 Main St, Austin TX 78701", email: "office@solo.test", accountsEmail: "accounts@solo.test", signoff: "Solo Civil", phone: "", hubdocAddress: "", logoUrl: "" },
+    { abn: "", street: "100 Main St", suburb: "Austin", state: "TX", postcode: "78701" },
+  );
+  assert.equal(cleared.ok, true);
+  assert.equal(cleared.patch.abn, "");
+  const quote = publicQuoteHtml({
+    company: { name: "Solo Civil", legalName: "Solo Civil LLC", abn: "", region: "US", taxRate: 0 },
+    quote: { client: "City", address: "1 Main", lines: [{ name: "Cut", amount: 100 }], totalEx: 100, gst: 0, totalInc: 100, gstRate: 0 },
+    token: "a".repeat(32),
+  });
+  assert.doesNotMatch(quote, /EIN /);
+  assert.match(quote, /Solo Civil LLC/);
+  const usHelp = matchHelp("How do I create a company?", { role: "admin", canSeeMoney: true, region: "US" });
+  assert.match(usHelp.text, /EIN is optional/);
+  assert.doesNotMatch(usHelp.text, /required even on a trial/);
+  const auHelp = matchHelp("How do I create a company?", { role: "admin", canSeeMoney: true, region: "AU" });
+  assert.match(auHelp.text, /The ABN is required even on a trial/);
+  const rules = readFileSync(new URL("../cloud/firestore.production.rules", import.meta.url), "utf8");
+  assert.match(rules, /data\.abn\.size\(\) >= 1 \|\| data\.get\("region", "AU"\) == "US"/);
+});
+
 test("AU validation and settings stay on ABN, GST wording and 4-digit postcodes", () => {
   const au = validateCompanyInput({
     name: "Acme Civil", legalName: "Acme Civil Pty Ltd", abn: "51 824 753 556",
@@ -116,6 +194,11 @@ test("AU validation and settings stay on ABN, GST wording and 4-digit postcodes"
   assert.equal(au.ok, true);
   assert.equal(au.value.region, "AU");
   assert.equal(au.value.taxRate, undefined);
+  assert.equal(validateCompanyInput({
+    name: "Acme Civil", legalName: "Acme Civil Pty Ltd", abn: "",
+    street: "1 Yard St", suburb: "Brisbane", state: "QLD", postcode: "4000",
+    email: "office@acme.test", accountsEmail: "accounts@acme.test",
+  }).reason, "abn");
   const settings = companySettingsHtml({
     companyId: "heartwood", name: "Heartwood Earthworx", legalName: "Heartwood Earthworx Pty Ltd",
     abn: "31 667 738 098", signoff: "Heartwood Earthworx", address: "208-220 Holdsworth Rd, Chuwar QLD 4306",
@@ -124,14 +207,16 @@ test("AU validation and settings stay on ABN, GST wording and 4-digit postcodes"
   assert.match(settings, />ABN</);
   assert.match(settings, /Australia/);
   assert.match(settings, /Postcode/);
-  assert.doesNotMatch(settings, /EIN \(Tax ID\)/);
+  assert.match(settings, /name="abn" required/);
+  assert.doesNotMatch(settings, /EIN \(optional\)/);
   const switched = companySettingsHtml({
     companyId: "lonestar", name: "Lone Star Civil", legalName: "Lone Star Civil LLC",
     abn: "12-3456789", region: "US", taxRate: 8.25, signoff: "Lone Star",
     address: "100 Main St, Austin TX 78701", phone: "", email: "office@lonestar.test",
     accountsEmail: "accounts@lonestar.test",
   }, { canEdit: true });
-  assert.match(switched, /EIN \(Tax ID\)/);
+  assert.match(switched, /EIN \(optional\)/);
+  assert.doesNotMatch(switched, /name="abn" required/);
   assert.match(switched, /Sales tax rate/);
   assert.match(switched, /ZIP code/);
   const patch = companyDetailPatch(
@@ -184,7 +269,7 @@ test("US tax, dates, phones, units and public quotes drop hardcoded GST", () => 
 
 test("the shell caches the region module and the rules accept AU or US", () => {
   const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v224-settings-region/);
+  assert.match(sw, /callup-shell-v224-us-ein-optional/);
   assert.match(sw, /features\/region\.js/);
   const rules = readFileSync(new URL("../cloud/firestore.production.rules", import.meta.url), "utf8");
   assert.match(rules, /data.region == "AU" \|\| data.region == "US"/);

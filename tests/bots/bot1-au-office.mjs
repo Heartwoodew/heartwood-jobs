@@ -18,7 +18,7 @@ export async function runBot1({ browser, origin, env }) {
     assert.match(signup, /Suburb/);
     assert.match(signup, /Postcode/);
     assert.match(signup, /Australia/);
-    assert.doesNotMatch(signup, /EIN \(Tax ID\)/);
+    assert.doesNotMatch(signup, /EIN \(optional\)/);
 
     await fillSignup(page, {
       region: "AU",

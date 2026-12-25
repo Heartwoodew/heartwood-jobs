@@ -28,7 +28,7 @@ async function signupUs(browser, origin, viewport) {
     await openSignup(page, origin, "?region=US");
     const html = await page.locator("#signup").innerText();
     assert.match(html, /United States/);
-    assert.match(html, /EIN \(Tax ID\)/);
+    assert.match(html, /EIN \(optional\)/);
     assert.match(html, /City/);
     assert.match(html, /ZIP code/);
     assert.match(html, /\(xxx\) xxx-xxxx|\+1/);
@@ -53,7 +53,7 @@ async function signupUs(browser, origin, viewport) {
     await goAdmin(page, "settings");
     await page.locator("#orgform").waitFor({ timeout: 15000 });
     const settings = await pageText(page);
-    assert.match(settings, /EIN \(Tax ID\)/);
+    assert.match(settings, /EIN \(optional\)/);
     assert.match(settings, /Sales tax rate/);
     assert.match(settings, /ZIP code/);
     assert.match(settings, /City/);
@@ -140,7 +140,7 @@ async function switchRegions(browser, origin, env) {
     await page.locator("#logout").waitFor({ timeout: 20000 });
     await goAdmin(page, "settings");
     const us = await pageText(page);
-    assert.match(us, /EIN \(Tax ID\)/);
+    assert.match(us, /EIN \(optional\)/);
     assert.match(us, /ZIP code/);
     const errs = unexpectedErrors(page);
     assert.equal(errs.length, 0, "Bot 2 region switch errors:\n" + errs.join("\n"));
@@ -161,7 +161,7 @@ async function legacyDefaultsToAu(browser, origin, env) {
     assert.match(text, /Australia/);
     assert.match(text, /ABN/);
     assert.match(text, /Postcode/);
-    assert.doesNotMatch(text, /EIN \(Tax ID\)/);
+    assert.doesNotMatch(text, /EIN \(optional\)/);
     const auRadio = page.locator('#orgform input[name=region][value="AU"]');
     assert.equal(await auRadio.isChecked(), true);
     const errs = unexpectedErrors(page);

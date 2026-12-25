@@ -255,7 +255,8 @@ service cloud.firestore {
             function companyDetailText(data) {
         return data.name is string && data.name.size() >= 1 && data.name.size() <= 80
           && data.legalName is string && data.legalName.size() >= 1 && data.legalName.size() <= 120
-          && data.abn is string && data.abn.size() >= 1 && data.abn.size() <= 20
+          && data.abn is string && data.abn.size() <= 20
+          && (data.abn.size() >= 1 || data.get("region", "AU") == "US")
           && data.signoff is string && data.signoff.size() <= 80
           && data.logoUrl is string && data.logoUrl.size() <= 300
           && data.address is string && data.address.size() >= 1 && data.address.size() <= 160
