@@ -4,6 +4,7 @@
 import { POWERED_BY, PRODUCT_NAME } from "../org-settings.js";
 import { addressFieldsFromCompany, companyFieldErrors, derivedJobPrefix, filterMaster, friendInviteLink, masterTotals } from "./company.js";
 import { companyRegion, guessSignupRegion, label, statesFor } from "./region.js";
+import { loadRoutingConfig, routingSettingsHtml } from "./vehicle-profile.js";
 import { inputAttrs } from "./autofill.js";
 import { LOGO_ACCEPT, acceptLogoValue, isLogoStoragePath } from "./company-logo.js";
 import { signupTradesHtml, tradeSettingsHtml } from "./trades.js";
@@ -230,6 +231,7 @@ export function companySettingsHtml(org, { canEdit = false, trades = [], canEdit
       ${canEdit ? `<div class="btns"><button type="submit" class="primary">Save company details</button></div>` : `<p class="sub">Only a company admin can change these.</p>`}
       <p class="powered">${esc(POWERED_BY)}</p>
     </form>
+    ${routingSettingsHtml(loadRoutingConfig(), { canEdit, region })}
     ${billingCard(org, canEdit)}`;
 }
 

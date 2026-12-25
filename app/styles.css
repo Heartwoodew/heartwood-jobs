@@ -1334,6 +1334,27 @@ body.admin .mdisp .route-open{display:block;width:calc(100% - 24px);margin:10px 
 .route-save{color:#3f6b45;font-weight:750;margin:0}
 .route-note{color:#7a6a5a;font-size:14px;margin:4px 0}
 .route-warn,.route-error{background:#fff6ea;border:1px solid #e0a050;border-radius:12px;padding:10px 12px;color:#6b3a12}
+.veh-profile{border:1px solid #eadfd3;border-radius:16px;padding:12px;margin:12px 0;background:#fffdf9}
+.veh-profile legend{font-weight:800;padding:0 6px}
+.veh-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.veh-grid label,.veh-profile label{display:grid;gap:4px;color:#5c4e42;font-weight:650}
+.veh-grid input,.veh-profile select,.veh-profile input{min-height:44px;border-radius:12px;border:1px solid #eadfd3;background:#fff;color:#2b2118}
+.hazard-panel{display:grid;gap:10px;margin:12px 0}
+.hazard-banner{background:#fff6ea;border:1px solid #e0a050;border-radius:12px;padding:10px 12px;color:#6b3a12;margin:0}
+.hazard-routes{display:grid;gap:8px}
+.hazard-card{display:grid;gap:2px;text-align:left;min-height:64px;border-radius:14px;border:1px solid #eadfd3;background:#fffdf9;color:#2b2118;padding:10px 12px}
+.hazard-card.on{border-color:#8a5a2b;box-shadow:0 0 0 2px #e7c59a}
+.hazard-card small{color:#6b3a12}
+.hazard-card.restricted{border-color:#c2410c;background:#fff4ee}
+.hazard-factors{color:#5c4e42!important}
+.hazard-pref{display:flex;gap:8px;flex-wrap:wrap}
+.hazard-pref .sm-btn.on{background:#8a5a2b;border-color:#8a5a2b;color:#fff}
+.hazard-check{background:#fffdf9;border:1px solid #eadfd3;border-radius:16px;padding:10px 12px}
+.hazard-check summary{font-weight:800;min-height:44px;display:flex;align-items:center}
+.hazard-list{margin:8px 0 0;padding-left:18px}
+.hazard-violation{color:#8a1f1f}
+.hazard-warning{color:#6b3a12}
+.hazard-pin span{display:block;width:16px;height:16px;border-radius:50%;background:#c2410c;border:2px solid #fff;box-shadow:0 0 0 1px #8a1f1f}
 .route-skip{color:#5c4e42;font-size:14px}
 .run-stop{display:inline-block;background:#efe6da;color:#3b2a1a;font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;border-radius:999px;padding:3px 8px;margin:0 0 6px}
 .run-note{margin:8px 0 0;color:#5c4e42;font-weight:700}

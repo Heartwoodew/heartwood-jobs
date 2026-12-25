@@ -1,3 +1,13 @@
+## Truck and trailer hazard routing (v226)
+
+Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves.
+
+Best route now lets office and crew pick a truck and trailer profile, compare up to three alternative routes, and see clearance, tight-turn, grade and surface hazards. Default routing stays on free OpenStreetMap (OSRM / OpenRouteService `driving-hgv` when the existing proxy answers, plus Overpass). HERE Routing API v8 is a switch when a HERE key is saved on the device. Alternative routes are ranked with an inverted Ease Score: clearance, weight or width violations stay below clear routes, and among clear routes the default preference is Easiest for rig. Map clearance data can be incomplete. Drivers must obey posted signs.
+
+Company routing documents live at `companies/{companyId}/routing/profile` and never store a HERE key or a price. Hosting CSP allows `overpass-api.de`, `overpass.kumi.systems` and `router.hereapi.com` without relaxing the v225 hardening.
+
+Service worker for this change is `callup-shell-v226-truck-hazard-routing`.
+
 ## Security audit and hardening (v225)
 
 Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves.
