@@ -46,6 +46,8 @@ test("US copy swaps safety, fleet, tax and spelling without using rego", () => {
   assert.doesNotMatch(us, /rego/i);
   assert.doesNotMatch(us, /\bGST\b/);
   assert.doesNotMatch(us, /\bSWMS\b/);
+  assert.equal(localizeCopy("Best route", "US"), "Best route");
+  assert.equal(localizeCopy("Yard ute", "US"), "Yard pickup");
 });
 
 test("signup query, country alias and US timezone preselect United States", () => {

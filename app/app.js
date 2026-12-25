@@ -87,7 +87,7 @@ import {
   jobUnallocated, tapAssignHintHtml, crewLoadHtml, crewLoadLabel, bookedHoursFor, dayCapacityHours, jobsClash,
 } from "./features/ux-dispatch.js";
 import { PRODUCT_NAME, POWERED_BY, clearSavedOrg, orgSettings, saveOrgSettings, setActiveCompany } from "./org-settings.js";
-import { activeCompanyRegion, activeTimeZoneValue, guessSignupRegion, localizeCopy, localizeDom, mapsQuerySuffix } from "./features/region.js";
+import { activeCompanyRegion, activeTimeZoneValue, guessSignupRegion, localizeCopy, localizeDom, mapsQuerySuffix, setActiveRegion } from "./features/region.js";
 import {
   buildCompanyCreate, buildFriendCompany, buildTestCompany, companyAccess, companyDetailPatch, companyIdFromName, demoBundle,
   friendCodeOk, friendInviteLink, hoursBrand, isPlatformOwner, newFriendCode,
@@ -2138,8 +2138,24 @@ function renderSignup(friendCode = "", regionOverride = "") {
     }
   };
 }
-function settingsView() {
+function settingsOrgForView() {
   const org = orgSettings();
+  const draft = ui.settingsDraft;
+  if (!draft) return org;
+  setActiveRegion(draft.region || org.region, draft.taxRate);
+  return {
+    ...org,
+    ...draft,
+    addressParts: {
+      street: draft.street || "",
+      suburb: draft.suburb || "",
+      state: draft.state || "",
+      postcode: draft.postcode || "",
+    },
+  };
+}
+function settingsView() {
+  const org = settingsOrgForView();
   const trades = (ui.tradeSetup && ui.tradeSetup.enabled) || readTradeList(org, null);
   // Other companies edit their own quote rates and depot here (Heartwood keeps the Quotes-page button only).
   const rates = me && me.role === "admin" && myCompanyId() !== "heartwood"
@@ -2341,6 +2357,23 @@ function bindSettings(A) {
   }
   bindLogoRemove();
   loadOrgLogos(A);
+  form.querySelectorAll("input[name=region]").forEach(el => {
+    el.addEventListener("change", () => {
+      const kept = {};
+      for (const field of ["name", "legalName", "abn", "taxRate", "street", "suburb", "state", "postcode", "phone", "email", "accountsEmail", "hubdocAddress", "signoff", "jobPrefix", "accountsName"]) {
+        if (form[field]) kept[field] = form[field].value;
+      }
+      const next = el.value === "US" ? "US" : "AU";
+      if ((next === "AU" && String(kept.state || "").length !== 3) || (next === "US" && String(kept.state || "").length !== 2)) kept.state = "";
+      if (next === "US" && (kept.taxRate == null || kept.taxRate === "")) kept.taxRate = "0";
+      ui.settingsDraft = { ...kept, region: next };
+      setActiveRegion(next, kept.taxRate);
+      refreshRegionClock();
+      ui.forceRender = true;
+      if (me && me.role === "admin" && !ui.myJobs) renderAdmin();
+      else renderOperator();
+    });
+  });
   form.onsubmit = async ev => {
     ev.preventDefault();
     const org = orgSettings();
@@ -2378,6 +2411,7 @@ function bindSettings(A) {
     if (!checked.ok) { toast(companyFailure(checked.reason, region)); return; }
     try {
       if (Object.keys(checked.patch).length) await updateDoc(doc(db, "companies", org.companyId), checked.patch);
+      ui.settingsDraft = null;
       setActiveCompany({ ...org, ...checked.value, companyId: org.companyId });
       refreshRegionClock();
       if (addressCacheKey(checked.value.address) !== prevAddressKey) clearHomeGeo();
@@ -8767,6 +8801,10 @@ async function cancelInvite(id) {
 }
 // A form that stays focused blocks the live redraw (so typing isn't wiped). After a successful save, let go of
 // focus and redraw so the new invite / leave decision shows straight away instead of after a reload.
+function staffEditorBusy() {
+  const active = document.activeElement;
+  return !!(active && active.closest && active.closest("#invitef, #skilladd, #titleadd"));
+}
 function redrawAfterSave() {
   try { document.activeElement?.blur?.(); } catch { /* ignore */ }
   if (me && me.role === "admin" && !ui.myJobs) renderAdmin(); else renderOperator();
@@ -9131,6 +9169,11 @@ function renderAdmin() {
   }
   donePill(); reimbPill();
   if (!me || me.role !== "admin") return;
+  if (ui.view !== "settings" && ui.settingsDraft) {
+    ui.settingsDraft = null;
+    setActiveRegion(orgSettings());
+    refreshRegionClock();
+  }
   ensureClientColours();
   if ((ui.view === "invoices" || ui.view === "cleanup") && me.role !== "admin") ui.view = "home";
   PUSH.settle();
@@ -9155,7 +9198,7 @@ function renderAdmin() {
   if (ui.view === "subcontract" && (!me || me.role !== "admin")) ui.view = "home";
   if (ui.view === "subcontract" && document.activeElement?.closest?.("#subsend, #sublink")) return;
   if (ui.view === "chat" && document.activeElement?.closest?.(".chat-compose")) return;
-  if (ui.view === "staff" && document.activeElement?.closest?.("#invitef")) return;
+  if (ui.view === "staff" && staffEditorBusy()) return;
   if (ui.view === "roster" && !force && document.activeElement?.closest?.("#rosterform")) return;
   if (ui.view === "diary" && !force && (ui.diaryDirty || document.activeElement?.closest?.("#diaryform"))) return;
   document.body.className = "admin";
@@ -11699,7 +11742,7 @@ function renderOperator() {
     bindOp(mine); return;
   }
   if (ui.opTab === "take5") ui.opTab = "more";
-  if (ui.opTab === "staff" && document.activeElement?.closest?.("#invitef")) return;
+  if (ui.opTab === "staff" && staffEditorBusy()) return;
   if (ui.opTab === "staff" && canInvite()) {
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Staff</div><div class="mob-sub">Logins and invites</div></div>
       <div class="pad">${staffPageHtml()}</div>${opTabs("more")}</div>`);

@@ -397,11 +397,20 @@ export function guessSignupRegion({ search, timeZone } = {}) {
   return isUsTimeZone(tz) ? "US" : DEFAULT_REGION;
 }
 
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function replaceAllPhrases(text, pairs) {
   let out = String(text ?? "");
   for (const [from, to] of pairs) {
     if (!from || out.indexOf(from) < 0) continue;
-    out = out.split(from).join(to);
+    // Whole words only, so "route" does not become "ropickup" when "ute" is swapped.
+    if (/^[A-Za-z][A-Za-z0-9]*$/.test(from)) {
+      out = out.replace(new RegExp(`\\b${escapeRegExp(from)}\\b`, "g"), to);
+    } else {
+      out = out.split(from).join(to);
+    }
   }
   return out;
 }
