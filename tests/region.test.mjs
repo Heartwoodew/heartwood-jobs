@@ -45,6 +45,8 @@ test("US copy swaps safety, fleet, tax and spelling without using rego", () => {
   assert.doesNotMatch(us, /rego/i);
   assert.doesNotMatch(us, /\bGST\b/);
   assert.doesNotMatch(us, /\bSWMS\b/);
+  assert.equal(localizeCopy("Best route", "US"), "Best route");
+  assert.equal(localizeCopy("Yard ute", "US"), "Yard pickup");
 });
 
 test("signup query, country alias and US timezone preselect United States", () => {
@@ -182,7 +184,7 @@ test("US tax, dates, phones, units and public quotes drop hardcoded GST", () => 
 
 test("the shell caches the region module and the rules accept AU or US", () => {
   const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v223-us-region/);
+  assert.match(sw, /callup-shell-v224-settings-region/);
   assert.match(sw, /features\/region\.js/);
   const rules = readFileSync(new URL("../cloud/firestore.production.rules", import.meta.url), "utf8");
   assert.match(rules, /data.region == "AU" \|\| data.region == "US"/);
