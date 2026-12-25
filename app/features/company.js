@@ -6,6 +6,10 @@
 import { DEFAULT_ORG } from "../org-settings.js";
 import { appOriginFor } from "./staff-invites.js";
 import { acceptLogoValue } from "./company-logo.js";
+import {
+  AU_STATES as REGION_AU_STATES, companyRegion, einOk, formatEin, normalizeRegion,
+  postcodeOk, stateOk, taxPercentOf,
+} from "./region.js";
 
 export const HEARTWOOD_COMPANY_ID = "heartwood";
 export const PLATFORM_OWNER_EMAIL = "alex@heartwoodew.com";
@@ -70,18 +74,8 @@ function clip(value, max) {
   return String(value ?? "").trim().slice(0, max);
 }
 
-export const AU_STATES = Object.freeze([
-  ["ACT", "Australian Capital Territory"],
-  ["NSW", "New South Wales"],
-  ["NT", "Northern Territory"],
-  ["QLD", "Queensland"],
-  ["SA", "South Australia"],
-  ["TAS", "Tasmania"],
-  ["VIC", "Victoria"],
-  ["WA", "Western Australia"],
-]);
+export const AU_STATES = REGION_AU_STATES;
 export const AU_STATE_CODES = Object.freeze(AU_STATES.map(([code]) => code));
-const POSTCODE_RE = /^\d{4}$/;
 const ADDRESS_PART_KEYS = ["street", "suburb", "state", "postcode"];
 
 function hasAddressPartKeys(input) {
@@ -89,21 +83,24 @@ function hasAddressPartKeys(input) {
 }
 
 /** "208-220 Holdsworth Rd, Chuwar QLD 4306" → parts. Anything else stays a single address. */
-export function parseCompanyAddress(address) {
+export function parseCompanyAddress(address, region = "AU") {
   const text = clip(address, 160);
-  const match = text.match(/^(.*?),\s*([^,]+?)\s+(ACT|NSW|NT|QLD|SA|TAS|VIC|WA)\s+(\d{4})$/i);
+  const us = normalizeRegion(region) === "US";
+  const match = us
+    ? text.match(/^(.*?),\s*([^,]+?)\s+([A-Z]{2})\s+(\d{5}(?:-\d{4})?)$/i)
+    : text.match(/^(.*?),\s*([^,]+?)\s+(ACT|NSW|NT|QLD|SA|TAS|VIC|WA)\s+(\d{4})$/i);
   if (!match) return null;
   const street = clip(match[1], 80);
   const suburb = clip(match[2], 40);
   const state = match[3].toUpperCase();
   const postcode = match[4];
-  if (!street || !suburb || !AU_STATE_CODES.includes(state) || !POSTCODE_RE.test(postcode)) return null;
+  if (!street || !suburb || !stateOk(state, region) || !postcodeOk(postcode, region)) return null;
   if (formatCompanyAddress({ street, suburb, state, postcode }) !== text) return null;
   return { street, suburb, state, postcode };
 }
 
 export function formatCompanyAddress({ street, suburb, state, postcode } = {}) {
-  const line = [clip(suburb, 40), clip(state, 3).toUpperCase(), clip(postcode, 4)].filter(Boolean).join(" ");
+  const line = [clip(suburb, 40), clip(state, 3).toUpperCase(), clip(postcode, 10)].filter(Boolean).join(" ");
   return clip([clip(street, 80), line].filter(Boolean).join(", "), 160);
 }
 
@@ -114,10 +111,10 @@ export function addressFieldsFromCompany(company = {}) {
       street: clip(raw.street, 80),
       suburb: clip(raw.suburb, 40),
       state: clip(raw.state, 3).toUpperCase(),
-      postcode: clip(raw.postcode, 4),
+      postcode: clip(raw.postcode, 10),
     };
   }
-  return parseCompanyAddress(company && company.address) || {
+  return parseCompanyAddress(company && company.address, companyRegion(company)) || {
     street: clip(company && company.address, 160),
     suburb: "",
     state: "",
@@ -126,6 +123,7 @@ export function addressFieldsFromCompany(company = {}) {
 }
 
 function resolveAddress(input = {}) {
+  const region = normalizeRegion(input.region);
   const address = clip(input.address, 160);
   if (!hasAddressPartKeys(input)) {
     if (!address) return { ok: false, errors: ["address"] };
@@ -134,7 +132,7 @@ function resolveAddress(input = {}) {
   const streetRaw = clip(input.street, 160);
   const suburb = clip(input.suburb, 40);
   const state = clip(input.state, 3).toUpperCase();
-  const postcode = clip(input.postcode, 4);
+  const postcode = clip(input.postcode, 10);
   const storedParts = input.addressParts && typeof input.addressParts === "object";
   if (!suburb && !state && !postcode && streetRaw && streetRaw === address && !storedParts) {
     return { ok: true, address, errors: [] };
@@ -143,8 +141,8 @@ function resolveAddress(input = {}) {
   const errors = [];
   if (!street) errors.push("street");
   if (!suburb) errors.push("suburb");
-  if (!AU_STATE_CODES.includes(state)) errors.push("state");
-  if (!POSTCODE_RE.test(postcode)) errors.push("postcode");
+  if (!stateOk(state, region)) errors.push("state");
+  if (!postcodeOk(postcode, region)) errors.push("postcode");
   const combined = formatCompanyAddress({ street, suburb, state, postcode });
   if (!errors.length && !combined) errors.push("address");
   if (errors.length) return { ok: false, errors };
@@ -171,27 +169,33 @@ export function abnChecksumOk(value) {
   return sum % 89 === 0;
 }
 
+function taxIdOkForRegion(abn, region) {
+  return normalizeRegion(region) === "US" ? einOk(abn) : abnChecksumOk(abn);
+}
+
 export function validateCompanyInput(input = {}) {
+  const region = normalizeRegion(input.region);
   const name = clip(input.name, 80);
   const legalName = clip(input.legalName || input.name, 120);
-  const abn = clip(input.abn, 20);
+  const abn = region === "US" ? formatEin(clip(input.abn, 20)) : clip(input.abn, 20);
   const signoff = clip(input.signoff || name, 80);
   const phone = clip(input.phone, 40);
   const email = clip(input.email, 120).toLowerCase();
   const accountsEmail = clip(input.accountsEmail, 120).toLowerCase();
   const hubdocAddress = clip(input.hubdocAddress, 120).toLowerCase();
   const logoUrl = safeLogo(input.logoUrl, input.companyId);
-  const addr = resolveAddress(input);
+  const addr = resolveAddress({ ...input, region });
   if (!name) return { ok: false, reason: "name" };
   if (!legalName) return { ok: false, reason: "legalName" };
-  if (!abnChecksumOk(abn)) return { ok: false, reason: "abn" };
+  if (!taxIdOkForRegion(abn, region)) return { ok: false, reason: "abn" };
   if (!addr.ok) return { ok: false, reason: addr.errors[0] };
   if (phone && !/^[0-9+() ./-]{3,40}$/.test(phone)) return { ok: false, reason: "phone" };
   if (!EMAIL_RE.test(email)) return { ok: false, reason: "email" };
   if (!EMAIL_RE.test(accountsEmail)) return { ok: false, reason: "accountsEmail" };
   if (hubdocAddress && !HUBDOC_RE.test(hubdocAddress)) return { ok: false, reason: "hubdoc" };
   if (input.logoUrl && String(input.logoUrl).trim() && !logoUrl) return { ok: false, reason: "logo" };
-  const value = { name, legalName, abn, signoff, logoUrl, address: addr.address, phone, email, accountsEmail, hubdocAddress };
+  const value = { name, legalName, abn, signoff, logoUrl, address: addr.address, phone, email, accountsEmail, hubdocAddress, region };
+  if (region === "US") value.taxRate = taxPercentOf({ taxRate: input.taxRate }, "US");
   if (addr.addressParts) value.addressParts = addr.addressParts;
   return { ok: true, value };
 }
@@ -200,17 +204,18 @@ export function validateCompanyInput(input = {}) {
 export function companyFieldErrors(input = {}) {
   const name = clip(input.name, 80);
   const legalName = clip(input.legalName || "", 120);
+  const region = normalizeRegion(input.region);
   const abn = clip(input.abn, 20);
   const phone = clip(input.phone, 40);
   const email = clip(input.email, 120).toLowerCase();
   const accountsEmail = clip(input.accountsEmail || input.email, 120).toLowerCase();
   const hubdocAddress = clip(input.hubdocAddress, 120).toLowerCase();
   const logoUrl = safeLogo(input.logoUrl, input.companyId);
-  const addr = resolveAddress(input);
+  const addr = resolveAddress({ ...input, region });
   const errors = [];
   if (!name) errors.push("name");
   if (!legalName) errors.push("legalName");
-  if (!abnChecksumOk(abn)) errors.push("abn");
+  if (!taxIdOkForRegion(abn, region)) errors.push("abn");
   if (!addr.ok) errors.push(...addr.errors);
   if (phone && !/^[0-9+() ./-]{3,40}$/.test(phone)) errors.push("phone");
   if (!EMAIL_RE.test(email)) errors.push("email");
@@ -642,7 +647,7 @@ export function planCompanyField(data, pathCompanyId) {
 const COMPANY_DETAIL_KEYS = ["name", "legalName", "abn", "signoff", "logoUrl", "address", "phone", "email", "accountsEmail", "hubdocAddress"];
 
 export function companyDetailPatch(current, input) {
-  const checked = validateCompanyInput({ ...current, ...input });
+  const checked = validateCompanyInput({ ...current, ...input, region: (input && input.region) || (current && current.region) });
   if (!checked.ok) return checked;
   const extras = validateCompanyExtras(input || {});
   if (!extras.ok) return extras;
@@ -650,6 +655,14 @@ export function companyDetailPatch(current, input) {
   const patch = {};
   for (const key of COMPANY_DETAIL_KEYS) {
     if (checked.value[key] !== (current && current[key])) patch[key] = checked.value[key];
+  }
+  const prevRegion = companyRegion(current);
+  if (checked.value.region !== prevRegion || (current && current.region)) {
+    if (checked.value.region !== (current && current.region)) patch.region = checked.value.region;
+  }
+  if (checked.value.region === "US") {
+    const prevTax = current && current.taxRate != null ? Number(current.taxRate) : 0;
+    if (checked.value.taxRate !== prevTax) patch.taxRate = checked.value.taxRate;
   }
   if (checked.value.addressParts) {
     const prev = (current && current.addressParts) || {};

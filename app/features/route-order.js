@@ -5,6 +5,7 @@
 // cloud/production/ROUTE_ORDER.md.
 
 import { routeConfig } from "../route-config.js";
+import { activeCompanyRegion, geocodeCountry } from "./region.js";
 
 export const DEPOT_ADDRESS = "208-220 Holdsworth Rd, Chuwar QLD 4306";
 // Heartwood starts at Chuwar. Other companies start at their own company address (setRouteDepot).
@@ -366,7 +367,8 @@ export async function geocodeAddress(address, cfg, fetchImpl, sleep) {
   const wait = Math.max(0, 1100 - (Date.now() - lastNominatimAt));
   if (wait) await sleep(wait);
   lastNominatimAt = Date.now();
-  const url = `${cfg.nominatimUrl}?format=jsonv2&limit=1&countrycodes=au&q=${encodeURIComponent(query + ", Queensland, Australia")}`;
+  const us = activeCompanyRegion() === "US";
+  const url = `${cfg.nominatimUrl}?format=jsonv2&limit=1&countrycodes=${geocodeCountry()}&q=${encodeURIComponent(us ? query : query + ", Queensland, Australia")}`;
   const res = await fetchImpl(url, { headers: { Accept: "application/json" } });
   if (!res.ok) return null;
   const arr = await res.json();
@@ -395,7 +397,8 @@ function nominatimPrecision(row) {
 }
 
 async function geocodeOrs(query, cfg, fetchImpl) {
-  const url = `${cfg.orsUrl}/geocode/search?boundary.country=AU&size=1&text=${encodeURIComponent(query + ", Queensland, Australia")}`;
+  const usOrs = activeCompanyRegion() === "US";
+  const url = `${cfg.orsUrl}/geocode/search?boundary.country=${geocodeCountry().toUpperCase()}&size=1&text=${encodeURIComponent(usOrs ? query : query + ", Queensland, Australia")}`;
   const res = await fetchImpl(url, { headers: { Accept: "application/json", Authorization: cfg.orsApiKey } });
   if (!res.ok) return null;
   const data = await res.json();

@@ -1,7 +1,10 @@
 // Shared measure and money helpers for quote packs.
 // Area, volume and linear metre match the sprint helper (waste % capped at 100, quantity to 3 decimals).
 // GST is whole cents, and half a cent rounds up, the same way the earthworks quote total does.
+// United States uses the company sales-tax rate instead of 10% GST.
 // Placeholder rates are starting points. A company rate or a this-quote price replaces them.
+
+import { activeTaxRate } from "../region.js";
 
 function num(v) {
   if (v === "" || v == null) return null;
@@ -19,10 +22,12 @@ export function roundMoney(n) {
 }
 
 /** GST in whole cents. 10.35 ex GST → 1.04, not the 1.03 float maths would give. */
-export function gstFromEx(totalEx) {
+export function gstFromEx(totalEx, rate = activeTaxRate()) {
   if (totalEx == null || !Number.isFinite(+totalEx)) return { gst: null, totalInc: null };
   const ex = roundMoney(totalEx);
-  const gst = Math.round(Math.round(ex * 100) / 10) / 100;
+  const gst = rate === 0.1
+    ? Math.round(Math.round(ex * 100) / 10) / 100
+    : Math.round(ex * rate * 100) / 100;
   return { gst, totalInc: roundMoney(ex + gst) };
 }
 

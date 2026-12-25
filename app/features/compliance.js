@@ -10,6 +10,7 @@
 import { CALLUP_BASE, resolveMembership } from "./cloud-storage.js";
 import { costPayload, intervalFormHtml, planPayload, serviceAfterReading, serviceAttention, serviceFormHtml, servicePayload, serviceViews, servicingHtml } from "./servicing.js";
 import { PRESTART_KINDS, assetKind, duePrestartNotices, itemsFor, kindMeta, openDefects, prestartAdminHtml, prestartAssetChoice, prestartFormHtml, prestartHistoryHtml, prestartPayload, prestartReminderHtml, fleetReadingUpdate, templateFormHtml, templatePayload, templateSeedDocs } from "./prestart.js";
+import { activeCompanyRegion, label as regionLabel } from "./region.js";
 
 export const DUE_DAYS = 30;
 
@@ -179,7 +180,7 @@ export function assetPayload(input, uid) {
   const coiRequired = !!(input && input.coiRequired);
   if (!ASSET_TYPES.some(([id]) => id === type)) return { ok: false, reason: "Choose a type." };
   if (!name || name.length > 80) return { ok: false, reason: "Add a name (80 characters or less)." };
-  if (rego.length > 20) return { ok: false, reason: "Registration is too long." };
+  if (rego.length > 20) return { ok: false, reason: regionLabel("registration") + " is too long." };
   if (notes.length > 2000) return { ok: false, reason: "Notes are too long." };
   if (!dateOk(regoExpiry) || !dateOk(coiExpiry)) return { ok: false, reason: "Use a date, or leave it blank." };
   const readingText = text(input && input.reading);
@@ -243,7 +244,7 @@ export function fleetCardsHtml(assets, today, { editable = false, service = null
     const edit = editable ? `<button type="button" class="sm-btn" data-comp-edit="asset" data-comp-id="${esc(a.id)}">Edit</button>` : "";
     return `<article class="comp-card" data-asset="${esc(a.id)}">
       <div class="comp-top"><div><b>${esc(a.name || "Vehicle")}</b><div class="sub">${esc(typeLabel(ASSET_TYPES, a.type))} · ${esc((kindMeta(assetKind(a)) || {}).label || "Prestart")}${a.rego ? ` · ${esc(a.rego)}` : ""}${a.reading ? ` · ${esc(String(a.reading))} ${a.readingUnit === "km" ? "km" : "hrs"}` : ""}</div></div>${pill(a.status.k, a.status.label)}${service && service[a.id] && (service[a.id].k === "due" || service[a.id].k === "overdue" || service[a.id].k === "ok") ? ` ${pill(service[a.id].k === "overdue" ? "expired" : service[a.id].k, "Service: " + service[a.id].label)}` : ""}</div>
-      <div class="comp-lines"><div class="comp-line"><span class="lbl">Registration</span><span>${esc(a.status.rego.text)}</span>${pill(a.status.rego.k, a.status.rego.label)}</div>${coi}</div>
+      <div class="comp-lines"><div class="comp-line"><span class="lbl">${regionLabel("registration")}</span><span>${esc(a.status.rego.text)}</span>${pill(a.status.rego.k, a.status.rego.label)}</div>${coi}</div>
       ${a.notes ? `<p class="sub">${esc(a.notes)}</p>` : ""}
       ${edit ? `<div class="comp-actions">${edit}</div>` : ""}
     </article>`;
@@ -318,15 +319,15 @@ function assetFormHtml(asset, editableId, canRemove = true) {
   const a = asset || {};
   return `<form id="compform" class="comp-form" data-kind="asset" data-comp-id="${esc(editableId || "")}">
     <h2>${editableId ? "Edit machine" : "Add machine"}</h2>
-    <p class="comp-help">Only the name and type are required. Registration and the Queensland certificate of inspection (COI) are optional. COI is for some heavy vehicles and trailers. It is not insurance. Photos of the paper are not stored in the app.</p>
+    <p class="comp-help">Only the name and type are required. ${regionLabel("registration")} and the ${activeCompanyRegion() === "US" ? "state" : "Queensland"} certificate of inspection (COI) are optional. COI is for some heavy vehicles and trailers. It is not insurance. Photos of the paper are not stored in the app.</p>
     <label>Name <abbr class="req" title="required">*</abbr><input name="name" required maxlength="80" value="${esc(a.name || "")}" autocomplete="off"></label>
     <label>Type <abbr class="req" title="required">*</abbr><select name="prestartKind" required>${options(PRESTART_KINDS.map(kind => [kind.id, kind.label]), asset ? assetKind(a) : "excavator")}</select></label>
     <p class="comp-help">The type picks the prestart checklist.</p>
-    <label>Registration / serial<span class="sub">Optional.</span><input name="rego" maxlength="20" value="${esc(a.rego || "")}" autocomplete="off"></label>
+    <label>${regionLabel("registration")} / serial<span class="sub">Optional.</span><input name="rego" maxlength="20" value="${esc(a.rego || "")}" autocomplete="off"></label>
     <label>Hours / odometer<span class="sub">Optional.</span><input name="reading" type="number" inputmode="numeric" min="0" max="10000000" step="1" value="${a.reading ? esc(String(a.reading)) : ""}" placeholder="Engine hours, or km for road vehicles"></label>
-    <label>Registration expiry<span class="sub">Optional.</span><input name="regoExpiry" type="date" value="${esc(a.regoExpiry || "")}"></label>
+    <label>${regionLabel("registration")} expiry<span class="sub">Optional.</span><input name="regoExpiry" type="date" value="${esc(a.regoExpiry || "")}"></label>
     <label class="comp-check"><input name="coiRequired" type="checkbox" ${a.coiRequired ? "checked" : ""}> Certificate of inspection (COI) – optional</label>
-    <p class="comp-help">COI is the Queensland certificate of inspection for some heavy vehicles and trailers. It is not insurance. Leave this off for a light vehicle that does not need one.</p>
+    <p class="comp-help">COI is the ${activeCompanyRegion() === "US" ? "state" : "Queensland"} certificate of inspection for some heavy vehicles and trailers. It is not insurance. Leave this off for a light vehicle that does not need one.</p>
     <label data-coi-date ${a.coiRequired ? "" : "hidden"}>COI expiry<input name="coiExpiry" type="date" value="${esc(a.coiExpiry || "")}"></label>
     <label>Notes<textarea name="notes" rows="3" maxlength="2000">${esc(a.notes || "")}</textarea></label>
     <div class="comp-actions"><button class="sm-btn primary" type="submit">Save</button><button class="sm-btn" type="button" data-comp-cancel>Cancel</button>${editableId && canRemove ? `<button class="sm-btn" type="button" data-comp-delete>Remove</button>` : ""}</div>

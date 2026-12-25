@@ -2,7 +2,8 @@
 // Master rows are account-level only. This file does not read jobs, photos, or money.
 
 import { POWERED_BY, PRODUCT_NAME } from "../org-settings.js";
-import { AU_STATES, addressFieldsFromCompany, companyFieldErrors, derivedJobPrefix, filterMaster, friendInviteLink, masterTotals } from "./company.js";
+import { addressFieldsFromCompany, companyFieldErrors, derivedJobPrefix, filterMaster, friendInviteLink, masterTotals } from "./company.js";
+import { companyRegion, guessSignupRegion, label, statesFor } from "./region.js";
 import { inputAttrs } from "./autofill.js";
 import { LOGO_ACCEPT, acceptLogoValue, isLogoStoragePath } from "./company-logo.js";
 import { signupTradesHtml, tradeSettingsHtml } from "./trades.js";
@@ -49,26 +50,46 @@ function fieldErr(name) {
   return `<p class="field-err" data-err="${name}" hidden></p>`;
 }
 
-function addressFieldsHtml(fields = {}, { required = false, locked = false } = {}) {
+function addressFieldsHtml(fields = {}, { required = false, locked = false, region = "AU" } = {}) {
   const lock = locked ? " disabled" : "";
-  const star = label => (required ? req(label) : label);
+  const star = text => (required ? req(text) : text);
   const must = required ? " required" : "";
   const state = String(fields.state || "");
-  const options = AU_STATES.map(([code, name]) => `<option value="${code}"${code === state ? " selected" : ""}>${code} — ${esc(name)}</option>`).join("");
+  const us = companyRegion({ region }) === "US";
+  const options = statesFor(region).map(([code, name]) => `<option value="${code}"${code === state ? " selected" : ""}>${code} — ${esc(name)}</option>`).join("");
+  const postMax = us ? 10 : 4;
+  const postMode = us ? "text" : "numeric";
+  const postPattern = us ? "[0-9]{5}(-[0-9]{4})?" : "[0-9]{4}";
   return `<div class="addr-fields">
     <label>${star("Street address")}<input name="street" maxlength="160" autocomplete="street-address" value="${esc(fields.street || "")}"${must}${lock}></label>
     ${required ? fieldErr("street") : ""}
-    <label>${star("Suburb")}<input name="suburb" maxlength="40" autocomplete="address-level2" value="${esc(fields.suburb || "")}"${must}${lock}></label>
+    <label>${star(label("suburb", region))}<input name="suburb" maxlength="40" autocomplete="address-level2" value="${esc(fields.suburb || "")}"${must}${lock}></label>
     ${required ? fieldErr("suburb") : ""}
     <div class="addr-line">
       <label>${star("State")}<select name="state" autocomplete="address-level1"${must}${lock}><option value="">Choose state</option>${options}</select></label>
-      <label>${star("Postcode")}<input name="postcode" maxlength="4" inputmode="numeric" autocomplete="postal-code" pattern="[0-9]{4}" value="${esc(fields.postcode || "")}"${must}${lock}></label>
+      <label>${star(label("postcode", region))}<input name="postcode" maxlength="${postMax}" inputmode="${postMode}" autocomplete="postal-code" pattern="${postPattern}" value="${esc(fields.postcode || "")}"${must}${lock}></label>
     </div>
     ${required ? fieldErr("state") + fieldErr("postcode") + fieldErr("address") : ""}
   </div>`;
 }
 
-export function signupFormHtml({ friend = false } = {}) {
+function regionChoiceHtml(region, { locked = false } = {}) {
+  const lock = locked ? " disabled" : "";
+  const current = companyRegion({ region });
+  return `<fieldset class="regionpick" data-no-localize>
+    <legend>${req("Country")}</legend>
+    <p class="sub">Australia keeps ABN, GST, metric units and Australian spelling. United States uses EIN, sales tax, US customary units and US spelling.</p>
+    <label class="ck"><input type="radio" name="region" value="AU"${current === "AU" ? " checked" : ""}${lock}> Australia</label>
+    <label class="ck"><input type="radio" name="region" value="US"${current === "US" ? " checked" : ""}${lock}> United States</label>
+  </fieldset>`;
+}
+
+export function signupRegionFromLocation(search, timeZone) {
+  return guessSignupRegion({ search, timeZone });
+}
+
+export function signupFormHtml({ friend = false, region } = {}) {
+  const picked = companyRegion({ region: region || (typeof location !== "undefined" ? guessSignupRegion({ search: location.search }) : "AU") });
   return `<form id="signup" class="card login signup" novalidate>
     <div class="login-brand"><div class="wordmark" aria-label="${esc(PRODUCT_NAME)}">Call<span>Up</span></div>
       <p class="orgline">${friend ? "Friend trial" : "New company"}</p></div>
@@ -86,16 +107,18 @@ export function signupFormHtml({ friend = false } = {}) {
     <label>${req("Password")}<span class="sub">At least 8 characters.</span><input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
     ${fieldErr("password")}
     <h3>Company</h3>
+    ${regionChoiceHtml(picked)}
     ${signupTradesHtml([])}
     ${fieldErr("trades")}
     <label>${req("Company name")}<input name="name" required maxlength="80"></label>
     ${fieldErr("name")}
     <label>${req("Legal name")}<input name="legalName" required maxlength="120"></label>
     ${fieldErr("legalName")}
-    <label>${req("ABN")}<span class="sub">Required, including on a trial. The company record needs an ABN. 11 digits, spaces allowed (for example 51 824 753 556).</span><input name="abn" required maxlength="20" inputmode="numeric" placeholder="00 000 000 000"></label>
+    <label>${req(label("taxId", picked))}<span class="sub">${esc(label("taxIdHint", picked))}</span><input name="abn" required maxlength="20" inputmode="numeric" placeholder="${esc(label("taxIdPlaceholder", picked))}"></label>
     ${fieldErr("abn")}
-    ${addressFieldsHtml({}, { required: true })}
-    <label>Phone<span class="sub">Optional.</span><input name="phone" maxlength="40" inputmode="tel"></label>
+    ${picked === "US" ? `<label>Sales tax rate %<span class="sub">Optional. Leave blank for 0%. Used on quotes and invoices.</span><input name="taxRate" type="number" min="0" max="100" step="0.001" inputmode="decimal" placeholder="0"></label>` : ""}
+    ${addressFieldsHtml({}, { required: true, region: picked })}
+    <label>Phone<span class="sub">Optional. ${esc(label("phonePlaceholder", picked))}.</span><input name="phone" maxlength="40" inputmode="tel" placeholder="${esc(label("phonePlaceholder", picked))}"></label>
     ${fieldErr("phone")}
     <label>${req("Email")}<input name="email" type="email" required maxlength="120"></label>
     ${fieldErr("email")}
@@ -137,8 +160,10 @@ export function signupFieldErrors(input = {}) {
   if (!trades.length) add("trades", SIGNUP_FIELD_TEXT.trades);
   const email = String(input.email || "").trim();
   const accountsEmail = String(input.accountsEmail || "").trim() || email;
+  const region = companyRegion({ region: input.region });
   for (const code of companyFieldErrors({
     ...input,
+    region,
     street: input.street ?? "",
     suburb: input.suburb ?? "",
     state: input.state ?? "",
@@ -149,8 +174,8 @@ export function signupFieldErrors(input = {}) {
   })) {
     const field = code === "hubdoc" ? "hubdocAddress" : code;
     const message = code === "abn"
-      ? "Enter an 11-digit ABN. Spaces are allowed. A trial company still needs an ABN."
-      : failureText(code);
+      ? label("taxIdSignupError", region)
+      : failureText(code, region);
     add(field, message);
   }
   return errors;
@@ -183,15 +208,18 @@ export function clientFormHtml({ name = "" } = {}) {
 export function companySettingsHtml(org, { canEdit = false, trades = [], canEditTrades = false } = {}) {
   const lock = canEdit ? "" : " disabled";
   const address = addressFieldsFromCompany(org);
+  const region = companyRegion(org);
   return `<div class="sm-head"><h1>Company</h1></div>
-    <p class="sub">These details replace the company name on the header, hours spreadsheet, quotes, SWMS, PDFs and emails for everyone in this company. Billing and these details stay with an admin. Admins and managers can change the trade list.</p>
+    <p class="sub">These details replace the company name on the header, hours spreadsheet, quotes, ${esc(label("safetyDoc", region))}, PDFs and emails for everyone in this company. Billing and these details stay with an admin. Admins and managers can change the trade list.</p>
     ${tradeSettingsHtml(trades, { canEdit: canEditTrades })}
     <form id="orgform" class="card jf">
+      ${regionChoiceHtml(region, { locked: !canEdit })}
       <label>Company name<input name="name" required maxlength="80" value="${esc(org.name)}"${lock}></label>
       <label>Legal name<input name="legalName" required maxlength="120" value="${esc(org.legalName)}"${lock}></label>
-      <label>ABN<input name="abn" required maxlength="20" value="${esc(org.abn)}"${lock}></label>
-      ${addressFieldsHtml(address, { locked: !canEdit })}
-      <label>Phone<input name="phone" maxlength="40" value="${esc(org.phone || "")}"${lock}></label>
+      <label>${esc(label("taxId", region))}<input name="abn" required maxlength="20" value="${esc(org.abn)}"${lock}></label>
+      ${region === "US" ? `<label>Sales tax rate %<span class="sub">Used on quotes and invoices. 0% shows amounts with no sales tax added.</span><input name="taxRate" type="number" min="0" max="100" step="0.001" inputmode="decimal" value="${esc(org.taxRate == null ? 0 : org.taxRate)}"${lock}></label>` : ""}
+      ${addressFieldsHtml(address, { locked: !canEdit, region })}
+      <label>Phone<input name="phone" maxlength="40" value="${esc(org.phone || "")}" placeholder="${esc(label("phonePlaceholder", region))}"${lock}></label>
       <label>Email<input name="email" type="email" required maxlength="120" value="${esc(org.email || "")}"${lock}></label>
       <label>Accounts email<span class="sub">Hours spreadsheets go here.</span><input name="accountsEmail" type="email" required maxlength="120" value="${esc(org.accountsEmail || "")}"${lock}></label>
       <label>Hubdoc address<span class="sub">${org.companyId === "heartwood" ? "Optional. Heartwood receipts still use the address on the Receipts page." : "Optional. Staff receipts and paid reimbursement claims are emailed here. Leave blank and nothing is sent to Hubdoc."}</span><input name="hubdocAddress" maxlength="120" value="${esc(org.hubdocAddress || "")}" placeholder="name@app.hubdoc.com"${lock}></label>
@@ -212,7 +240,9 @@ function billingCard(org, canEdit) {
   const label = status === "active" ? "Active" : status === "trialing" ? "Trialing" : status === "past_due" ? "Past due" : status === "canceled" ? "Canceled" : "Not set up";
   return `<div class="card" id="billingcard">
     <h2>Billing</h2>
-    <p class="sub">The trial is 14 days and does not ask for a card. CallUp is A$50 a month including 1 person, plus A$5 a month for each extra staff member. GST is added at checkout.</p>
+    <p class="sub">${companyRegion(org) === "US"
+      ? "The trial is 14 days and does not ask for a card. CallUp is $50 a month including 1 person, plus $5 a month for each extra staff member. Sales tax is added at checkout when it applies."
+      : "The trial is 14 days and does not ask for a card. CallUp is A$50 a month including 1 person, plus A$5 a month for each extra staff member. GST is added at checkout."}</p>
     <p>Status: <b>${esc(label)}</b></p>
     ${subscribed
       ? `<button type="button" class="primary" id="billportal">Manage billing</button>`
@@ -509,16 +539,16 @@ export function masterDetailHtml(row, { ownCompanyId = "" } = {}) {
   </article>`;
 }
 
-export function failureText(code) {
+export function failureText(code, region = "AU") {
   const map = {
     name: "Enter the company name.",
     legalName: "Enter the legal name.",
-    abn: "Enter an 11-digit ABN. Spaces are allowed.",
+    abn: label("taxIdError", region),
     address: "Enter the company address.",
     street: "Enter the street address.",
-    suburb: "Enter the suburb.",
+    suburb: label("suburbError", region),
     state: "Choose a state.",
-    postcode: "Enter a 4-digit postcode.",
+    postcode: label("postcodeError", region),
     phone: "Check the phone number.",
     email: "Enter a valid company email.",
     accountsEmail: "Enter the accounts email that should receive hours spreadsheets.",

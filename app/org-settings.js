@@ -27,6 +27,7 @@ export const DEFAULT_ORG = Object.freeze({
 const BLANK_ORG = Object.freeze({ name: "", legalName: "", abn: "", signoff: "", logoUrl: "", address: "", phone: "", email: "", accountsEmail: "", hubdocAddress: "" });
 
 import { acceptLogoValue } from "./features/company-logo.js";
+import { companyRegion, setActiveRegion, taxPercentOf } from "./features/region.js";
 
 const STORE_KEY = "callup.org.v1";
 const FIELDS = ["name", "legalName", "abn", "signoff", "logoUrl", "address", "phone", "email", "accountsEmail", "hubdocAddress", "jobPrefix", "accountsName"];
@@ -38,7 +39,7 @@ function copyAddressParts(source) {
   const street = String(raw.street || "").trim().slice(0, 80);
   const suburb = String(raw.suburb || "").trim().slice(0, 40);
   const state = String(raw.state || "").trim().toUpperCase().slice(0, 3);
-  const postcode = String(raw.postcode || "").trim().slice(0, 4);
+  const postcode = String(raw.postcode || "").trim().slice(0, 10);
   if (!street && !suburb && !state && !postcode) return null;
   return { street, suburb, state, postcode };
 }
@@ -71,6 +72,7 @@ function readSaved() {
 export function setActiveCompany(company) {
   if (!company || typeof company !== "object") {
     activeCompany = null;
+    setActiveRegion(null);
     return orgSettings();
   }
   const billing = company.billing && typeof company.billing === "object" ? company.billing : null;
@@ -80,6 +82,8 @@ export function setActiveCompany(company) {
     ...(addressParts ? { addressParts } : {}),
     companyId: typeof company.companyId === "string" && company.companyId ? company.companyId : DEFAULT_ORG.companyId,
     timeZone: typeof company.timeZone === "string" ? company.timeZone.trim() : "",
+    region: companyRegion(company),
+    taxRate: taxPercentOf(company),
     isTest: company.isTest === true,
     plan: typeof company.plan === "string" ? company.plan : "",
     billing: billing ? {
@@ -89,7 +93,9 @@ export function setActiveCompany(company) {
       stripeSubscriptionId: typeof billing.stripeSubscriptionId === "string" ? billing.stripeSubscriptionId : null,
     } : null,
   };
-  return orgSettings();
+  const next = orgSettings();
+  setActiveRegion(next);
+  return next;
 }
 
 export function orgSettings() {
@@ -106,6 +112,8 @@ export function orgSettings() {
   if (!merged.email && merged.companyId === "heartwood") merged.email = DEFAULT_ORG.email;
   if (!merged.address && merged.companyId === "heartwood") merged.address = DEFAULT_ORG.address;
   merged.logoUrl = safeLogo(merged.logoUrl, merged.companyId);
+  merged.region = companyRegion(merged);
+  merged.taxRate = taxPercentOf(merged, merged.region);
   return merged;
 }
 

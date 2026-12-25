@@ -1,6 +1,11 @@
-// Display-only GST companion for PO values and invoice amounts.
-// jobMoney.poAmount and invoiceAmount stay ex GST. Nothing here is stored.
-// Inclusive = ex × 1.1, rounded to cents. Typing an inclusive figure converts back with ÷ 1.1, also to cents.
+// Display-only tax companion for PO values and invoice amounts.
+// jobMoney.poAmount and invoiceAmount stay exclusive of tax. Nothing here is stored.
+// Australia: inclusive = ex × 1.1, rounded to cents. Typing an inclusive figure converts back with ÷ 1.1.
+// United States: sales tax uses the company rate (default 0%). A 0% rate shows the amount only.
+
+import {
+  activeCompanyRegion, activeTaxRate, formatMoney, taxLineLabels,
+} from "./region.js";
 
 /** Whole cents, half a cent away from zero. Blank and non-numbers are null. */
 export function toCents(value) {
@@ -12,46 +17,58 @@ export function toCents(value) {
   return Math.round(n * 100 + Math.sign(n) * 1e-6);
 }
 
-/** Inclusive dollars from an ex-GST amount. Null when the ex figure is blank or not a number. */
-export function incFromEx(ex) {
-  const cents = toCents(ex);
-  if (cents == null) return null;
-  return Math.round(cents * 11 / 10) / 100;
+function taxMultiplier(rate = activeTaxRate()) {
+  return 1 + rate;
 }
 
-/** Ex-GST dollars from an inclusive amount, for the field that is actually saved. */
-export function exFromInc(inc) {
+/** Inclusive dollars from an exclusive amount. Null when the ex figure is blank or not a number. */
+export function incFromEx(ex, rate = activeTaxRate()) {
+  const cents = toCents(ex);
+  if (cents == null) return null;
+  return Math.round(cents * taxMultiplier(rate)) / 100;
+}
+
+/** Exclusive dollars from an inclusive amount, for the field that is actually saved. */
+export function exFromInc(inc, rate = activeTaxRate()) {
   const cents = toCents(inc);
   if (cents == null) return null;
-  return Math.round(cents * 10 / 11) / 100;
+  const mult = taxMultiplier(rate);
+  if (mult === 0) return cents / 100;
+  return Math.round(cents / mult) / 100;
 }
 
 export function formatAud(amount) {
-  const n = Number(amount);
-  if (!Number.isFinite(n)) return "";
-  return "$" + n.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return formatMoney(amount, activeCompanyRegion());
 }
 
 /** "$1,450.00 ex GST / $1,595.00 inc GST", or "" when there is no amount. */
-export function exIncText(ex) {
+export function exIncText(ex, region = activeCompanyRegion(), rate = activeTaxRate()) {
   const cents = toCents(ex);
   if (cents == null) return "";
-  const inc = Math.round(cents * 11 / 10) / 100;
-  return `${formatAud(cents / 100)} ex GST / ${formatAud(inc)} inc GST`;
+  const labels = taxLineLabels(region, rate * 100);
+  const inc = Math.round(cents * taxMultiplier(rate)) / 100;
+  if (region === "US" && rate === 0) return formatMoney(cents / 100, region);
+  if (region === "US") {
+    return `${formatMoney(cents / 100, region)} ${labels.ex} / ${formatMoney(inc, region)} ${labels.inc}`;
+  }
+  return `${formatMoney(cents / 100, region)} ex GST / ${formatMoney(inc, region)} inc GST`;
 }
 
 /** "$1,595.00 inc GST", or "" when there is no amount. */
-export function incText(ex) {
-  const inc = incFromEx(ex);
+export function incText(ex, region = activeCompanyRegion(), rate = activeTaxRate()) {
+  const inc = incFromEx(ex, rate);
   if (inc == null) return "";
-  return `${formatAud(inc)} inc GST`;
+  if (region === "US" && rate === 0) return formatMoney(inc, region);
+  const labels = taxLineLabels(region, rate * 100);
+  if (region === "US") return `${formatMoney(inc, region)} ${labels.inc}`;
+  return `${formatMoney(inc, region)} inc GST`;
 }
 
 /**
- * Keep an ex-GST input (the saved value) and an optional inclusive input in step.
- * Typing inclusive writes the converted ex figure into the ex input. The inclusive
+ * Keep an exclusive input (the saved value) and an optional inclusive input in step.
+ * Typing inclusive writes the converted exclusive figure into the exclusive input. The inclusive
  * box is not rewritten while it is focused, so a partial number can be finished.
- * onEx runs after each change, with the ex input already updated.
+ * onEx runs after each change, with the exclusive input already updated.
  */
 export function bindExIncPair(exInput, incInput, liveEl, onEx) {
   if (!exInput) return;

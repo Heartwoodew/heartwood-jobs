@@ -4,6 +4,8 @@
 // organisation has no templates, the app can store these defaults once.
 // Defect notes stay on the prestart record. Storage has no prestart photo path.
 
+import { activeCompanyRegion, displayMeter } from "./region.js";
+
 export const PRESTART_SECTIONS = Object.freeze([
   ["walkaround", "Walk-around"],
   ["fluids", "Fluids"],
@@ -432,9 +434,10 @@ export function templateFormHtml(kind, items) {
 
 function readingText(row) {
   const parts = [];
-  if (row.reading && row.readingUnit === "hours") parts.push(`${Number(row.reading).toLocaleString("en-AU")} hours`);
-  if (row.reading && row.readingUnit === "km") parts.push(`${Number(row.reading).toLocaleString("en-AU")} km`);
-  if (row.odometer) parts.push(`${Number(row.odometer).toLocaleString("en-AU")} km`);
+  const region = activeCompanyRegion();
+  if (row.reading && row.readingUnit === "hours") parts.push(displayMeter(row.reading, "hours", region));
+  if (row.reading && row.readingUnit === "km") parts.push(displayMeter(row.reading, "km", region));
+  if (row.odometer) parts.push(displayMeter(row.odometer, "km", region));
   return parts.join(" · ");
 }
 
