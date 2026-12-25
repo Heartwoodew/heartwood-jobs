@@ -179,7 +179,7 @@ export function assetPayload(input, uid) {
   const coiRequired = !!(input && input.coiRequired);
   if (!ASSET_TYPES.some(([id]) => id === type)) return { ok: false, reason: "Choose a type." };
   if (!name || name.length > 80) return { ok: false, reason: "Add a name (80 characters or less)." };
-  if (rego.length > 20) return { ok: false, reason: "Plate / rego is too long." };
+  if (rego.length > 20) return { ok: false, reason: "Registration is too long." };
   if (notes.length > 2000) return { ok: false, reason: "Notes are too long." };
   if (!dateOk(regoExpiry) || !dateOk(coiExpiry)) return { ok: false, reason: "Use a date, or leave it blank." };
   const readingText = text(input && input.reading);
@@ -243,7 +243,7 @@ export function fleetCardsHtml(assets, today, { editable = false, service = null
     const edit = editable ? `<button type="button" class="sm-btn" data-comp-edit="asset" data-comp-id="${esc(a.id)}">Edit</button>` : "";
     return `<article class="comp-card" data-asset="${esc(a.id)}">
       <div class="comp-top"><div><b>${esc(a.name || "Vehicle")}</b><div class="sub">${esc(typeLabel(ASSET_TYPES, a.type))} · ${esc((kindMeta(assetKind(a)) || {}).label || "Prestart")}${a.rego ? ` · ${esc(a.rego)}` : ""}${a.reading ? ` · ${esc(String(a.reading))} ${a.readingUnit === "km" ? "km" : "hrs"}` : ""}</div></div>${pill(a.status.k, a.status.label)}${service && service[a.id] && (service[a.id].k === "due" || service[a.id].k === "overdue" || service[a.id].k === "ok") ? ` ${pill(service[a.id].k === "overdue" ? "expired" : service[a.id].k, "Service: " + service[a.id].label)}` : ""}</div>
-      <div class="comp-lines"><div class="comp-line"><span class="lbl">Rego</span><span>${esc(a.status.rego.text)}</span>${pill(a.status.rego.k, a.status.rego.label)}</div>${coi}</div>
+      <div class="comp-lines"><div class="comp-line"><span class="lbl">Registration</span><span>${esc(a.status.rego.text)}</span>${pill(a.status.rego.k, a.status.rego.label)}</div>${coi}</div>
       ${a.notes ? `<p class="sub">${esc(a.notes)}</p>` : ""}
       ${edit ? `<div class="comp-actions">${edit}</div>` : ""}
     </article>`;
@@ -283,7 +283,7 @@ export function bannerHtml({ assets, policies, today, includePolicies, error, go
   if (!needsAttention(counts) && !serviceOverdue && !serviceDue && !prestartDefects) return "";
   const parts = [
     countLine(counts.fleetExpired, "fleet item expired", "fleet items expired"),
-    countLine(counts.fleetDue, "rego or COI due within 30 days", "regos or COIs due within 30 days"),
+    countLine(counts.fleetDue, "registration or COI due within 30 days", "registrations or COIs due within 30 days"),
     includePolicies ? countLine(counts.policyExpired, "policy expired", "policies expired") : "",
     includePolicies ? countLine(counts.policyDue, "policy due within 30 days", "policies due within 30 days") : "",
     countLine(serviceOverdue, "service overdue", "services overdue"),
@@ -322,9 +322,9 @@ function assetFormHtml(asset, editableId, canRemove = true) {
     <label>Name <abbr class="req" title="required">*</abbr><input name="name" required maxlength="80" value="${esc(a.name || "")}" autocomplete="off"></label>
     <label>Type <abbr class="req" title="required">*</abbr><select name="prestartKind" required>${options(PRESTART_KINDS.map(kind => [kind.id, kind.label]), asset ? assetKind(a) : "excavator")}</select></label>
     <p class="comp-help">The type picks the prestart checklist.</p>
-    <label>Rego / serial<span class="sub">Optional.</span><input name="rego" maxlength="20" value="${esc(a.rego || "")}" autocomplete="off"></label>
+    <label>Registration / serial<span class="sub">Optional.</span><input name="rego" maxlength="20" value="${esc(a.rego || "")}" autocomplete="off"></label>
     <label>Hours / odometer<span class="sub">Optional.</span><input name="reading" type="number" inputmode="numeric" min="0" max="10000000" step="1" value="${a.reading ? esc(String(a.reading)) : ""}" placeholder="Engine hours, or km for road vehicles"></label>
-    <label>Rego expiry<span class="sub">Optional.</span><input name="regoExpiry" type="date" value="${esc(a.regoExpiry || "")}"></label>
+    <label>Registration expiry<span class="sub">Optional.</span><input name="regoExpiry" type="date" value="${esc(a.regoExpiry || "")}"></label>
     <label class="comp-check"><input name="coiRequired" type="checkbox" ${a.coiRequired ? "checked" : ""}> Certificate of inspection (COI) – optional</label>
     <p class="comp-help">COI is the Queensland certificate of inspection for some heavy vehicles and trailers. It is not insurance. Leave this off for a light vehicle that does not need one.</p>
     <label data-coi-date ${a.coiRequired ? "" : "hidden"}>COI expiry<input name="coiExpiry" type="date" value="${esc(a.coiExpiry || "")}"></label>
@@ -879,6 +879,10 @@ export function installCompliance(deps) {
       prestart.onsubmit = ev => { ev.preventDefault(); submitPrestart(prestart); };
       const machine = prestart.querySelector("[name=assetId]");
       if (machine) machine.onchange = () => { state.prestartAsset = machine.value; rerender(); };
+      const allPass = prestart.querySelector("[data-ps-allpass]");
+      if (allPass) allPass.onclick = () => {
+        prestart.querySelectorAll('input[type="radio"][value="pass"]').forEach(input => { input.checked = true; });
+      };
     }
     root.querySelectorAll("[data-comp-add]").forEach(b => b.onclick = () => {
       const add = b.dataset.compAdd;

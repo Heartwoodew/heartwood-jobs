@@ -8,7 +8,7 @@ const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
 const ticket = readFileSync(new URL("../app/features/support-ticket.js", import.meta.url), "utf8");
 const take5 = readFileSync(new URL("../app/features/take5.js", import.meta.url), "utf8");
 
-const SHELL = "callup-shell-v221-callup-brand";
+const SHELL = "callup-shell-v222-ux-polish";
 const invoiceAt = app.indexOf("// ------------------------------------------------------------------ invoicing (admin only)");
 const modal = app.slice(app.indexOf("d.className = \"jobcard\""), invoiceAt);
 
@@ -25,10 +25,12 @@ test("the job card footer keeps role and status gates and wraps secondary action
 test("Start Take 5 stays an mbtn for the crew job screen and is compacted only in the job card bar", () => {
   assert.match(take5, /return `<button type="button" class="mbtn" id="starttake5">Start Take 5<\/button>`/);
   assert.match(css, /dialog\.jobcard form\.jc:not\(\.qw\) > \.jc-foot \.mbtn\{/);
-  // Crew mobile job screen still has its own Email job button.
+  // Crew mobile job screen still has its own Email job button, now in the overflow menu.
   const crewAt = app.indexOf("class=\"mob-bar det");
   assert.ok(crewAt > 0);
-  assert.match(app.slice(crewAt, crewAt + 8000), /id="emailjob">Email job/);
+  const ux = readFileSync(new URL("../app/features/ux-crew.js", import.meta.url), "utf8");
+  assert.match(ux, /id="emailjob">Email job/);
+  assert.match(app.slice(crewAt, crewAt + 8000), /jobActionBarHtml/);
 });
 
 test("phone CSS wraps the action bar, keeps Save Job prominent, and does not overflow", () => {

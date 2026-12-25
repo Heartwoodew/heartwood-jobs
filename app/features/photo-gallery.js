@@ -175,7 +175,8 @@ export function photoGridHtml({ photos, retentionText } = {}) {
     const path = esc(p && p.path || "");
     if (p && p.failed) return `<div class="pth perr" data-photo-path="${path}">${esc(photoFailureText(p.error || ""))}</div>`;
     const src = p && (p.thumb || p.src) || "";
-    return `<button type="button" class="pth" data-photo-path="${path}" aria-label="View photo"><img alt="" data-photo-path="${path}" loading="lazy" decoding="async"${src ? ` src="${esc(src)}"` : " hidden"}></button>`;
+    const status = p && p.status ? String(p.status) : "Saved";
+    return `<button type="button" class="pth" data-photo-path="${path}" aria-label="View photo"><img alt="" data-photo-path="${path}" loading="lazy" decoding="async"${src ? ` src="${esc(src)}"` : " hidden"}><span class="ph-badge ph-${esc(status.toLowerCase().replace(/\s+/g, "-"))}">${esc(status)}</span></button>`;
   }).join("");
   return `${note}<div class="pgrid" data-photo-grid="1">${cells}</div>`;
 }

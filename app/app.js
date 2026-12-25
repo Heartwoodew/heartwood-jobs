@@ -77,6 +77,15 @@ import {
 } from "./features/offline.js";
 import { buildFriendInviteDoc, friendInviteExpired } from "./features/friend-invites.js";
 import { captureReferralParam, clearStoredReferral, referralGiveUp, storedReferralCode } from "./features/referral.js";
+import {
+  CREW_EMPTY_TODAY, OFFICE_EMPTY_JOBS, PHOTOS_TAB_HELP, PHOTOS_TAB_SUB, JOB_PHOTOS_HELP,
+  thingsToDoHtml, nextStopOf, nextStopCardHtml, jobActionBarHtml, completionFeedbackModel, completionToastHtml,
+  readNoteDraft, writeNoteDraft, clearNoteDraft, speechSupported, startSpeech, readyToInvoiceHtml,
+  crewEmptyTodayHtml, officeEmptyJobsHtml, jobIsDone,
+} from "./features/ux-crew.js";
+import {
+  jobUnallocated, tapAssignHintHtml, crewLoadHtml, crewLoadLabel, bookedHoursFor, dayCapacityHours, jobsClash,
+} from "./features/ux-dispatch.js";
 import { PRODUCT_NAME, POWERED_BY, clearSavedOrg, orgSettings, saveOrgSettings, setActiveCompany } from "./org-settings.js";
 import {
   buildCompanyCreate, buildFriendCompany, buildTestCompany, companyAccess, companyDetailPatch, companyIdFromName, demoBundle,
@@ -296,7 +305,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v221-callup-brand";
+let SHELL_VERSION = "callup-shell-v222-ux-polish";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -547,7 +556,48 @@ function undoToast(msg, undo, ms = 7000) {
   t.querySelector(".toast-undo").onclick = async () => { t.classList.add("hidden"); try { await undo(); } catch (e) { toast("Undo failed: " + (e.code || e.message)); } };
   clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add("hidden"), ms);
 }
-function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add("hidden"), 2500); }
+function toast(msg) { const t = $("#toast"); t.classList.remove("done-mode"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add("hidden"), 2500); }
+function crewCallTarget(job) {
+  const mobile = String(job && (job.contactPhone || job.supervisorMobile) || "").trim();
+  if (mobile) return { href: telHref(mobile), label: "Call supervisor" };
+  const office = String(orgSettings().phone || "").trim();
+  if (office) return { href: telHref(office), label: "Call office" };
+  return null;
+}
+function showCompletionFeedback(job) {
+  const t0 = todayStr();
+  const mine = (jobs || []).filter(j => j && j.status !== "Cancelled" && (j.assigned || []).includes(me.uid));
+  const todayJobs = mine.filter(j => j.date === t0 || (j.date < t0 && (j.status === "In progress" || j.status === "Done")));
+  const doneCount = todayJobs.filter(j => j.status === "Done" || j.id === job.id).length;
+  const remaining = todayJobs.filter(j => j.id !== job.id && j.status !== "Done" && j.status !== "Cancelled")
+    .sort((a, b) => String(a.time || "").localeCompare(String(b.time || "")));
+  const next = remaining[0] || null;
+  const clockedOn = !!(tsSheets().entry);
+  const model = completionFeedbackModel({
+    doneCount, totalToday: todayJobs.length, nextJob: next,
+    nextTitle: next ? ((phonePlace(next.address).line || next.address || "job")) : "",
+    clockedOn,
+  });
+  const t = $("#toast");
+  t.classList.add("done-mode");
+  t.innerHTML = completionToastHtml(model);
+  t.classList.remove("hidden");
+  clearTimeout(toast.h);
+  toast.h = setTimeout(() => { t.classList.add("hidden"); t.classList.remove("done-mode"); }, 8000);
+  const nextBtn = t.querySelector("[data-done-next]");
+  if (nextBtn && next) nextBtn.onclick = () => { window.open(jobNavHref(next), "_blank", "noopener"); };
+  const clockBtn = t.querySelector("[data-done-clock]");
+  if (clockBtn) clockBtn.onclick = () => { t.classList.add("hidden"); openClockScreen(); };
+}
+function rememberUploadingThumbs(jobId, files) {
+  if (!jobId) return;
+  ui.uploadingThumbs[jobId] = (files || []).filter(f => f && typeof URL !== "undefined" && URL.createObjectURL).map(f => URL.createObjectURL(f));
+  paintPhotoSlots();
+}
+function clearUploadingThumbs(jobId) {
+  if (!jobId) return;
+  ui.uploadingThumbs[jobId] = [];
+}
 function showAccountChrome(on) {
   $("#logout")?.classList.toggle("hidden", !on);
   const signedIn = on && (me ? helpVisible(me) : true);
@@ -717,7 +767,7 @@ let COMP = { start() {}, stop() {}, bind() {}, abandon() {}, adminHtml() { retur
 let QG = { bindAdmin() {} }; // Quotes module; filled after helpers load
 let ROUTE = { open() {} };
 const ALEX_UID = "1JKLsoxkQNfkphBBO0vDz2ziEyj2";      // Alex has no users/{uid} profile doc; always staff
-const ui = { view: "list", staffF: "", typeF: "", homeQ: "", homeStatus: "all", homeInv: "all", photoLists: {}, photoUrls: {}, photoBlobs: {}, photoThumbs: {}, photoThumbTasks: {}, photoErrors: {}, photoJobs: {}, photoPaint: 0, queuedThumbs: {}, holdSideWork: true, startupQueue: [] };
+const ui = { view: "list", staffF: "", typeF: "", homeQ: "", homeStatus: "all", homeInv: "all", photoLists: {}, photoUrls: {}, photoBlobs: {}, photoThumbs: {}, photoThumbTasks: {}, photoErrors: {}, photoJobs: {}, photoPaint: 0, queuedThumbs: {}, uploadingThumbs: {}, tapAssignId: "", holdSideWork: true, startupQueue: [] };
 let reportClientError = () => {};
 installClientErrorCapture();
 function installClientErrorCapture() {
@@ -1499,6 +1549,7 @@ function dispatchChip(j, slot) {
   const why = civilOn() ? "Planned hours" : slot && slot.estSource === "quote" ? "Hours from the quote" : slot && slot.estSource === "history" ? "Median clocked time for this kind of job" : "Default for this kind of job";
   const hold = locked === "invoiced" ? (civilOn() ? "This job is locked and can't be moved" : "Invoiced jobs can't be moved") : locked === "completed" ? "Completed jobs can't be moved" : "Drag to another day, time or person";
   const finished = q === "Completed";
+  const picked = ui.tapAssignId === j.id;
   // Same money gate as the rest of the app. Crew cannot open this board; a note still drops prices unless canSeeMoney().
   const note = finished && !civilOn() ? completionNoteText(j, { showMoney: canSeeMoney() }) : "";
   const mark = finished || civilOn() ? "" : q === "Quote" ? `<span class="bstat quote">Quote</span>` : "";
@@ -1508,7 +1559,7 @@ function dispatchChip(j, slot) {
   const mailSum = civilOn() ? "" : emailSum(j);
   const crewNote = civilOn() ? chipAssigneeNote(j, foremanRows()) : { notes: [] };
   const crewHtml = crewNote.notes.length ? `<div class="sub">${crewNote.notes.map(line => esc(line)).join("<br>")}</div>` : "";
-  return `<div class="dchip ${QCLS[q]} t-${j.type} ${tone.cls} ${finished ? "completed" : ""} ${j.status === "In progress" ? "inprog" : ""} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-time="${esc(time)}" title="${esc(civilOn() ? (j.address || "") : j.client)} – ${esc(j.description)}${est ? " · " + esc(est) : ""}${note ? " · " + esc(note) : ""}${late ? " · Runs past finish time" : ""}${away ? " · " + away : ""} · ${esc(hold)}">${doneTop}${ipTop(j, "sm")}
+  return `<div class="dchip ${QCLS[q]} t-${j.type} ${tone.cls} ${finished ? "completed" : ""} ${j.status === "In progress" ? "inprog" : ""} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""} ${picked ? "tap-picked" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-unalloc="${jobUnallocated(j) ? "1" : "0"}" data-time="${esc(time)}" title="${esc(civilOn() ? (j.address || "") : j.client)} – ${esc(j.description)}${est ? " · " + esc(est) : ""}${note ? " · " + esc(note) : ""}${late ? " · Runs past finish time" : ""}${away ? " · " + away : ""} · ${esc(hold)}">${doneTop}${ipTop(j, "sm")}
       <b>${esc(time)}</b> ${esc((j.address || "").split(",")[0])}${mark}${noteHtml}${jobberChip}${mailSum}${crewHtml}<div class="sub"><span class="est" title="${esc(why)}">${esc(est)}</span>${esc(jobTypeText(j) || TYPES[j.type] || "")} · #${esc(jobNo(j))}${span > 1 ? ` · ${span}-day block` : ""} ${civilOn() ? "" : dumpedWeightChipHtml(j, esc)}</div>${late ? `<div class="sub past-finish">Runs past finish time</div>` : ""}</div>`;
 }
 function inviteDisplayNow() {
@@ -2856,16 +2907,31 @@ function dispatchView(all) {
     const j = sched.find(x => x.id === slot.id);
     return j ? dispatchChip(j, slot) : "";
   }).join("");
+  const hoursOf = j => (slotFor(j).estHours || j.durationHrs || 1);
+  const rowLoad = (row, day) => {
+    if (!row.raw) return "";
+    const plan = rowPlan(row, day, sched);
+    const dayJobs = plan.map(slot => sched.find(x => x.id === slot.id)).filter(Boolean);
+    const leave = !!cellAway(row, day);
+    const model = crewLoadLabel({
+      bookedHours: bookedHoursFor(dayJobs, hoursOf),
+      capacityHours: dayCapacityHours(dispatchSettingsNow()),
+      leave,
+      clash: jobsClash(dayJobs, hoursOf),
+    });
+    return crewLoadHtml(model);
+  };
+  const selected = ui.tapAssignId ? (all.find(j => j.id === ui.tapAssignId) || (ui.undated || []).find(j => j.id === ui.tapAssignId)) : null;
   let grid;
   if (ui.dview === "week") {
     grid = `<div class="dgrid" style="grid-template-columns:150px repeat(7,minmax(0,1fr))"><div class="dh"></div>${days.map(d => `<div class="dh ${d === t0 ? "today" : ""}">${shortDate(d)}${canPlanRoute(me) ? `<button type="button" class="sm-btn best-day" data-best-day="${d}">Route</button>` : ""}</div>`).join("")}
-      ${rows.map(r => `<div class="dname">${dispatchRowName(r)}</div>${days.map(d => { const away = cellAway(r, d); return `<div class="dcell drop ${d === t0 ? "today" : ""}" data-date="${d}" data-staff="${esc(r.key)}">
+      ${rows.map(r => `<div class="dname">${dispatchRowName(r)}${ui.dview === "week" ? rowLoad(r, t0) : ""}</div>${days.map(d => { const away = cellAway(r, d); return `<div class="dcell drop ${d === t0 ? "today" : ""}${ui.tapAssignId && r.key !== "_none" ? " tap-ready" : ""}" data-date="${d}" data-staff="${esc(r.key)}">
         ${away ? `<div class="leave-chip">${esc(away)}</div>` : ""}${orderedChips(r, d)}</div>`; }).join("")}`).join("")}</div>`;
   } else {
     const hrs = [...Array(13)].map((_, i) => 6 + i);
     const plans = new Map(rows.map(r => [r.key, rowPlan(r, dayD, sched)]));
     grid = `<div class="dgrid" style="grid-template-columns:150px repeat(13,minmax(0,1fr))"><div class="dh"></div>${hrs.map(h => `<div class="dh">${h > 12 ? h - 12 + "pm" : h + (h === 12 ? "pm" : "am")}</div>`).join("")}
-      ${rows.map(r => `<div class="dname">${dispatchRowName(r)}</div>${hrs.map(h => `<div class="dcell drop" data-date="${dayD}" data-hour="${h}" data-staff="${esc(r.key)}">
+      ${rows.map(r => `<div class="dname">${dispatchRowName(r)}${rowLoad(r, dayD)}</div>${hrs.map(h => `<div class="dcell drop${ui.tapAssignId && r.key !== "_none" ? " tap-ready" : ""}" data-date="${dayD}" data-hour="${h}" data-staff="${esc(r.key)}">
         ${h === 6 && cellAway(r, dayD) ? `<div class="leave-chip">${esc(cellAway(r, dayD))}</div>` : ""}${(plans.get(r.key) || []).filter(slot => boardHour(slot) === h).map(slot => { const j = sched.find(x => x.id === slot.id); return j ? dispatchChip(j, slot) : ""; }).join("")}</div>`).join("")}`).join("")}</div>`;
   }
   const leaveBanner = civilOn() ? "" : plannerLeaveHtml(ui.leave || [], days, staff.map(s => ({ uid: s.uid || "", name: s.name })));
@@ -2879,8 +2945,9 @@ function dispatchView(all) {
       ${civilOn() ? `<button type="button" class="sm-btn" data-view="roster">Subcontractors &amp; contacts</button><button type="button" class="sm-btn" data-view="diary">Daily diary</button>` : ""}
       <button id="new" class="sm-btn primary">+ New Job</button></div>
     ${leaveBanner}
+    ${tapAssignHintHtml(selected)}
     ${showClientBadges(civilOn()) ? builderLegend(visible) : ""}
-    <div class="dwrap"><div class="dboard"><p class="touchhint">Tap a job to open it. Press and hold, then drag it. Scrolling still works until the hold starts.</p><div class="dgrid-scroll">${grid}</div><p class="sub muted">${civilOn() ? "Drag a job onto a crew member, a subcontractor or a contact. Completed jobs stay put." : "Drag a job to another day, time or person (saved straight away). On the day board, the start snaps to 15 minutes. On the week board, a drop between jobs sets the start so that order stays. Completed and invoiced jobs stay put."}</p></div>
+    <div class="dwrap"><div class="dboard"><p class="touchhint">Tap an unallocated job to select it, then tap a crew row to assign. Press and hold, then drag. Scrolling still works until the hold starts.</p><div class="dgrid-scroll">${grid}</div><p class="sub muted">${civilOn() ? "Drag a job onto a crew member, a subcontractor or a contact. Completed jobs stay put." : "Drag a job to another day, time or person (saved straight away). On the day board, the start snaps to 15 minutes. On the week board, a drop between jobs sets the start so that order stays. Completed and invoiced jobs stay put."}</p></div>
       </div>`;
 }
 function bestPersonSpec(id) {
@@ -3478,8 +3545,10 @@ async function mirrorJobPhotos(j, files) {
   files = accepted.map(row => row.file);
   if (!plan.ok) { console.warn("cloud photo mirror skipped", (plan.skipped || []).map(s => s.reason).join(",") || "none"); return { ok: false, reason: (plan.skipped || []).map(s => s.reason).join(",") || "none", uploaded: [], skipped: plan.skipped || [] }; }
   plan = stampExpiresAfter(plan, j, at);
+  rememberUploadingThumbs(j.id, files);
   if (!deviceOnline()) {
     const queued = await queuePlannedPhotos(j, files, plan);
+    clearUploadingThumbs(j.id);
     if (queued) return { ok: false, reason: "queued", uploaded: [], skipped: plan.skipped || [], queued };
     return { ok: false, reason: "offline", uploaded: [], skipped: files.map((f, sourceIndex) => ({ sourceIndex, name: f && f.name, reason: "offline" })) };
   }
@@ -3531,6 +3600,7 @@ async function mirrorJobPhotos(j, files) {
   // Staff can't write cloudPhotosAt (rules). Their upload already bumps photosEmailedAt, which photoMark also watches.
   if (me && me.role === "admin") updateDoc(doc(db, "jobs", j.id), { cloudPhotosAt: at.toISOString() }).catch(e => console.warn("cloud photo stamp not saved", e.code || e.message));
   // Refresh the gallery in the background. Listing every photo's metadata must not hold up "Photos saved".
+  clearUploadingThumbs(j.id);
   ensurePhotoList(j, true).then(paintPhotoSlots);
   return { ok: true, uploaded, skipped };
 }
@@ -3604,14 +3674,16 @@ function paintPhotoSlots() {
       error: ui.photoErrors?.[p.path] || "",
     }));
     const queued = ui.queuedThumbs[id] || [];
-    const queuedHtml = queued.length ? `<div class="qthumbs">${queued.map(src => `<img src="${esc(src)}" alt="">`).join("")}<p class="sub">${esc(SAVED_ON_PHONE)}</p></div>` : "";
-    el.innerHTML = queuedHtml + photoSlotHtml({
+    const uploading = ui.uploadingThumbs[id] || [];
+    const queuedHtml = queued.length ? `<div class="qthumbs">${queued.map(src => `<figure class="qthumb-wrap"><img src="${esc(src)}" alt=""><span class="ph-badge ph-waiting-to-sync">Waiting to sync</span></figure>`).join("")}</div>` : "";
+    const uploadingHtml = uploading.length ? `<div class="qthumbs">${uploading.map(src => `<figure class="qthumb-wrap"><img src="${esc(src)}" alt=""><span class="ph-badge ph-uploading">Uploading</span></figure>`).join("")}</div>` : "";
+    el.innerHTML = uploadingHtml + queuedHtml + photoSlotHtml({
       jobId: id, status: row?.status || "loading", count: row?.count || 0,
       role: el.dataset.photorole || "both", variant: el.dataset.photovariant === "sm" ? "sm" : "phone",
       iconHtml: el.dataset.photovariant === "sm" ? "" : ICO.photos,
       error: row?.error || "",
       emailedCount: Number(findJob(id)?.photosEmailedCount) || 0,
-      photos, retentionText: row?.gallery?.retentionText || "",
+      photos: photos.map(p => ({ ...p, status: "Saved" })), retentionText: row?.gallery?.retentionText || "",
       unreadableNote: row?.gallery?.unreadableNote || "",
     });
     el.dataset.settled = row && row.status && row.status !== "loading" ? "1" : "";
@@ -7815,7 +7887,7 @@ function homeBody(all, admin, btns) {
   const finding = homeSearchActiveNow();
   const stat = (n, l, cls, go) => `<button class="hstat ${cls}" ${go ? `data-go="${go}"` : ""}><b>${n}</b><span>${l}</span></button>`;
   const sec = (title, d, js) => `<div class="hsec"><div class="hsec-h">${title} <small>${esc(dayLabel(d))}</small> <span class="cnt">${js.length}</span></div>
-    ${js.map(homeRow).join("") || `<p class="muted pad">Nothing booked for ${esc(orgSettings().name)}.</p>`}</div>`;
+    ${js.map(homeRow).join("") || officeEmptyJobsHtml()}</div>`;
   const lists = finding
     ? homeFindResults(officeSearchPool(), { loadOlder: !!admin })
     : `${showClientBadges(civilOn()) ? builderLegend([...byPlan(today), ...byPlan(tomorrow)]) : ""}
@@ -7823,6 +7895,7 @@ function homeBody(all, admin, btns) {
   return `<div class="home"><div class="hhead"><h1>${greet()}, ${esc(String(me.name || "").split(" ")[0])}</h1><div class="muted">${esc(dayLabel(t0))} · ${esc(orgSettings().name)}</div></div>
     ${homeFindBar({ wideAdmin: !!admin })}
     ${finding ? lists : ""}
+    ${admin && showReadyToInvoice(civilOn()) ? readyToInvoiceHtml((ui.done || []).filter(j => j.status === "Done" && !j.invoiceNo && j.invoiceExcluded !== true && !j.doNotInvoice).sort((a, b) => (a.date || "").localeCompare(b.date || ""))) : ""}
     ${homeWeatherHtml(admin)}
     ${admin ? COMP.adminBannerHtml() : ""}${admin ? healthStripHtml(all) : ""}${admin ? cloudExpiryNotice(all) : ""}
     ${swmsReminderHtml()}${locationNoticeHtml()}${admin ? attentionHtml(all) + (showHomeCrewMap(civilOn()) ? homeCrewCard() : "") : `<div class="hbtns opbtns"><button class="hbtn inc" data-inc=""><span class="ic">⚠</span>Report incident</button><button class="hbtn" data-go="swms"><span class="ic">📋</span>SWMS</button></div>`}
@@ -9124,9 +9197,23 @@ function renderAdmin() {
     if ((ui.view === "inbox" && !canSeeInbox()) || ((ui.view === "invoices" || ui.view === "cleanup") && me.role !== "admin")) ui.view = "home";
     ui.navOpen = false; window.scrollTo(0, 0); ui.forceRender = true; renderAdmin(); });
   const pool = [...jobs, ...(ui.undated || [])];
+  A.querySelectorAll("[data-invoice-job]").forEach(b => b.onclick = ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    if (!me || me.role !== "admin") return;
+    ui.view = "invoices"; ui.inv = "ready"; ui.invSel = ui.invSel || new Set(); ui.invSel.clear(); ui.invSel.add(b.dataset.invoiceJob);
+    ui.forceRender = true; renderAdmin();
+  });
   A.querySelectorAll("[data-id]").forEach(el => {
     if (el.closest("table.jt.inv")) return;
-    el.onclick = ev => { if (ev.target.closest("input,button,label,textarea")) return; editJob(pool.find(j => j.id === el.dataset.id) || (ui.done || []).find(j => j.id === el.dataset.id) || (ui.officeOpen || []).find(j => j.id === el.dataset.id)); };
+    el.onclick = ev => {
+      if (ev.target.closest("input,button,label,textarea")) return;
+      if (ui.view === "dispatch" && (el.classList.contains("dchip") || el.classList.contains("mdc"))) {
+        const job = pool.find(j => j.id === el.dataset.id);
+        if (job && jobUnallocated(job) && ui.tapAssignId !== job.id) { ui.tapAssignId = job.id; renderAdmin(); return; }
+        if (ui.tapAssignId === el.dataset.id) { ui.tapAssignId = ""; }
+      }
+      editJob(pool.find(j => j.id === el.dataset.id) || (ui.done || []).find(j => j.id === el.dataset.id) || (ui.officeOpen || []).find(j => j.id === el.dataset.id));
+    };
     if (el.classList.contains("dchip") || el.classList.contains("mdc")) return;
     el.ondragstart = ev => { ev.dataTransfer.setData("text/plain", el.dataset.id + "|" + (el.closest("[data-staff]")?.dataset.staff || "")); el.classList.add("dragging"); };
     el.ondragend = () => el.classList.remove("dragging");
@@ -9142,6 +9229,7 @@ function renderAdmin() {
   });
   if (ui.unbindDrag) { ui.unbindDrag(); ui.unbindDrag = null; }
   if (ui.view === "dispatch") {
+    bindTapAssign(A, pool);
     ui.unbindDrag = bindBoardDrag(A, {
       longPressMs: LONG_PRESS_MS,
       job: id => pool.find(j => j.id === id),
@@ -11112,7 +11200,7 @@ function invoicesView() {
     ${ui.invNotice ? `<p class="${ui.invNoticeTone === "ok" ? "sub" : "err"}" id="xero-msg" role="alert" tabindex="-1">${esc(ui.invNotice)}</p>` : ""}
     <div class="filters">${acts}<label class="ck sub"><input type="checkbox" id="iall"> select all</label>
       <span class="sub">${canSeeMoney() ? `Selected total ${esc(gstText(tot(sel)))}` : ""}</span>
-      <span class="sub muted" style="margin-left:auto">${ui.inv === "ready" ? (canXero() ? "Completed jobs with no invoice number. Price and description save as you type. Send to Xero assigns numbers and queues DRAFT invoices (not approved or emailed). Invoice date = job date, due +7 days." : "Completed jobs with no invoice number. Price and description save as you type. Invoice date = job date, due +7 days.") : ui.inv === "numbered" ? (canXero() ? "Import the CSV into Xero, then Mark invoiced." : "Import the CSV, then Mark invoiced.") : ""}</span></div>
+      <span class="sub muted" style="margin-left:auto">${ui.inv === "ready" ? (canXero() ? "Tick jobs, then send to Xero." : "Tick jobs, then assign invoice numbers.") : ui.inv === "numbered" ? (canXero() ? "Import the CSV into Xero, then Mark invoiced." : "Import the CSV, then Mark invoiced.") : ""}</span></div>
     <table class="jt inv"><thead><tr>${head}</tr></thead><tbody>${(ui.inv === "numbered" || ui.inv === "recent" ? list.map((j, i) => (i === 0 || monthOf(list[i - 1]) !== monthOf(j) ? `<tr class="mhead"><td colspan="8"><b>${esc(mName(monthOf(j) || "?"))}</b> · ${mStr(monthOf(j) || "?")}${ui.inv === "recent" ? " (whole month)" : ""}</td></tr>` : "") + row(j)) : list.map(row)).join("") || `<tr><td colspan="8" class="muted pad">Nothing here.</td></tr>`}</tbody></table>`;
 }
 // Heartwood numbers from meta/invoicing (floor 5402). Other companies keep their own counter from 1 in companyMeta.
@@ -11364,7 +11452,7 @@ function opCard(j) {
       <div class="maddr">${esc(p.line || p.full || "-")}</div>
       ${emailSum(j)}
       ${jobLotLabel(j) ? `<div class="mlot">${esc(jobLotLabel(j))}</div>` : ""}
-      <a class="mnav" href="${esc(jobNavHref(j))}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>Get directions</a>
+      <a class="mnav" href="${esc(jobNavHref(j))}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>Navigate</a>
       <div class="mdesc">${esc(p.locality || j.client || "")}</div>
       ${workAmountsHtml(j, "mamt")}
       <div class="mst ${st}">${esc(crew.length ? crew.join(", ") : "Unallocated")}<span class="sub"> · #${esc(jobNo(j))}</span> ${dumpedWeightChipHtml(j, esc)}</div></div>
@@ -11400,7 +11488,41 @@ function bindOp(mine) {
     const j = (mine || []).find(x => x.id === b.dataset.photo);
     if (j) emailPhotos(j);
   });
+  $("#app").querySelectorAll("[data-ns-act]").forEach(b => b.onclick = e => {
+    e.preventDefault(); e.stopPropagation();
+    const j = (mine || []).find(x => x.id === b.dataset.nsId);
+    if (j) opAction(j, b.dataset.nsAct);
+  });
+  $("#app").querySelectorAll(".next-stop[data-id]").forEach(card => {
+    card.onclick = e => { if (e.target.closest("a, button")) return; openJob(card.dataset.id); };
+  });
+  bindNoteDrafts($("#app"));
   bindProfileExtras($("#app"));
+}
+function bindNoteDrafts(root) {
+  if (!root) return;
+  root.querySelectorAll("[data-note-draft]").forEach(box => {
+    const id = box.dataset.noteDraft;
+    box.addEventListener("input", () => writeNoteDraft(id, box.value));
+  });
+  root.querySelectorAll("[data-note-mic]").forEach(btn => {
+    btn.onclick = () => {
+      const id = btn.dataset.noteMic;
+      const box = root.querySelector(`[data-note-draft="${CSS.escape(id)}"]`) || document.querySelector(`[data-note-draft="${CSS.escape(id)}"]`);
+      if (!box) return;
+      btn.classList.add("on");
+      const rec = startSpeech((text, final) => {
+        if (!text) return;
+        const base = box.dataset.speechBase != null ? box.dataset.speechBase : box.value;
+        if (box.dataset.speechBase == null) box.dataset.speechBase = box.value;
+        box.value = (base ? base.replace(/\s+$/, "") + " " : "") + text;
+        writeNoteDraft(id, box.value);
+        if (final) { delete box.dataset.speechBase; btn.classList.remove("on"); }
+      });
+      if (!rec) { btn.classList.remove("on"); toast("Dictation isn't available on this phone."); return; }
+      rec.onend = () => { btn.classList.remove("on"); delete box.dataset.speechBase; };
+    };
+  });
 }
 function snapExists(snap) {
   if (!snap) return false;
@@ -11620,8 +11742,8 @@ function renderOperator() {
   }
   if (ui.opTab === "photos") {
     const list = mine.filter(j => j.status !== "Cancelled");
-    paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Photos</div><div class="mob-sub">Email site photos to the office</div></div>
-      <p class="muted pad">Choose a job to add photos. They are emailed to the office, and a private cloud copy is saved when storage accepts them.</p>
+    paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Photos</div><div class="mob-sub">${esc(PHOTOS_TAB_SUB)}</div></div>
+      <p class="muted pad">${esc(PHOTOS_TAB_HELP)}</p>
       <div class="mob-list">${list.map(j => `${opCard(j)}<button type="button" class="mnote op-photo" data-photo="${esc(j.id)}">${ICO.photos}<span>Add photos</span></button><div data-photoslot="${esc(j.id)}" data-photorole="cloud"></div>${emailedPhotosNote(j) ? `<div class="pad">${emailedPhotosNote(j)}</div>` : ""}`).join("") || `<p class="muted pad">No jobs to photograph.</p>`}</div>
       ${opTabs("photos")}</div>`);
     list.forEach(j => { rememberJob(j); watchJobPhotos(j); }); paintPhotoSlots(); bindOp(mine); return;
@@ -11631,25 +11753,40 @@ function renderOperator() {
   const doneL = mine.filter(j => queueOf(j) === "Completed" && j.date >= addDays(t0, -30) && j.date <= t0).reverse();
   const first = esc(String(me.name || "").split(" ")[0]);
   if (ui.opTab === "today") {
-    const todayJobs = withRunOrder(open.filter(j => j.date === t0 || (j.date < t0 && j.status === "In progress")));
+    const todayOpen = withRunOrder(open.filter(j => j.date === t0 || (j.date < t0 && j.status === "In progress")));
+    const todayDone = mine.filter(j => j.date === t0 && (j.status === "Done" || queueOf(j) === "Completed"));
+    const todayJobs = [...todayOpen, ...todayDone];
     const todaySheet = readRunSheet(me.uid, t0);
-    const n = todayJobs.length;
+    const n = todayOpen.length;
     const finding = homeSearchActiveNow();
     noteHomeSearchFocus();
+    const next = nextStopOf(todayOpen);
+    const call = next ? crewCallTarget(next) : null;
+    const nextHtml = next ? nextStopCardHtml(next, {
+      title: phonePlace(next.address).line || next.address || "Job",
+      when: [phoneTime(slotFor(next).time || next.time), formatEstimate(slotFor(next).estHours)].filter(Boolean).join(" · "),
+      client: next.client || "",
+      navHref: jobNavHref(next),
+      navTitle: jobNavTitle(next),
+      callHref: call && call.href,
+      callLabel: call && call.label,
+      stop: ui.runStops && ui.runStops[next.id],
+    }) : "";
+    const rest = todayJobs.filter(j => !next || j.id !== next.id);
     paintApp(`<div class="mob">${adminBack()}${bannerSlotHtml()}
-      ${homeClockHtml()}
-      ${homeWeatherHtml(false)}
-      <div class="mob-intro"><div class="mob-kicker">Today · ${esc(orgSettings().name)}</div><div class="mob-date">${esc(longDate(t0))}</div>
-        <h1 class="mob-hello">${esc(greet())}, ${first}</h1><p class="mob-count">${n} job${n === 1 ? "" : "s"} today</p>${todaySheet ? `<p class="run-note">Approved driving order${todaySheet.returnToDepot ? " · back to the depot" : ""}</p>` : ""}${canPlanRoute(me) ? `<button type="button" class="route-open" id="bestroute">Best route</button>` : ""}${opSeg("today")}</div>
+      <div class="today-top">
+        ${homeClockHtml()}
+        <div class="mob-intro compact"><div class="mob-kicker">Today · ${esc(orgSettings().name)}</div>
+          <h1 class="mob-hello">${esc(greet())}, ${first}</h1><p class="mob-count">${n} job${n === 1 ? "" : "s"} today</p>${todaySheet ? `<p class="run-note">Approved driving order${todaySheet.returnToDepot ? " · back to the depot" : ""}</p>` : ""}${canPlanRoute(me) ? `<button type="button" class="route-open" id="bestroute">Best route</button>` : ""}${opSeg("today")}</div>
+      </div>
+      ${thingsToDoHtml([COMP.staffBannerHtml(), swmsReminderHtml(), COMP.prestartReminder(ui.prestartNotices), locationNoticeHtml()])}
+      ${finding ? "" : nextHtml}
       ${homeFindBar()}
       ${finding ? homeFindResults(mine) : ""}
-      ${COMP.staffBannerHtml()}
-      ${swmsReminderHtml()}
-      ${COMP.prestartReminder(ui.prestartNotices)}
-      ${locationNoticeHtml()}
-      ${homeCrewCard()}
       ${finding ? "" : `${builderLegend(todayJobs)}
-      <div class="mob-list">${todayJobs.map(opCard).join("") || `<p class="muted pad">Nothing booked for ${esc(orgSettings().name)}.</p>`}</div>`}
+      <div class="mob-list">${rest.map(opCard).join("") || (next ? "" : crewEmptyTodayHtml())}</div>`}
+      ${homeWeatherHtml(false)}
+      ${homeCrewCard()}
       ${opTabs("today")}</div>`);
     bindOp(mine);
     if (showHomeClock()) { bindTs($("#app"), renderOperator); startHomeClockTick(); }
@@ -11669,7 +11806,7 @@ function renderOperator() {
   paintApp(`<div class="mob">${adminBack()}${head}
     ${builderLegend(upcoming)}
     ${groups.map(([g, js, d]) => `<div class="mob-sec mday">${esc(g)} <span>${js.length}</span>${d && canPlanRoute(me) ? `<button type="button" class="sm-btn best-day" data-best-day="${esc(d)}">Route</button>` : ""}</div>
-      ${js.map(opCard).join("") || `<p class="muted pad">Nothing booked for ${esc(orgSettings().name)}.</p>`}`).join("") || `<p class="muted pad">${ui.opTab === "done" ? "No completed jobs in the last 30 days." : "Nothing booked for " + orgSettings().name + " this week."}</p>`}
+      ${js.map(opCard).join("") || crewEmptyTodayHtml()}`).join("") || `<p class="muted pad empty-warm">${ui.opTab === "done" ? "No completed jobs in the last 30 days." : CREW_EMPTY_TODAY}</p>`}
     ${opTabs(ui.opTab)}</div>`);
   bindOp(mine);
 }
@@ -11767,6 +11904,7 @@ function renderOpDetail(j) {
       <p class="det-addr">${esc(addrLine || "-")}</p>
       ${jobLotLabel(j) ? `<p class="det-lotline">${esc(jobLotLabel(j))}</p>` : ""}
       ${verifiedNote(j) ? `<p class="det-verified">${esc(verifiedNote(j))}</p>` : ""}
+      ${accessNote ? `<div class="mcard"><div class="mlbl">Access notes</div><p class="det-note">${esc(accessNote)}</p></div>` : ""}
       <div class="mcard"><div class="mlbl">Client</div><div class="mval">${esc(j.client || "—")}</div><div class="supcard" data-sup="${esc(j.id)}"></div></div>
       <dl class="det-facts">
         <div><dt>Scheduled</dt><dd>${esc(j.date ? longDate(j.date) : "Unscheduled")}${slotFor(j).time ? " · " + esc(phoneTime(slotFor(j).time)) : ""} · ${esc(formatEstimate(slotFor(j).estHours))}</dd></div>
@@ -11778,24 +11916,30 @@ function renderOpDetail(j) {
         ${jobStepsHtml(j, ui.tradeSetup) ? `<div class="scope"><dt>${esc(jobStepsScopeLabel(j, ui.tradeSetup))}</dt><dd>${jobStepsHtml(j, ui.tradeSetup)}</dd></div>` : ""}
       </dl>
       <div class="mcard"><div class="mlbl">Diary</div>${(j.log || []).map(l => `<div class="de"><span class="av">${esc((l.byName || "?")[0])}</span><div><small>${esc(l.byName)} · ${esc(l.at)}</small><div>${esc(l.text)}</div></div></div>`).join("") || `<div class="muted sub">No notes yet</div>`}
-        <button class="mnote" type="button" data-act="note">Add note</button></div>
+        <div class="note-inline">
+          <textarea class="note-draft" data-note-draft="${esc(j.id)}" rows="2" placeholder="Add a note">${esc(readNoteDraft(j.id))}</textarea>
+          ${speechSupported() ? `<button type="button" class="note-mic" data-note-mic="${esc(j.id)}" aria-label="Dictate note">🎤</button>` : ""}
+          <button class="mnote" type="button" data-act="note">Add note</button>
+        </div></div>
       <div class="mcard">${emailSection(j)}</div>
-      <div class="mcard"><div class="mlbl">Photos</div>${aerialThumbHtml(j)}<div data-photoslot="${esc(j.id)}" data-photorole="cloud"></div>${emailedPhotosNote(j)}<div class="muted sub">Cloud photos are the private copies stored for this job.</div></div>
+      <div class="mcard"><div class="mlbl">Photos</div>${aerialThumbHtml(j)}<div data-photoslot="${esc(j.id)}" data-photorole="cloud"></div>${emailedPhotosNote(j)}<div class="muted sub">${esc(JOB_PHOTOS_HELP)}</div></div>
       <div class="mcard job-docs" data-job-docs="${esc(j.id)}"></div>
       <div class="mcard safecard"><div class="mlbl">Safety</div>${companyHasSwms() ? `<button type="button" class="mnote" data-swms="${j.id}">View SWMS</button>` : ""}<button type="button" class="mnote incbtn" data-inc="${j.id}">Report incident</button>
         ${take5EntryVisible({ enabled: ui.take5On !== false }) || (ui.take5s || []).some(row => row.jobId === j.id) ? `<div id="take5slot">${take5StartButtonHtml({ enabled: ui.take5On !== false, done: hasTake5(ui.take5s, me.uid, j.id) })}${take5JobHtml(ui.take5s || [], j.id, { ownUid: me.uid, canView: canViewTake5(me) })}</div>` : ""}</div>
       <div class="mcard">${jobReceiptsHtml(j)}</div>
     </div>
-    <div class="mactions"${onChat || onReq ? " hidden" : ""}>${done ? `<div class="donebar">Completed${j.loads ? ` · ${esc(j.loads)} loads` : ""}</div>` :
-      `<button class="mbtn start" type="button" data-act="start" ${started ? "disabled" : ""}>${ICO.play}<span>${started ? "Started" : "Start job"}</span></button>
-       <button class="mbtn complete" type="button" data-act="done">Complete job</button>`}
-      <button type="button" class="mbtn mnote op-photo" id="emailph">${ICO.photos}<span>Add photos</span></button>
-      <button type="button" class="mbtn outline" id="emailjob">Email job</button>
-      <a class="mcard link mbtn outline" href="${jobNavHref(j)}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>${ICO.pin}<span>Get directions</span></a>
-      ${inspectAccess(me, j) !== "none" ? `<button type="button" class="mbtn outline" data-inspect-job="${esc(j.id)}">Site inspect</button>` : ""}
-      <a class="mcard link mbtn outline" href="${jobMapsHref(j)}" target="_blank" rel="noopener">${ICO.pin}<span>Open in Google Maps</span></a>
-    </div></div>`);
-  rememberJob(j); bindMasterReturn($("#app")); $("#emailph").onclick = () => emailPhotos(j); $("#emailjob").onclick = () => { openJobEmail(j).catch(e => toast(e.message || "Couldn't open the email")); }; const startTake = $("#starttake5"); if (startTake) startTake.onclick = () => openTake5(j); wireJobReceipts(j); fillSupCard(j); watchJobPhotos(j); paintPhotoSlots();
+    ${jobActionBarHtml(j, {
+      hidden: onChat || onReq,
+      navHref: jobNavHref(j),
+      navTitle: jobNavTitle(j),
+      navLabel: "Navigate",
+      canInspect: inspectAccess(me, j) !== "none",
+      playIcon: ICO.play,
+      pinIcon: ICO.pin,
+      photosIcon: ICO.photos,
+      take5Html: take5EntryVisible({ enabled: ui.take5On !== false }) ? take5StartButtonHtml({ enabled: true, done: hasTake5(ui.take5s, me.uid, j.id) }) : "",
+    })}</div>`);
+  rememberJob(j); bindMasterReturn($("#app")); $("#emailph").onclick = () => emailPhotos(j); const emailJobBtn = $("#emailjob"); if (emailJobBtn) emailJobBtn.onclick = () => { openJobEmail(j).catch(e => toast(e.message || "Couldn't open the email")); }; const startTake = $("#starttake5"); if (startTake) startTake.onclick = () => openTake5(j); $("#app").querySelectorAll("[data-inspect-job]").forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); startInspect({ jobId: b.dataset.inspectJob }); }); bindNoteDrafts($("#app")); wireJobReceipts(j); fillSupCard(j); watchJobPhotos(j); paintPhotoSlots();
   wireJobDocuments(document.querySelector("[data-job-docs]"), j);
   if (!hasTake5(ui.take5s, me.uid, j.id)) rememberOwnTake5(j);
   const showJobPane = which => {
@@ -11874,9 +12018,10 @@ async function opAction(j, act) {
   d.innerHTML = `<form method="dialog" id="of" class="jf"><h2>${act === "done" ? "Complete job" : "Add note"}</h2>
     <p class="muted">${esc(j.address)}</p>
     ${act === "done" ? `<label>Loads (optional)<input name="loads" type="number" inputmode="numeric" min="0" value="${esc(j.loads ?? "")}"></label>` : ""}
-    <label>Note${act === "done" ? " (optional)" : ""}<textarea name="note" rows="3" ${act === "note" ? "required" : ""}></textarea></label>
+    <label>Note${act === "done" ? " (optional)" : ""}<span class="note-compose">${speechSupported() ? `<button type="button" class="note-mic" data-note-mic="${esc(j.id)}" aria-label="Dictate note">🎤</button>` : ""}<textarea name="note" rows="3" data-note-draft="${esc(j.id)}" ${act === "note" ? "required" : ""}>${esc(readNoteDraft(j.id) || (document.querySelector(`.note-draft[data-note-draft="${CSS.escape(j.id)}"]`) || {}).value || "")}</textarea></span></label>
     <div class="btns"><button value="cancel" formnovalidate class="ghost big">Cancel</button><button value="ok" class="primary big">${act === "done" ? "Complete ✔" : "Save note"}</button></div></form>`;
   d.showModal();
+  bindNoteDrafts(d);
   $("#of").onsubmit = async ev => {
     if (ev.submitter?.value !== "ok") return;
     ev.preventDefault(); const f = ev.target, note = f.note.value.trim();
@@ -11888,8 +12033,16 @@ async function opAction(j, act) {
       Object.assign(u, jobberStatusPatch(j, "Done", { uid: me.uid, name: me.name || "", requestedAt: serverTimestamp() }));
     }
     d.close();
+    clearNoteDraft(j.id);
+    const inline = document.querySelector(`.note-draft[data-note-draft="${CSS.escape(j.id)}"]`);
+    if (inline) inline.value = "";
     // Offline queueWrite sends this same object, so a Jobber tick request is stored with the completion.
-    queueWrite(updateDoc(ref, u), { id: "job-" + act + ":" + j.id, kind: act === "done" ? "status" : "note", label: act === "done" ? "Complete job " + jobNo(j) : "Job note" }, act === "done" ? "Marked done" : "Note saved").catch(e => toast("Not saved: " + (e.code || e.message)));
+    queueWrite(updateDoc(ref, u), { id: "job-" + act + ":" + j.id, kind: act === "done" ? "status" : "note", label: act === "done" ? "Complete job " + jobNo(j) : "Job note" }, act === "done" ? "" : "Note saved").then(() => {
+      if (act === "done") {
+        j.status = "Done";
+        showCompletionFeedback(j);
+      }
+    }).catch(e => toast("Not saved: " + (e.code || e.message)));
   };
 }
 
@@ -12580,7 +12733,7 @@ function mobileDispatch(all) {
     const locked = dragBlockReason(j);
     const span = blockDays(j);
     const tone = civilOn() ? { cls: "", attr: "" } : builderTone(builderNameOf(j));
-    return `<div class="mdc ${QCLS[queueOf(j)]} ${tone.cls} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-time="${esc(time)}">
+    return `<div class="mdc ${QCLS[queueOf(j)]} ${tone.cls} ${away ? "on-leave" : ""} ${late ? "past-finish" : ""} ${locked ? "locked" : ""} ${ui.tapAssignId === j.id ? "tap-picked" : ""}"${tone.attr} draggable="false" data-id="${j.id}" data-unalloc="${jobUnallocated(j) ? "1" : "0"}" data-time="${esc(time)}">
       <div class="mdc-top"><b class="mdc-time">${esc(time)}</b><span class="mdc-no">#${esc(jobNo(j))}</span><span class="pstack">${ipPill(j, "sm")}<span class="qpill ${QCLS[queueOf(j)]}">${esc(queueOf(j))}</span></span></div>
       ${civilOn() ? "" : `<div class="mdc-cl">${esc(j.client || "")}</div>`}
       <a class="mdc-addr" href="${jobNavHref(j)}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>📍 ${esc(j.address || "-")}</a>
@@ -12599,9 +12752,18 @@ function mobileDispatch(all) {
   const groups = rowsFor(all).map(r => {
     const plan = rowPlan(r, d, dayJobs);
     const cards = plan.map(slot => { const j = dayJobs.find(x => x.id === slot.id); return j ? card(j, slot) : ""; }).join("");
-    return `<div class="mlane drop" data-date="${d}" data-staff="${esc(r.key)}"><div class="mgrp">${dispatchRowName(r)} <span class="cnt">${plan.length}</span></div>${cards || `<p class="muted sub pad">Nothing booked for ${esc(orgSettings().name)}.</p>`}</div>`;
+    const dayJobsForRow = plan.map(slot => dayJobs.find(x => x.id === slot.id)).filter(Boolean);
+    const leave = !civilOn() && r.raw ? cellLeaveText(ui.leave || [], { uid: (staff.find(s => skey(s) === r.key) || {}).uid || "", name: r.raw }, d) : "";
+    const load = r.raw ? crewLoadHtml(crewLoadLabel({
+      bookedHours: bookedHoursFor(dayJobsForRow, j => slotFor(j).estHours || j.durationHrs || 1),
+      capacityHours: dayCapacityHours(dispatchSettingsNow()),
+      leave: !!leave,
+      clash: jobsClash(dayJobsForRow, j => slotFor(j).estHours || j.durationHrs || 1),
+    })) : "";
+    return `<div class="mlane drop${ui.tapAssignId && r.key !== "_none" ? " tap-ready" : ""}" data-date="${d}" data-staff="${esc(r.key)}"><div class="mgrp">${dispatchRowName(r)} <span class="cnt">${plan.length}</span>${load}</div>${leave ? `<div class="leave-chip">${esc(leave)}</div>` : ""}${cards || `<p class="muted sub pad">Nothing booked for ${esc(orgSettings().name)}.</p>`}</div>`;
   });
-  return `<div class="mdisp" id="mdisp"><div class="mdh">
+  const selected = ui.tapAssignId ? all.find(j => j.id === ui.tapAssignId) : null;
+  return `<div class="mdisp" id="mdisp">${tapAssignHintHtml(selected)}<div class="mdh">
       <div class="mdh-row"><button class="sm-btn" data-md="-1" aria-label="Previous day">‹</button>
         <div class="mdh-date"><b>${esc(dayLabel(d))}</b>${d === t0 ? '<span class="sub">Today</span>' : ""}</div>
         <button class="sm-btn" data-md="1" aria-label="Next day">›</button><button class="sm-btn" data-md="0">Today</button></div>
@@ -12613,10 +12775,32 @@ function mobileDispatch(all) {
     ${civilOn() ? "" : plannerLeaveHtml(ui.leave || [], [d], staff.map(s => ({ uid: s.uid || "", name: s.name })))}
     ${showClientBadges(civilOn()) ? builderLegend(dayJobs) : ""}
     ${groups.join("")}
-    <p class="sub muted pad">Swipe left or right to change day. Press and hold a job, then drag it to another day or person. A drop between jobs sets the start so the order stays.</p></div>`;
+    <p class="sub muted pad">Tap an unallocated job, then tap a crew row to assign. Swipe to change day. Press and hold to drag.</p></div>`;
+}
+function bindTapAssign(A, pool) {
+  const cancel = A.querySelector("[data-tap-cancel]");
+  if (cancel) cancel.onclick = () => { ui.tapAssignId = ""; renderAdmin(); };
+  if (!ui.tapAssignId) return;
+  A.querySelectorAll(".dcell.drop, .mlane.drop, .dname").forEach(cell => {
+    cell.addEventListener("click", ev => {
+      if (!ui.tapAssignId) return;
+      if (ev.target.closest(".dchip, .mdc, button, a, input")) return;
+      const staffKey = cell.dataset.staff || (cell.classList.contains("dname") ? "" : "");
+      const lane = cell.classList.contains("dname") ? cell.nextElementSibling : cell;
+      const key = (lane && lane.dataset && lane.dataset.staff) || staffKey;
+      if (!key || key === "_none") return;
+      const job = pool.find(j => j.id === ui.tapAssignId);
+      if (!job) { ui.tapAssignId = ""; return; }
+      ev.preventDefault(); ev.stopPropagation();
+      const drop = dropFromCell(lane || cell, ev.clientY || 0, { fromKey: "_none", jobId: job.id });
+      ui.tapAssignId = "";
+      dispatchMove(job, drop);
+    });
+  });
 }
 function bindMobileDispatch(A, pool) {
   const go = d => { ui.mday = d; renderAdmin(); window.scrollTo(0, 0); };
+  bindTapAssign(A, pool);
   A.querySelectorAll("[data-md]").forEach(b => b.onclick = () => go(+b.dataset.md === 0 ? todayStr() : addDays(ui.mday, +b.dataset.md)));
   A.querySelectorAll("[data-mday]").forEach(b => b.onclick = () => go(b.dataset.mday));
   A.querySelectorAll(".mdc").forEach(c => { c.draggable = false; c.ondragstart = null; });
