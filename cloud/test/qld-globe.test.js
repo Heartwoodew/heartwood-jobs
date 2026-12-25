@@ -194,7 +194,7 @@ test("only the office gets the check panel, and crew stay on the existing direct
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const op = app.slice(app.indexOf("function renderOpDetail"), app.indexOf("function opAction"));
   assert.match(op, /jobNavHref\(j\)/);
-  assert.match(op, /Get directions/);
+  assert.match(op, /Navigate/);
   assert.match(op, /data-jtab="site"/);
   assert.match(op, /class="job-site"/);
   assert.match(op, /verifiedNote\(j\)/);
@@ -213,16 +213,16 @@ test("only the office gets the check panel, and crew stay on the existing direct
   assert.match(app, /function confirmQldJob/);
   assert.match(app, /shouldAutoVerify\(j, data\.address\)/);
   assert.match(app, /data-qld-layer/);
-  assert.match(sw, /callup-shell-v221-callup-brand/);
+  assert.match(sw, /callup-shell-v222-ux-polish/);
   assert.match(sw, /features\/qld-globe\.js/);
   assert.doesNotMatch(sw, /spatial-gis|spatial-img|qldglobe|openstreetmap/i);
   assert.match(sw, /if \(!sameOrigin && !sdk\) return/);
   assert.match(op, /jobDetailMapHtml/);
-  assert.match(op, /Open in Google Maps/);
+  assert.doesNotMatch(op, /Open in Google Maps/);
   assert.match(app, /function opCard/);
   const card = app.slice(app.indexOf("function opCard"), app.indexOf("function bindOp"));
   assert.match(card, /jobNavHref\(j\)/);
-  assert.match(card, /Get directions/);
+  assert.match(card, /Navigate/);
   assert.match(card, /jobLotLabel\(j\)/);
   assert.doesNotMatch(card, /poAmount|invoice/);
 });

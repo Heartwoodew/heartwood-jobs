@@ -58,6 +58,14 @@ const HEARTWOOD_OK = new Set([
   "Heartwood cannot be deleted.", // platform-owner delete refusal, not shown to a client company
   " HEARTWOOD JOBS", // typed confirmation, only when the signed-in company is Heartwood
   "heartwood-live-locked", // server refusal for the live Heartwood project; other companies never get it
+  "Send to Xero is only for Heartwood.",
+  "Send to Xero is only for Heartwood. Nothing was sent.",
+  ".env.heartwood-9f37f",
+  "heartwood deploy env selects the live Stripe secrets",
+  "every value param from the xero-push entry is set in the heartwood env file",
+  "https://jobs.heartwoodew.com/app/",
+  "Heartwood Xero custom-connection client id. Not a secret.",
+  "not a Heartwood job",
   `<p class="sub">Heartwood jobs are deleted only when each one has company id heartwood, and only after you type the Heartwood confirmation. On the live project this stays off until the server switch is turned on. Jobs with no company id are never deleted.</p>`,
   "companies/heartwood", "tenants/heartwood", // deletion path guards, never shown
   // CallUp for Windows installer on the public GitHub release (the updater feed and installer publisher are already there)

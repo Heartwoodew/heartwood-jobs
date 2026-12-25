@@ -108,7 +108,7 @@ test("the app hides reminders, View SWMS and the placeholder for a company with 
   assert.match(app, /swmsSignoffOrg\(orgSettings\(\), myCompanyId\(\)\)/);
   assert.match(app, /Report incident/);
   const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v221-callup-brand/);});
+  assert.match(sw, /callup-shell-v222-ux-polish/);});
 
 test("helper knowledge says SWMS are Heartwood-only and other companies start with none", () => {
   const topic = readFileSync(new URL("../docs/knowledge/07-safety-swms.md", import.meta.url), "utf8");

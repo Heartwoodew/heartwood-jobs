@@ -48,7 +48,7 @@ test("admin screens show both figures and crew keep a hidden ex field with no GS
 test("stored money, the over-PO check and the Xero draft stay ex GST", () => {
   assert.match(app, /poAmount: f\.poAmount\.value === "" \? null : Math\.round\(\+f\.poAmount\.value \* 100\) \/ 100/);
   assert.match(app, /const overBy = \(j, amt = j\.invoiceAmount\) => \(amt == null \|\| amt === "" \|\| j\.poAmount == null \|\| !\(\+amt > \+j\.poAmount \+ 0\.005\)\) \? 0 : Math\.round\(\(\+amt - \+j\.poAmount\) \* 100\) \/ 100/);
-  assert.match(app, /amountEx: \+j\.invoiceAmount/);
+  assert.match(app, /amountEx: row\.amount/);
   assert.match(app, /save\(el, "invoiceAmount", v => v === "" \? null : Math\.round\(\+v \* 100\) \/ 100\)/);
   assert.match(app, /tx\.set\(doc\(db, JOB_MONEY_COLLECTION, j\.id\), jobMoneyDoc\(j\.id, myCompanyId\(\), \{ invoiceAmount: j\.invoiceAmount \}/);
   assert.match(xero, /LineAmountTypes: "Exclusive"/);

@@ -2,7 +2,7 @@
 // Built-in checklists cover the usual Australian / Queensland daily plant checks.
 // An organisation's saved template replaces the default for that kind. If the
 // organisation has no templates, the app can store these defaults once.
-// Photos are not stored. Storage has no prestart path, and this build does not add one.
+// Defect notes stay on the prestart record. Storage has no prestart photo path.
 
 export const PRESTART_SECTIONS = Object.freeze([
   ["walkaround", "Walk-around"],
@@ -339,17 +339,28 @@ function itemLabel(id, items) {
   return (found && found.label) || LABEL[id] || id;
 }
 
-function meterFields(meter) {
+function lastMeterValue(asset, meter) {
+  if (!asset) return "";
+  const reading = Number(asset.reading);
+  if (!Number.isFinite(reading) || reading <= 0) return "";
+  if (meter === "km" && asset.readingUnit && asset.readingUnit !== "km") return "";
+  if ((meter === "hours" || meter === "both") && asset.readingUnit && asset.readingUnit !== "hours") return "";
+  return String(Math.round(reading));
+}
+
+function meterFields(meter, asset) {
+  const last = lastMeterValue(asset, meter);
+  const hint = last ? `<span class="sub">Last reading ${esc(last)}. Edit if the meter has moved.</span>` : "";
   if (meter === "none") {
     return `<input type="hidden" name="reading" value=""><input type="hidden" name="readingUnit" value=""><input type="hidden" name="odometer" value="">`;
   }
   if (meter === "km") {
-    return `<label>Odometer (km)<input name="reading" type="number" min="1" step="1" required inputmode="numeric" autocomplete="off" placeholder="km"></label><input type="hidden" name="readingUnit" value="km"><input type="hidden" name="odometer" value="">`;
+    return `<label>Odometer (km)<input name="reading" type="number" min="1" step="1" required inputmode="numeric" autocomplete="off" placeholder="km"${last ? ` value="${esc(last)}"` : ""}>${hint}</label><input type="hidden" name="readingUnit" value="km"><input type="hidden" name="odometer" value="">`;
   }
   if (meter === "both") {
-    return `<label>Engine hours<input name="reading" inputmode="numeric" autocomplete="off"></label><label>Odometer (km)<input name="odometer" inputmode="numeric" autocomplete="off"></label><input type="hidden" name="readingUnit" value="hours">`;
+    return `<label>Engine hours<input name="reading" inputmode="numeric" autocomplete="off"${last ? ` value="${esc(last)}"` : ""}>${hint}</label><label>Odometer (km)<input name="odometer" inputmode="numeric" autocomplete="off"></label><input type="hidden" name="readingUnit" value="hours">`;
   }
-  return `<label>Hour meter (hrs)<input name="reading" type="number" min="1" step="1" required inputmode="numeric" autocomplete="off" placeholder="hrs"></label><input type="hidden" name="readingUnit" value="hours"><input type="hidden" name="odometer" value="">`;
+  return `<label>Hour meter (hrs)<input name="reading" type="number" min="1" step="1" required inputmode="numeric" autocomplete="off" placeholder="hrs"${last ? ` value="${esc(last)}"` : ""}>${hint}</label><input type="hidden" name="readingUnit" value="hours"><input type="hidden" name="odometer" value="">`;
 }
 
 function meterHint(meter) {
@@ -381,11 +392,12 @@ export function prestartFormHtml({ assets, assetId, items, signerName, defects, 
     <label class="ps-note">Comment<input name="comment-${esc(item.id)}" maxlength="500" autocomplete="off"></label>
   </fieldset>`).join("")}`).join("");
   return `<form id="prestartform" class="comp-form" data-kind="${esc(meta.id)}">
-    <p class="comp-help">Any machine in the fleet. You do not have to be assigned to it. A fail on a marked item means do not operate. Your name and the time are saved. Photos are not stored in the app.</p>
+    <p class="comp-help">Any machine in the fleet. You do not have to be assigned to it. A fail on a marked item means do not operate. Your name and the time are saved.</p>
     ${warn ? `<p class="swpill sw-exp">${esc(warn)}</p>` : ""}
     <label>Machine<select name="assetId">${options}</select></label>
     <p class="comp-help">Checklist · ${esc(meta.label)}. ${esc(meterHint(meta.meter))}</p>
-    ${meterFields(meta.meter)}
+    ${meterFields(meta.meter, chosen)}
+    <button type="button" class="sm-btn primary" data-ps-allpass="1">All pass</button>
     ${rows}
     <label>Your name<input name="signerName" required maxlength="80" value="${esc(signerName || "")}" autocomplete="name"></label>
     <button class="sm-btn primary" type="submit">Submit prestart</button>
