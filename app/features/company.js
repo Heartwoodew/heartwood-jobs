@@ -7,7 +7,7 @@ import { DEFAULT_ORG } from "../org-settings.js";
 import { appOriginFor } from "./staff-invites.js";
 import { acceptLogoValue } from "./company-logo.js";
 import {
-  AU_STATES as REGION_AU_STATES, companyRegion, einOk, formatEin, normalizeRegion,
+  AU_STATES as REGION_AU_STATES, companyRegion, einOkOrBlank, formatEin, normalizeRegion,
   postcodeOk, stateOk, taxPercentOf,
 } from "./region.js";
 
@@ -170,7 +170,7 @@ export function abnChecksumOk(value) {
 }
 
 function taxIdOkForRegion(abn, region) {
-  return normalizeRegion(region) === "US" ? einOk(abn) : abnChecksumOk(abn);
+  return normalizeRegion(region) === "US" ? einOkOrBlank(abn) : abnChecksumOk(abn);
 }
 
 export function validateCompanyInput(input = {}) {
@@ -200,7 +200,7 @@ export function validateCompanyInput(input = {}) {
   return { ok: true, value };
 }
 
-/** Every company-field problem, not only the first. ABN stays required: the company record needs one. */
+/** Every company-field problem, not only the first. Australia still needs an ABN. A US EIN is optional. */
 export function companyFieldErrors(input = {}) {
   const name = clip(input.name, 80);
   const legalName = clip(input.legalName || "", 120);

@@ -24,6 +24,7 @@ const TOPICS = Object.freeze([
     go: "",
     goLabel: "",
     office: "On Create your company, fields with a * are required. Your name, sign-in email, a password of at least 8 characters, at least one trade, company name, legal name, ABN, address and company email are required. The ABN is required even on a trial. Accounts email starts as the company email; change it if hours spreadsheets should go somewhere else. Fix the messages under the fields, then tap Create company.",
+    officeUs: "On Create your company, fields with a * are required. Your name, sign-in email, a password of at least 8 characters, at least one trade, company name, legal name, address and company email are required. EIN is optional. Leave it blank, or enter 9 digits such as 12-3456789. Accounts email starts as the company email; change it if hours spreadsheets should go somewhere else. Fix the messages under the fields, then tap Create company.",
     crew: "A company admin creates the company. If you work here, ask them for an invite link rather than creating another company.",
   },
   {
@@ -217,7 +218,7 @@ export function matchHelp(question, ctx = {}) {
     ok: true,
     topic: best.id,
     source: "knowledge",
-    text: office ? best.office : best.crew,
+    text: office ? (String(ctx.region || "").toUpperCase() === "US" && best.officeUs ? best.officeUs : best.office) : best.crew,
     go: best.go,
     goLabel: best.go ? best.goLabel : "",
     video,

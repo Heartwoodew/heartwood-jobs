@@ -1,4 +1,4 @@
-## Security audit and hardening (v224)
+## Security audit and hardening (v225)
 
 Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves.
 
@@ -6,7 +6,9 @@ Heartwood crew could read every `clients/{id}` document, including another compa
 
 Quote depot Maps links now accept only `https:` URLs, in the app and in quote-rates rules. Hosting for the jobs app and the marketing site sends CSP, `nosniff`, frame denial, Referrer-Policy and Permissions-Policy. Public invite and billing callables use an origin allowlist. Invite preview/accept have a per-instance rate limit. The route proxy ignores a non-HeiGIT `ORS_BASE_URL`.
 
-Service worker for this change is `callup-shell-v224-security-hardening`.
+This branch also keeps the Playwright bots and bug fixes from the office, crew, region and price-isolation bots, and the optional US EIN signup and settings change. Australian ABN stays required. Firestore still allows an empty `abn` only when `region` is `US`.
+
+Service worker for this change is `callup-shell-v225-security-hardening`.
 
 Manual steps after approval, from a fresh clone, and not from `cloud/firebase.json`:
 1. Backfill `companyId: "heartwood"` on Heartwood `clients` documents that have no `companyId`. Do not change other companies' clients.
@@ -18,13 +20,21 @@ Manual steps after approval, from a fresh clone, and not from `cloud/firebase.js
 
 No production data was changed by this branch.
 
+## US EIN optional on signup and company settings (v224)
+
+Not deployed to hosting. Do not run a Firebase hosting deploy from this change. Do not deploy from this branch. Do not deploy to prod Firebase (`heartwood-9f37f`).
+
+United States company signup and Company Settings no longer require an EIN. A blank EIN is stored as an empty string. A filled EIN is still checked as 9 digits, with an optional hyphen. Australian ABN stays required, including on a trial. Firestore company writes allow an empty `abn` only when `region` is `US`. Quotes, invoices and PDFs already omit a blank tax ID.
+
+Service worker for this change is `callup-shell-v224-us-ein-optional`.
+
 ## CallUp olive, orange and clipboard branding (v221)
 
 Not deployed to hosting. Do not run a Firebase hosting deploy from this change. Do not deploy from this branch.
 
 CallUp app icons, favicon, PWA manifest, top bar and wordmark now use the olive (`#191b14`), orange (`#f05a16`) and brown clipboard (`#362012`) look from `callup-site/` and callupapp.com.au. Heartwood Earthworx still shows as the signed-in company name and logo under the CallUp wordmark. Help tutorial videos 11, 19, 22 and 24 now follow the same screen permissions as the app: the live crew map is manager/admin, and invoicing, subcontracting and old-job cleanup are admin-only.
 
-Service worker for this change is `callup-shell-v224-security-hardening`.
+Service worker for this change is `callup-shell-v224-settings-region`.
 
 ## Home weather matches Field Helper (v220)
 

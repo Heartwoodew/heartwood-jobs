@@ -89,11 +89,11 @@ const LABELS = Object.freeze({
   }),
   US: Object.freeze({
     regionName: "United States",
-    taxId: "EIN (Tax ID)",
-    taxIdHint: "Required, including on a trial. The company record needs an EIN. 9 digits (for example 12-3456789).",
+    taxId: "EIN (optional)",
+    taxIdHint: "Optional. Leave blank if you do not have one. 9 digits if you enter it (for example 12-3456789).",
     taxIdPlaceholder: "12-3456789",
     taxIdError: "Enter a 9-digit EIN. A hyphen is allowed.",
-    taxIdSignupError: "Enter a 9-digit EIN. A hyphen is allowed. A trial company still needs an EIN.",
+    taxIdSignupError: "Enter a 9-digit EIN. A hyphen is allowed.",
     tax: "Sales tax",
     taxPlus: "+ sales tax",
     taxEx: "plus sales tax",
@@ -288,6 +288,14 @@ export function einOk(value) {
   return /^\d{2}-?\d{7}$/.test(String(value || "").replace(/\s+/g, ""));
 }
 
+export function einBlank(value) {
+  return !String(value || "").trim();
+}
+
+export function einOkOrBlank(value) {
+  return einBlank(value) || einOk(value);
+}
+
 export function einDigits(value) {
   return String(value || "").replace(/\D+/g, "");
 }
@@ -389,11 +397,20 @@ export function guessSignupRegion({ search, timeZone } = {}) {
   return isUsTimeZone(tz) ? "US" : DEFAULT_REGION;
 }
 
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function replaceAllPhrases(text, pairs) {
   let out = String(text ?? "");
   for (const [from, to] of pairs) {
     if (!from || out.indexOf(from) < 0) continue;
-    out = out.split(from).join(to);
+    // Whole words only, so "route" does not become "ropickup" when "ute" is swapped.
+    if (/^[A-Za-z][A-Za-z0-9]*$/.test(from)) {
+      out = out.replace(new RegExp(`\\b${escapeRegExp(from)}\\b`, "g"), to);
+    } else {
+      out = out.split(from).join(to);
+    }
   }
   return out;
 }
