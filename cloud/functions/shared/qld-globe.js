@@ -8,6 +8,11 @@
 
 export const QLD_SOURCE = "qld-globe";
 
+let activeMapsSuffix = "QLD";
+export function setAddressMapsSuffix(suffix) {
+  activeMapsSuffix = suffix == null ? "QLD" : String(suffix);
+}
+
 export const QLD_ATTRIBUTION = "© State of Queensland (Department of Natural Resources and Mines, Manufacturing and Regional and Rural Development) 2026";
 export const QLD_LICENCE_URL = "https://creativecommons.org/licenses/by/4.0/";
 export const QLD_IMAGERY_ATTRIBUTION = "Includes material © State of Queensland (Department of Natural Resources and Mines, Manufacturing and Regional and Rural Development); © Planet Labs Netherlands B.V. reproduced under licence from Planet and Geoplex, all rights reserved, 2026";
@@ -226,7 +231,8 @@ export function drivingDirectionsHref(lat, lng) {
 }
 
 export function addressSearchHref(address) {
-  return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(String(address || "") + ", QLD");
+  const extra = activeMapsSuffix ? ", " + activeMapsSuffix : "";
+  return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(String(address || "") + extra);
 }
 
 function pointOnJob(job) {
@@ -843,25 +849,30 @@ export function matchesHtml(matches) {
   }).join("");
 }
 
-function linksHtml(point) {
-  const globe = `<a href="${esc(qldGlobeHref(point && point.lat, point && point.lng))}" target="_blank" rel="noopener">Open in Queensland Globe</a>`;
+function linksHtml(point, region = "AU") {
+  const us = String(region || "").toUpperCase() === "US";
+  const globe = us ? "" : `<a href="${esc(qldGlobeHref(point && point.lat, point && point.lng))}" target="_blank" rel="noopener">Open in Queensland Globe</a>`;
   const dirs = point ? `<a href="${esc(drivingDirectionsHref(point.lat, point.lng))}" target="_blank" rel="noopener">Get directions</a>` : "";
   const maps = point ? `<a href="${esc(jobMapsHref({ address: "pin", lat: point.lat, lng: point.lng }))}" target="_blank" rel="noopener">Open in Google Maps</a>` : "";
   return [globe, dirs, maps].filter(Boolean).join(" · ");
 }
 
 /** Search UI for the office job form. Crew get an empty string. */
-export function qldPanelHtml({ office, job } = {}) {
+export function qldPanelHtml({ office, job, region = "AU" } = {}) {
   if (!office) return "";
+  const us = String(region || "").toUpperCase() === "US";
   const status = verifiedStatus(job || {});
-  const point = qldVerifiedPoint(job || {});
-  const klass = status.state === "verified" ? "qld-status ok" : "qld-status";
+  const point = qldVerifiedPoint(job || {}) || savedPoint(job || {});
+  const klass = status.state === "verified" || (us && point) ? "qld-status ok" : "qld-status";
+  const statusText = us
+    ? (point ? "Map pin from the address search." : "Check the address to drop a pin.")
+    : status.text;
   return `<div class="qld-check" data-qld-panel>
-    <p class="${klass}" data-qld-status>${esc(status.text)}</p>
-    <button type="button" class="sm-btn" data-qld-check>Check with QLD Globe</button>
+    <p class="${klass}" data-qld-status>${esc(statusText)}</p>
+    <button type="button" class="sm-btn" data-qld-check>${us ? "Check address" : "Check with QLD Globe"}</button>
     <div data-qld-matches></div>
     <div class="qld-map" data-qld-map${point ? "" : " hidden"}></div>
-    <p class="sub">Aerial shows the lot. Drag the pin to the gate, or drop a new one. Navigate uses that pin.</p>
+    <p class="sub">${us ? "Drag the pin to the gate, or drop a new one. Navigate uses that pin." : "Aerial shows the lot. Drag the pin to the gate, or drop a new one. Navigate uses that pin."}</p>
     <button type="button" class="sm-btn" data-qld-drop>Drop a pin</button>
     <p class="qld-card" data-qld-card hidden></p>
     <label class="qld-note">Access note<input data-qld-note maxlength="160" value="${esc(point && point.accessNote || "")}" placeholder="Enter off the back lane"></label>
@@ -873,11 +884,12 @@ export function qldPanelHtml({ office, job } = {}) {
     <p class="qld-tool" data-qld-tool></p>
     <p class="qld-rain" data-qld-rain></p>
     <img class="qld-sentinel" data-qld-sentinel-img alt="Weather onsite preview" hidden>
-    ${qldLayerBarHtml()}
-    <p class="qld-links" data-qld-links>${point ? linksHtml(point) : qldLinksHtml(null)}</p>
+    ${us ? "" : qldLayerBarHtml()}
+    <p class="qld-links" data-qld-links>${point ? linksHtml(point, region) : qldLinksHtml(null, region)}</p>
   </div>`;
 }
 
-export function qldLinksHtml(point) {
-  return point ? linksHtml(point) : `<a href="${esc(qldGlobeHref())}" target="_blank" rel="noopener">Open in Queensland Globe</a>`;
+export function qldLinksHtml(point, region = "AU") {
+  if (String(region || "").toUpperCase() === "US") return point ? linksHtml(point, region) : "";
+  return point ? linksHtml(point, region) : `<a href="${esc(qldGlobeHref())}" target="_blank" rel="noopener">Open in Queensland Globe</a>`;
 }

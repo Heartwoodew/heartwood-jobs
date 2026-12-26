@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import {
   QLD_ATTRIBUTION, QLD_IMAGERY_TILES, QLD_LAYERS, QLD_SOURCE, addressWhere, defaultLayerFlags, drivingDirectionsHref, exportTileUrl, formatArea, parsePlaceQuery, qldGlobeHref, savedPoint,
   geocodeIsPrecise, identifyCard, identifyCardHtml, identifyLabel, isSuburbOnlyAddress, jobLotLabel, jobMapsHref, jobNavHref, jobNavTitle, jobPlaceLabel, mergeMatches, parcelRingsLatLng, parcelUrl, pickAutoMatch, readLayerFlags, resolveSite, writeLayerFlags,
-  qldOfficeUser, qldPanelHtml, qldVerifiedPoint, searchQld, searchStatusText, shouldAutoVerify,
+  qldOfficeUser, qldPanelHtml, qldVerifiedPoint, searchQld, searchStatusText, setAddressMapsSuffix, shouldAutoVerify,
   tileBbox3857, verifiedBadge, verifiedGeoPatch, verifiedNote, verifiedStatus,
 } from "../../app/features/qld-globe.js";
 import { geoPatch } from "../../app/features/route-order.js";
@@ -187,6 +187,13 @@ test("only the office gets the check panel, and crew stay on the existing direct
   assert.match(panel, /Flood hazard/);
   assert.match(panel, /CC BY 4.0/);
   assert.match(panel, /qldglobe\.information\.qld\.gov\.au\/\?topic=property/);
+  const usPanel = qldPanelHtml({ office: true, region: "US", job: { address: "100 Congress Ave, Austin, TX 78701" } });
+  assert.match(usPanel, /Check address/);
+  assert.doesNotMatch(usPanel, /QLD Globe|Queensland Globe|QLD aerial|Flood hazard/);
+  setAddressMapsSuffix("");
+  assert.equal(jobNavHref({ address: "100 Congress Ave, Austin, TX 78701" }), "https://www.google.com/maps/search/?api=1&query=100%20Congress%20Ave%2C%20Austin%2C%20TX%2078701");
+  setAddressMapsSuffix("QLD");
+  assert.match(jobNavHref({ address: "60 Peony Lane" }), /QLD/);
   assert.doesNotMatch(panel, /\$|invoice|poAmount/);
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
   assert.match(app, /readLayerFlags/);
@@ -213,7 +220,7 @@ test("only the office gets the check panel, and crew stay on the existing direct
   assert.match(app, /function confirmQldJob/);
   assert.match(app, /shouldAutoVerify\(j, data\.address\)/);
   assert.match(app, /data-qld-layer/);
-  assert.match(sw, /callup-shell-v227-truck-hazard-routing/);
+  assert.match(sw, /callup-shell-v228-us-mapping/);
   assert.match(sw, /features\/qld-globe\.js/);
   assert.doesNotMatch(sw, /spatial-gis|spatial-img|qldglobe|openstreetmap/i);
   assert.match(sw, /if \(!sameOrigin && !sdk\) return/);

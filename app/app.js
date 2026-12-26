@@ -92,7 +92,7 @@ import {
   jobUnallocated, tapAssignHintHtml, crewLoadHtml, crewLoadLabel, bookedHoursFor, dayCapacityHours, jobsClash,
 } from "./features/ux-dispatch.js";
 import { PRODUCT_NAME, POWERED_BY, clearSavedOrg, orgSettings, saveOrgSettings, setActiveCompany } from "./org-settings.js";
-import { activeCompanyRegion, activeTimeZoneValue, guessSignupRegion, localizeCopy, localizeDom, mapsQuerySuffix, setActiveRegion } from "./features/region.js";
+import { activeCompanyRegion, activeTimeZoneValue, defaultMapCenter, displayLength, guessSignupRegion, localizeCopy, localizeDom, mapsQuerySuffix, qldMapsEnabled, setActiveRegion } from "./features/region.js";
 import {
   buildCompanyCreate, buildFriendCompany, buildTestCompany, companyAccess, companyDetailPatch, companyIdFromName, demoBundle,
   friendCodeOk, friendInviteLink, hoursBrand, isPlatformOwner, newFriendCode,
@@ -311,7 +311,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v227-truck-hazard-routing";
+let SHELL_VERSION = "callup-shell-v228-us-mapping";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -3112,15 +3112,17 @@ async function locateBase(address) {
   const key = String(address || "").replace(/\s+/g, " ").trim().toLowerCase();
   ui.baseGeo = ui.baseGeo || {};
   if (ui.baseGeo[key]) return ui.baseGeo[key];
-  try {
-    const found = await searchQld(address, qldFetch);
-    const match = found && found.auto;
-    if (match && Number.isFinite(+match.lat) && Number.isFinite(+match.lng)) {
-      const hit = { lat: +match.lat, lng: +match.lng, source: "qld-globe", address };
-      ui.baseGeo[key] = hit;
-      return hit;
-    }
-  } catch { /* fall through to the stored geocoder */ }
+  if (qldMapsEnabled()) {
+    try {
+      const found = await searchQld(address, qldFetch);
+      const match = found && found.auto;
+      if (match && Number.isFinite(+match.lat) && Number.isFinite(+match.lng)) {
+        const hit = { lat: +match.lat, lng: +match.lng, source: "qld-globe", address };
+        ui.baseGeo[key] = hit;
+        return hit;
+      }
+    } catch { /* fall through to the stored geocoder */ }
+  }
   try {
     const hit = await geocodeAddress(address, resolveConfig(), globalThis.fetch.bind(globalThis), ms => new Promise(r => setTimeout(r, ms)));
     if (!hit) return null;
@@ -3304,8 +3306,10 @@ async function saveDumpSite(form) {
   paintBestRoute();
   let point = null;
   try {
-    const found = await searchQld(address, qldFetch);
-    if (found && found.auto) point = { lat: found.auto.lat, lng: found.auto.lng, source: "qld-globe" };
+    if (qldMapsEnabled()) {
+      const found = await searchQld(address, qldFetch);
+      if (found && found.auto) point = { lat: found.auto.lat, lng: found.auto.lng, source: "qld-globe" };
+    }
   } catch { /* try the geocoder */ }
   if (!point) {
     try {
@@ -3493,8 +3497,8 @@ async function drawBestMap(plan) {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(map);
   const sheet = el.parentElement;
-  mountQldOnMap(map, osm, ui.bestQld, sheet);
-  if (sheet && !sheet.querySelector("[data-qld-card]")) {
+  if (qldMapsEnabled()) mountQldOnMap(map, osm, ui.bestQld, sheet);
+  if (qldMapsEnabled() && sheet && !sheet.querySelector("[data-qld-card]")) {
     const card = document.createElement("p");
     card.className = "qld-card";
     card.dataset.qldCard = "";
@@ -6139,7 +6143,7 @@ async function mountJobSiteMap(el, point, form) {
       syncQldPick(form);
     });
   }
-  mountQldOnMap(map, osm, ui.jobSiteQld, panel || el.parentElement);
+  if (qldMapsEnabled()) mountQldOnMap(map, osm, ui.jobSiteQld, panel || el.parentElement);
   if (point.tipLat != null && point.tipLng != null) setTipMarker(L, map, point.tipLat, point.tipLng, form);
   if (form) bindSiteTools(form);
   const url = parcelUrl(point.lotPlan);
@@ -6234,7 +6238,8 @@ function bindQldPanel(form, job) {
     const flags = qldLayerFlags();
     flags.imagery = true;
     rememberQldLayers();
-    const seed = readQldPick(form, address) || savedPoint(job) || { lat: -27.6, lng: 152.9 };
+    const home = defaultMapCenter();
+    const seed = readQldPick(form, address) || savedPoint(job) || (qldMapsEnabled() ? { lat: -27.6, lng: 152.9 } : { lat: home.lat, lng: home.lng });
     if (mapEl) mountJobSiteMap(mapEl, { lat: seed.lat, lng: seed.lng, drop: !readQldPick(form, address) && !savedPoint(job) }, form);
   };
   if (point) rememberQldPick(form, job && job.address, point);
@@ -6285,6 +6290,25 @@ function bindQldPanel(form, job) {
     if (btn) btn.disabled = true;
     if (status) { status.textContent = "Checking the address…"; status.classList.remove("ok"); }
     try {
+      if (!qldMapsEnabled()) {
+        const hit = await geocodeForQld(address);
+        if (!form.isConnected) return;
+        if (hit && Number.isFinite(+hit.lat) && Number.isFinite(+hit.lng)) {
+          const pin = { ...hit, source: hit.source || "nominatim" };
+          rememberQldPick(form, address, pin);
+          if (status) {
+            status.textContent = "Map pin from the address search.";
+            status.classList.add("ok");
+          }
+          const mapEl = panel.querySelector("[data-qld-map]");
+          if (mapEl) mountJobSiteMap(mapEl, pin, form);
+          const links = panel.querySelector("[data-qld-links]");
+          if (links) links.innerHTML = qldLinksHtml(pin, "US");
+          return;
+        }
+        if (status) status.textContent = "Could not find that address. The address is saved as typed.";
+        return;
+      }
       const result = await resolveSite(address, { fetch: qldFetch, geocode: geocodeForQld });
       if (!form.isConnected) return;
       if (result && result.auto) {
@@ -6304,14 +6328,14 @@ function bindQldPanel(form, job) {
       }
       paintQldResult(form, result, address);
     } catch {
-      if (status && form.isConnected) status.textContent = "QLD Globe is unavailable. The address is saved as typed.";
+      if (status && form.isConnected) status.textContent = qldMapsEnabled() ? "QLD Globe is unavailable. The address is saved as typed." : "Address search is unavailable. The address is saved as typed.";
     } finally { if (btn) btn.disabled = false; }
   };
   if (btn) btn.onclick = () => { runCheck(); };
   if (!point && job && String(job.address || "").trim()) runCheck();
 }
 function confirmQldJob(id, address) {
-  if (!id || !deviceOnline()) return;
+  if (!id || !deviceOnline() || !qldMapsEnabled()) return;
   resolveSite(address, { fetch: qldFetch }).then(result => {
     const match = result && result.auto;
     if (!match || match.source !== "qld-globe") return;
@@ -6408,8 +6432,8 @@ async function paintGodsEye() {
     ui.eyeQld = {};
     ui.eyeLayer = L.layerGroup().addTo(ui.eyeMap);
     const slot = document.getElementById("eyelayers");
-    if (slot) slot.innerHTML = qldLayerBarHtml(readLayerFlags());
-    bindQldLayerToggles(root.closest(".eye-map-wrap"), readLayerFlags(), () => ({ map: ui.eyeMap, osm: ui.eyeOsm, store: ui.eyeQld }));
+    if (slot && qldMapsEnabled()) slot.innerHTML = qldLayerBarHtml(readLayerFlags());
+    if (qldMapsEnabled()) bindQldLayerToggles(root.closest(".eye-map-wrap"), readLayerFlags(), () => ({ map: ui.eyeMap, osm: ui.eyeOsm, store: ui.eyeQld }));
   }
   ui.eyeLayer.clearLayers();
   const bounds = [];
@@ -6445,7 +6469,7 @@ async function paintGodsEye() {
     }
   }
   if (bounds.length) ui.eyeMap.fitBounds(bounds, { padding: [24, 24], maxZoom: 15 });
-  else ui.eyeMap.setView([-27.47, 153.03], 10);
+  else ui.eyeMap.setView([defaultMapCenter().lat, defaultMapCenter().lng], 10);
   setTimeout(() => ui.eyeMap && ui.eyeMap.invalidateSize(), 40);
 }
 function showEyeJob(id) {
@@ -6545,19 +6569,34 @@ async function openInspect() {
   if (!root) return;
   if (!ui.inspectMap) {
     ui.inspectMap = L.map(root);
-    const imagery = QLD_LAYERS.find(layer => layer.id === "imagery");
-    if (imagery) L.tileLayer(imagery.tileUrl, { maxZoom: 19, attribution: imagery.attribution }).addTo(ui.inspectMap);
+    if (qldMapsEnabled()) {
+      const imagery = QLD_LAYERS.find(layer => layer.id === "imagery");
+      if (imagery) L.tileLayer(imagery.tileUrl, { maxZoom: 19, attribution: imagery.attribution }).addTo(ui.inspectMap);
+    } else {
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+      }).addTo(ui.inspectMap);
+    }
     ui.inspectDraw = L.layerGroup().addTo(ui.inspectMap);
     ui.inspectMap.on("click", ev => addInspectPoint(ev.latlng));
   }
   const address = ui.inspectAddress || "";
-  if (!address) { ui.inspectMap.setView([-27.47, 153.03], 12); return; }
-  const found = await lookupInspect(address, fetch);
-  const pin = found && (found.auto || (found.matches || [])[0]);
+  if (!address) { ui.inspectMap.setView([defaultMapCenter().lat, defaultMapCenter().lng], 12); return; }
+  let found = null;
+  let pin = null;
+  if (qldMapsEnabled()) {
+    found = await lookupInspect(address, fetch);
+    pin = found && (found.auto || (found.matches || [])[0]);
+  } else {
+    const hit = await geocodeAddress(address, resolveConfig(), globalThis.fetch.bind(globalThis), ms => new Promise(r => setTimeout(r, ms)));
+    pin = hit ? { lat: hit.lat, lng: hit.lng } : null;
+  }
   if (!pin) return;
   ui.inspectPoint = { lat: pin.lat, lng: pin.lng };
   ui.inspectSummary = { lotPlan: pin.lotPlan || "", locality: pin.locality || "", areaText: pin.areaText || "", client: (document.querySelector("#inspectform [name=client]") || {}).value || "" };
   ui.inspectMap.setView([pin.lat, pin.lng], 18);
+  if (!qldMapsEnabled()) return;
   const cardUrl = identifyUrl(pin.lat, pin.lng);
   if (cardUrl) {
     try {
@@ -6673,7 +6712,7 @@ function crewMapScreen() {
       <div id="crewmap" class="crew-map" role="region" aria-label="Live crew map"></div>
       <p id="crewmapempty" class="crew-map-note" hidden></p>
     </div>
-    ${qldLayerBarHtml()}
+    ${qldMapsEnabled() ? qldLayerBarHtml() : ""}
     <p class="qld-card" data-qld-card hidden></p>
     ${canPlanRoute(me) ? `<button type="button" class="sm-btn route-open" id="maproute">Best route</button>` : ""}
     <button type="button" class="sm-btn" id="dayruns">Show today's runs</button>
@@ -6731,7 +6770,7 @@ function jobDetailMapHtml(job) {
     <div class="mlbl">Site</div>
     ${lot ? `<p class="det-lotline">${esc(lot)}</p>` : ""}
     <div class="qld-map det-map" data-qld-map></div>
-    ${qldLayerBarHtml()}
+    ${qldMapsEnabled() ? qldLayerBarHtml() : ""}
     <p class="qld-card" data-qld-card hidden></p>
   </div>`;
 }
@@ -6760,7 +6799,7 @@ async function mountDetailMap(job) {
   }).addTo(map);
   const marker = L.marker([point.lat, point.lng], { title: jobLotLabel(job) || job.address || "Job" }).addTo(map);
   marker.on("click", () => { if (map._qldIdentifyAt) map._qldIdentifyAt(marker.getLatLng()); });
-  mountQldOnMap(map, osm, ui.detailQld, el.closest("[data-job-map]"));
+  if (qldMapsEnabled()) mountQldOnMap(map, osm, ui.detailQld, el.closest("[data-job-map]"));
   setTimeout(() => { if (ui.detailMap === map) map.invalidateSize(); }, 50);
 }
 function aerialThumbHtml(job) {
@@ -6864,7 +6903,7 @@ function bindSiteTools(form) {
         ui.measureLayer.clearLayers();
         window.L.polyline(ui.measurePts.map(p => [p.lat, p.lng]), { color: "#8a5a2b" }).addTo(ui.measureLayer);
         if (ui.measurePts.length >= 3) window.L.polygon(ui.measurePts.map(p => [p.lat, p.lng]), { color: "#8a5a2b", weight: 1, fillOpacity: 0.15 }).addTo(ui.measureLayer);
-        if (tool) tool.textContent = formatMeasure(ui.measurePts);
+        if (tool) tool.textContent = formatMeasure(ui.measurePts, orgSettings().region);
       });
     };
   }
@@ -6916,7 +6955,7 @@ function bindSiteTools(form) {
         const ring = (ui.jobRings || []).flat().map(pair => tilePixel(pair[0], pair[1], tile)).filter(Boolean);
         const drawn = drawTerrain(canvas.getContext("2d"), pixels, 64, pin, ring);
         if (tool) tool.textContent = drawn && drawn.pinElev != null
-          ? `About ${Math.round(drawn.pinElev)} m at the pin. ${TERRAIN_CREDIT}`
+          ? `About ${displayLength(drawn.pinElev)} at the pin. ${TERRAIN_CREDIT}`
           : TERRAIN_CREDIT;
         view3d.disabled = false;
       };
@@ -7152,7 +7191,7 @@ async function ensureCrewMap(model) {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(ui.crewMap);
     ui.crewOsm = tiles;
-    mountQldOnMap(ui.crewMap, tiles, ui.crewQld, el.closest(".crew-map-wrap"));
+    if (qldMapsEnabled()) mountQldOnMap(ui.crewMap, tiles, ui.crewQld, el.closest(".crew-map-wrap"));
     let tilesOk = false;
     const crewNow = () => crewMapModel({
       locations: ui.crewLive || [], jobs: ui.crewJobs || [], today: todayStr(), day: ui.crewDay || todayStr(),
@@ -7178,7 +7217,7 @@ async function ensureCrewMap(model) {
     if (p.sharing !== "gps" || p.lat == null) continue;
     const jobs = p.jobs.map(j => esc(j.label)).filter(Boolean).join(", ");
     const marker = L.marker([p.lat, p.lng], { icon: crewPersonIcon(L, p.dot, p.muted), title: p.markerLabel || p.name, opacity: p.muted ? 0.45 : 1 });
-    marker.bindPopup(`<b>${esc(p.markerLabel || p.name)}</b>${p.muted ? "<br>Today's last known position, not this day." : ""}${p.accuracy != null ? `<br>±${p.accuracy} m` : ""}${jobs ? `<br>${jobs}` : ""}`);
+    marker.bindPopup(`<b>${esc(p.markerLabel || p.name)}</b>${p.muted ? "<br>Today's last known position, not this day." : ""}${p.accuracy != null ? `<br>±${displayLength(p.accuracy)}` : ""}${jobs ? `<br>${jobs}` : ""}`);
     if (p.muted) marker.setOpacity(0.45);
     marker.addTo(ui.crewLayer);
     bounds.push([p.lat, p.lng]);
@@ -7198,7 +7237,7 @@ async function ensureCrewMap(model) {
     bounds.push([j.lat, j.lng]);
   }
   const key = bounds.map(b => b.map(n => Number(n).toFixed(5)).join(",")).sort().join("|");
-  if (!bounds.length) ui.crewMap.setView([-27.47, 153.03], 10);
+  if (!bounds.length) ui.crewMap.setView([defaultMapCenter().lat, defaultMapCenter().lng], 10);
   else if (key !== ui.crewFitKey) ui.crewMap.fitBounds(bounds, { padding: [36, 72], maxZoom: 15 });
   ui.crewFitKey = key;
   setTimeout(() => { if (ui.crewMap) ui.crewMap.invalidateSize(); }, 50);
@@ -7247,10 +7286,12 @@ async function pinCrewJobs(list, generation) {
     const key = normCrewAddr(job.address);
     let hit = seenAddr.get(key);
     if (hit === undefined) {
-      try {
-        const qld = await searchQld(job.address, fetchImpl);
-        if (qld && qld.auto && qld.auto.source === "qld-globe") hit = qld.auto;
-      } catch { hit = null; }
+      if (qldMapsEnabled()) {
+        try {
+          const qld = await searchQld(job.address, fetchImpl);
+          if (qld && qld.auto && qld.auto.source === "qld-globe") hit = qld.auto;
+        } catch { hit = null; }
+      }
       if (!hit) {
         try { hit = await geocodeAddress(job.address, cfg, fetchImpl, sleep); }
         catch { hit = null; }
@@ -10091,7 +10132,7 @@ function editJob(j) {
         <label>Email<input name="contactEmail" maxlength="120" ${inputAttrs("email")} value="${esc(j.contactEmail || j.clientEmail || j.supervisorEmail || "")}"></label></div>
       ${j.address ? `<a class="sub" href="${jobNavHref(j)}" target="_blank" rel="noopener"${jobNavTitle(j) ? ` title="${esc(jobNavTitle(j))}"` : ""}>${savedPoint(j) ? "Get directions" : "Open in Maps"}</a>${jobLotLabel(j) ? `<span class="sub"> · ${esc(jobLotLabel(j))}</span>` : ""}${savedPoint(j) ? ` · <a class="sub" href="${jobMapsHref(j)}" target="_blank" rel="noopener">Open in Google Maps</a>` : ""}` : ""}
       ${!n && qldOfficeUser(me) ? `<h4>Site</h4>` : ""}
-      ${qldPanelHtml({ office: qldOfficeUser(me), job: j })}
+      ${qldPanelHtml({ office: qldOfficeUser(me), job: j, region: orgSettings().region })}
       <h4>Job Description</h4>
       ${descriptionPickerHtml(suggest.description)}
       <textarea name="description" rows="4">${esc(j.description)}</textarea>

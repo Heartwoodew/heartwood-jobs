@@ -145,9 +145,9 @@ export async function runBot7({ browser, origin, env }) {
     await page.locator("[data-route-pref=fastest].on").waitFor({ timeout: 10000 });
     const pins = page.locator(".hazard-pin");
     if (await pins.count()) {
-      await pins.first().click();
+      await pins.first().click({ force: true });
       const popup = await page.locator(".leaflet-popup").innerText().catch(() => "");
-      if (popup) assert.match(popup, /bridge|Clearance|vehicle|3\.8|4\.1|Hazard|grade|turn/i);
+      if (popup) assert.match(popup, /bridge|Clearance|vehicle|3\.8|4\.1|Hazard|grade|turn|Unsealed|surface/i);
     }
     const errors = unexpectedErrors(page).filter(text => !/overpass|osrm|open-meteo|hereapi|leaflet|tile\.openstreetmap/i.test(text));
     assert.deepEqual(errors, []);

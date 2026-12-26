@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  ESTIMATE_NOTE, ORS_CREDIT, ROUTE_CHOICE, bestRouteHtml, canPlanRoute, chooseTipGap, crewRoute, decorateGaps, rankDumpSites, wasteForGap,
+  ESTIMATE_NOTE, ORS_CREDIT, ROUTE_CHOICE, bestRouteHtml, canPlanRoute, chooseTipGap, crewRoute, decorateGaps, estimateNote, formatKm, rankDumpSites, wasteForGap,
   endTipGap, fetchRoadCosts, fetchRoadLine, googleMapsDirUrl, jobsForRoute, placeTip, planDayRoute, routePoint, stopFromJob, straightLeg,
 } from "../../app/features/best-route.js";
 import { DUMP_NAME_HINTS, cleanDumpSite, importDumpSites, seedDumpSites, wasteTypeForJob } from "../../app/features/dump-sites.js";
@@ -176,6 +176,10 @@ test("OpenRouteService is the commercial road source and a failed proxy becomes 
   assert.equal(straight.estimate, true);
   assert.equal(straight.source, "straight-line");
   assert.match(ESTIMATE_NOTE, /Straight-line estimate/);
+  assert.equal(formatKm(10, "AU"), "10.0 km");
+  assert.match(formatKm(10, "US"), /mi/);
+  assert.match(estimateNote("US"), /25 mph/);
+  assert.match(estimateNote("AU"), /40 km\/h/);
   const calls = [];
   const proxy = async payload => {
     calls.push(payload);
@@ -359,10 +363,10 @@ test("the home map day keeps builder job pins, short type labels, and hides othe
   assert.equal(today.jobs.length, 2);
 });
 
-test("the shell is callup-shell-v227-truck-hazard-routing and the dispatch board grows the route button", () => {
+test("the shell is callup-shell-v228-us-mapping and the dispatch board grows the route button", () => {
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v227-truck-hazard-routing/);
+  assert.match(sw, /callup-shell-v228-us-mapping/);
   assert.match(sw, /features\/best-route\.js/);
   assert.match(sw, /features\/dump-sites\.js/);
   assert.match(app, /id="bestroute">Best route/);

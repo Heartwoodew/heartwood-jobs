@@ -27,7 +27,8 @@ export const DEFAULT_ORG = Object.freeze({
 const BLANK_ORG = Object.freeze({ name: "", legalName: "", abn: "", signoff: "", logoUrl: "", address: "", phone: "", email: "", accountsEmail: "", hubdocAddress: "" });
 
 import { acceptLogoValue } from "./features/company-logo.js";
-import { companyRegion, setActiveRegion, taxPercentOf } from "./features/region.js";
+import { companyRegion, mapsQuerySuffix, setActiveRegion, taxPercentOf } from "./features/region.js";
+import { setAddressMapsSuffix } from "./features/qld-globe.js";
 
 const STORE_KEY = "callup.org.v1";
 const FIELDS = ["name", "legalName", "abn", "signoff", "logoUrl", "address", "phone", "email", "accountsEmail", "hubdocAddress", "jobPrefix", "accountsName"];
@@ -73,6 +74,7 @@ export function setActiveCompany(company) {
   if (!company || typeof company !== "object") {
     activeCompany = null;
     setActiveRegion(null);
+    setAddressMapsSuffix("QLD");
     return orgSettings();
   }
   const billing = company.billing && typeof company.billing === "object" ? company.billing : null;
@@ -95,6 +97,7 @@ export function setActiveCompany(company) {
   };
   const next = orgSettings();
   setActiveRegion(next);
+  setAddressMapsSuffix(mapsQuerySuffix(next.region));
   return next;
 }
 

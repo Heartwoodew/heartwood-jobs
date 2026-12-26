@@ -523,6 +523,16 @@ export function displayDistance(km, region = activeRegion) {
   return `${n} km`;
 }
 
+/** Default Leaflet centre when a company has no pins yet. */
+export function defaultMapCenter(region = activeRegion) {
+  if (normalizeRegion(region) === "US") return { lat: 39.8283, lng: -98.5795 };
+  return { lat: -27.47, lng: 153.03 };
+}
+
+export function qldMapsEnabled(region = activeRegion) {
+  return normalizeRegion(region) !== "US";
+}
+
 export function displayLength(metres, region = activeRegion) {
   const n = Number(metres);
   if (!Number.isFinite(n)) return "";

@@ -8,7 +8,7 @@ Company routing documents live at `companies/{companyId}/routing/profile` and ne
 
 This branch also keeps the Company Settings draft fix and Playwright Bot 6 for new-user signup from `main`. The truck-routing Playwright coverage is Bot 7.
 
-Service worker for this change is `callup-shell-v227-truck-hazard-routing`.
+Service worker for this change is `callup-shell-v228-us-mapping`.
 
 ## Company settings keep typed details (v226)
 
