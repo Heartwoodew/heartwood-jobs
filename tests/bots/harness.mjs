@@ -132,12 +132,23 @@ export async function newPage(browser, { viewport = DESKTOP, today = TODAY } = {
     window.HW_TODAY = day;
     try { localStorage.setItem("hwTsLocConsent", "1"); } catch { /* private mode */ }
   }, today);
+  await context.addInitScript(() => {
+    window.__cspViolations = [];
+    document.addEventListener("securitypolicyviolation", ev => {
+      window.__cspViolations.push(String(ev.violatedDirective || "") + " " + String(ev.blockedURI || ""));
+    });
+  });
   const page = await context.newPage();
   const errors = [];
   const liveHits = [];
   page.on("pageerror", err => errors.push(String(err && err.message || err)));
   page.on("console", msg => {
     if (msg.type() === "error") errors.push("console: " + msg.text());
+  });
+  page.on("requestfailed", req => {
+    const fail = req.failure();
+    const text = String(fail && fail.errorText || "");
+    if (/cors|access-control/i.test(text)) errors.push("cors: " + req.url() + " " + text);
   });
   await page.route("**/*", route => {
     const url = route.request().url();
@@ -151,6 +162,14 @@ export async function newPage(browser, { viewport = DESKTOP, today = TODAY } = {
   page._liveHits = liveHits;
   page._botContext = context;
   return page;
+}
+
+export async function cspViolations(page) {
+  try {
+    return await page.evaluate(() => window.__cspViolations || []);
+  } catch {
+    return [];
+  }
 }
 
 export function unexpectedErrors(page) {

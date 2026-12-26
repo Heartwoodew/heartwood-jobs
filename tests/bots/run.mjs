@@ -11,6 +11,7 @@ import { runBot2 } from "./bot2-us-region.mjs";
 import { runBot3 } from "./bot3-crew-mobile.mjs";
 import { runBot4 } from "./bot4-safety-timesheets.mjs";
 import { runBot5 } from "./bot5-price-security.mjs";
+import { runBot6 } from "./bot6-new-user.mjs";
 
 const BOTS = {
   bot1: { name: "Bot 1 — AU Office Admin & Dispatch", run: runBot1 },
@@ -18,6 +19,7 @@ const BOTS = {
   bot3: { name: "Bot 3 — Field Crew Operator", run: runBot3 },
   bot4: { name: "Bot 4 — Safety, Compliance & Timesheets", run: runBot4 },
   bot5: { name: "Bot 5 — Price isolation, security, edge cases", run: runBot5 },
+  bot6: { name: "Bot 6 — New-user signup, onboarding, first job", run: runBot6 },
 };
 
 const which = (process.argv[2] || "all").toLowerCase();

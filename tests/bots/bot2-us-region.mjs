@@ -105,7 +105,18 @@ async function switchRegions(browser, origin, env) {
     await page.selectOption('#orgform select[name=state]', "QLD");
     await typeField(page, '#orgform input[name=postcode]', "4000");
     await page.click('#orgform button[type=submit]');
-    await page.locator("#toast").getByText("Company details saved").waitFor({ timeout: 10000 });
+    try {
+      await page.locator("#toast").getByText("Company details saved").waitFor({ timeout: 10000 });
+    } catch (err) {
+      const toast = await page.locator("#toast").innerText().catch(() => "");
+      const fields = {
+        region: await page.locator('#orgform input[name=region]:checked').inputValue().catch(() => ""),
+        abn: await page.inputValue('#orgform input[name=abn]').catch(() => ""),
+        state: await page.inputValue('#orgform select[name=state]').catch(() => ""),
+        postcode: await page.inputValue('#orgform input[name=postcode]').catch(() => ""),
+      };
+      throw new Error("AU save failed: " + toast + " " + JSON.stringify(fields));
+    }
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.locator("#logout").waitFor({ timeout: 20000 });
     await goAdmin(page, "settings");

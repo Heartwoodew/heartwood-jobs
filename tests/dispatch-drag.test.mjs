@@ -185,9 +185,9 @@ test("the board saves a drag through the job form's write and offers undo", () =
   assert.match(app, /bindBoardDrag/);
   assert.match(app, /LONG_PRESS_MS/);
   assert.equal(LONG_PRESS_MS >= 400, true);
-  assert.match(sw, /callup-shell-v225-security-hardening/);
+  assert.match(sw, /callup-shell-v226-settings-draft/);
   assert.match(sw, /features\/dispatch-drag\.js/);
-  assert.match(app, /callup-shell-v225-security-hardening/);
+  assert.match(app, /callup-shell-v226-settings-draft/);
 });
 
 test("crew still cannot write a job date under the Firestore rules", () => {
