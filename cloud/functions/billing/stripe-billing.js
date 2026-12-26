@@ -91,6 +91,12 @@ export function authorizeCompanyAdmin({ uid, profile, company, companyId }) {
   return { ok: true };
 }
 
+function companyLaunchPromoClaimed(company) {
+  const promo = company && company.launchPromo;
+  const slot = promo && Math.floor(Number(promo.slot) || 0);
+  return !!(promo && promo.id === "launch_first_5" && slot >= 1 && slot <= 5);
+}
+
 function millisOf(value) {
   if (!value) return null;
   if (value instanceof Date) return value.getTime();
@@ -110,7 +116,7 @@ export function trialCheckoutFields(trialEndsAt, now = Date.now()) {
   return { trial_period_days: Math.max(2, Math.ceil((end - at) / 86400000)) };
 }
 
-export function checkoutParams({ companyId, company, staffCount, successUrl, cancelUrl, prices = stripePrices(), preserveTrial = false, now = Date.now(), referralCoupon = "", referralFor = "" }) {
+export function checkoutParams({ companyId, company, staffCount, successUrl, cancelUrl, prices = stripePrices(), preserveTrial = false, now = Date.now(), referralCoupon = "", referralFor = "", launchCoupon = "", launchPromoCode = "" }) {
   const skip = billingSkipped(company, companyId);
   if (skip) return { ok: false, reason: skip };
   const billing = company.billing || {};
@@ -144,6 +150,15 @@ export function checkoutParams({ companyId, company, staffCount, successUrl, can
     params.discounts = [{ coupon: referralCoupon }];
     params.metadata = { ...(params.metadata || {}), referralFor: String(referralFor || "") };
     params.subscription_data.metadata = { ...(params.subscription_data.metadata || {}), referralFor: String(referralFor || "") };
+  } else if (companyLaunchPromoClaimed(company) && !preserveTrial && launchCoupon) {
+    // Optional Stripe coupon after the 6-month trial. During the free period, trial_end already delays the first charge.
+    params.discounts = [{ coupon: launchCoupon }];
+    params.metadata = { ...(params.metadata || {}), launchPromo: "1" };
+    params.subscription_data.metadata = { ...(params.subscription_data.metadata || {}), launchPromo: "1" };
+  } else if (companyLaunchPromoClaimed(company) && !preserveTrial && launchPromoCode) {
+    params.discounts = [{ promotion_code: launchPromoCode }];
+    params.metadata = { ...(params.metadata || {}), launchPromo: "1" };
+    params.subscription_data.metadata = { ...(params.subscription_data.metadata || {}), launchPromo: "1" };
   }
   if (billing.stripeCustomerId) {
     params.customer = billing.stripeCustomerId;
@@ -294,7 +309,7 @@ export async function syncStaffQuantity({ companyId, company, staffCount, stripe
   return { ok: true, change };
 }
 
-export async function handleCheckoutCall({ uid, companyId, origin, getContext, stripe, prices = stripePrices(), preserveTrial = false, now = Date.now(), referralCoupon = "", referralFor = "" }) {
+export async function handleCheckoutCall({ uid, companyId, origin, getContext, stripe, prices = stripePrices(), preserveTrial = false, now = Date.now(), referralCoupon = "", referralFor = "", launchCoupon = "", launchPromoCode = "" }) {
   origin = billingOrigin(origin, companyId);
   const ctx = await getContext(uid, companyId);
   const authz = authorizeCompanyAdmin({ uid, profile: ctx.profile, company: ctx.company, companyId });
@@ -313,6 +328,8 @@ export async function handleCheckoutCall({ uid, companyId, origin, getContext, s
     now,
     referralCoupon,
     referralFor,
+    launchCoupon,
+    launchPromoCode,
   });
   if (!built.ok) return built;
   const session = await stripe.checkout.sessions.create(built.params);

@@ -385,5 +385,5 @@ test("billing settings show the referral to an admin and hide prices from crew",
   assert.match(index, /export const attachSignupReferral = onCall/);
   assert.match(index, /handleReferralWebhookEvent/);
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v228-us-mapping/);  assert.match(sw, /features\/referral\.js/);
+  assert.match(sw, /callup-shell-v229-launch-first-5/);  assert.match(sw, /features\/referral\.js/);
 });

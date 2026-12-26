@@ -1,3 +1,13 @@
+## Launch promo: first 5 companies get 6 months free (v229)
+
+Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves.
+
+The first 5 new CallUp companies across Australia and the United States get 6 months free (180 days from signup). The counter is a Cloud Function transaction on `promos/launch_first_5`, capped at 5. Heartwood, test companies and friend trials are excluded. Signup still writes the standard 14-day trial; the function then extends `trialEndsAt` and records `launchPromo.slot` 1–5. Clients cannot write the promo counter or the company promo fields. Checkout keeps the remaining free period on the Stripe subscription, and applies `STRIPE_LAUNCH_PROMO_COUPON` or `STRIPE_LAUNCH_PROMO_CODE` when those are set and no referral discount is already on the session.
+
+The signup screen shows the founding offer while spots remain, and falls back to the 14-day trial copy once all 5 are claimed. Company Settings / Billing shows "6 months free — Founding Crew promo" for a claimed company. Crew still never see prices.
+
+Service worker for this change is `callup-shell-v229-launch-first-5`.
+
 ## Truck and trailer hazard routing (v227)
 
 Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves.

@@ -104,6 +104,7 @@ import {
   acceptedScreenHtml, displayOffer, incomingScreenHtml, linkScreenHtml, linkedCompanies, readSendForm, sendScreenHtml,
 } from "./features/subcontract.js";
 import { adminViewBannerHtml, bootCompanyView, clearedCompanySession, companyHistoryState, historyStepOnEnter, historyStepOnMasterReturn, IN_COMPANY_VIEW_KEY, masterHistoryState, RETURN_MASTER_KEY, takeReturnMasterFlag, urlMarksCompanyView, withCompanyViewParam, clientCreateMessage, clientFormHtml, companySettingsHtml, failureText as companyFailure, masterDetailHtml, masterPageHtml, pausedAdminHtml, pausedOwnerHtml, pausedStaffHtml, referralBoxHtml, signupFieldErrors, signupFormHtml, trialBannerHtml } from "./features/company-ui.js";
+import { launchPromoStatus } from "./features/launch-promo.js";
 import { canOfferNewClient, clientFieldHtml, clientMenuHtml, clientMenuModel, jobDraftAfterCreate, readJobDraft } from "./features/client-picker.js";
 import { builderNameOf, colourFor, colourStyle, legendForJobs, readableEdge } from "./features/builder-colours.js";
 import {
@@ -311,7 +312,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v228-us-mapping";
+let SHELL_VERSION = "callup-shell-v229-launch-first-5";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -1426,6 +1427,12 @@ async function loadCompanyBrand() {
     if (me && me.role === "admin" && loaded) {
       if (loaded.referredBy) clearStoredReferral(localStorage);
       else rememberSignupReferral(id).catch(() => {});
+      if (loaded.origin === "signup" && !loaded.launchPromo && !ui.launchPromoTried) {
+        ui.launchPromoTried = true;
+        rememberLaunchPromo(id).then(result => {
+          if (result && result.claimed) loadCompanyBrand().catch(() => {});
+        }).catch(() => {});
+      }
     }
   });
 }
@@ -1718,6 +1725,23 @@ async function rememberSignupReferral(companyId) {
     else console.warn("referral", message || err);
   }
 }
+async function readLaunchPromoStatus() {
+  try {
+    const snap = await getDoc(doc(db, "promos", "launch_first_5"));
+    return launchPromoStatus(snap.exists() ? snap.data() : { claimed: 0 });
+  } catch {
+    return launchPromoStatus({ claimed: 5 });
+  }
+}
+async function rememberLaunchPromo(companyId) {
+  if (!companyId) return null;
+  try {
+    return await callAuthed("claimLaunchPromo", { companyId });
+  } catch (err) {
+    console.warn("launch promo", (err && err.message) || err);
+    return null;
+  }
+}
 function bindReferralCopy(box) {
   const btn = box && box.querySelector("#refcopy");
   const input = box && box.querySelector("#reflink");
@@ -1970,10 +1994,12 @@ async function companyIdTaken(companyId) {
     throw e;
   }
 }
-function renderSignup(friendCode = "", regionOverride = "") {
+async function renderSignup(friendCode = "", regionOverride = "") {
   paintBrand();
   const signupRegion = regionOverride || guessSignupRegion({ search: location.search });
-  paintApp(signupFormHtml({ friend: friendCodeOk(friendCode), region: signupRegion }));
+  const friend = friendCodeOk(friendCode);
+  const launchPromo = friend ? null : await readLaunchPromoStatus();
+  paintApp(signupFormHtml({ friend, region: signupRegion, launchPromo }));
   if (friendCode && !friendCodeOk(friendCode)) {
     const err = $("#signuperr");
     if (err) err.textContent = "That friend invite code is not valid.";
@@ -2106,6 +2132,7 @@ function renderSignup(friendCode = "", regionOverride = "") {
       try {
         await setDoc(doc(db, "companyTrades", companyId), { ...companyTradesDoc(companyId, trades, cred.user.uid), updatedAt: serverTimestamp() });
       } catch (err) { console.warn("trade catalog", err && (err.code || err.message)); }
+      if (!friendCodeOk(friendCode)) await rememberLaunchPromo(companyId);
       if (!friendCodeOk(friendCode)) await rememberSignupReferral(companyId);
       if (logoFile) {
         try {

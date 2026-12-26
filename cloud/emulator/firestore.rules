@@ -657,6 +657,13 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Public remaining-spots count for the signup banner. Clients cannot write the counter.
+    // Claim records stay on the catch-all deny so they add no extra match.
+    match /promos/{promoId} {
+      allow get: if promoId == "launch_first_5";
+      allow list, write: if false;
+    }
+
     match /platformSessions/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
       allow create, update: if platformOwner() && request.auth.uid == uid

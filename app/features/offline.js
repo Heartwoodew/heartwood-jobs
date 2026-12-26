@@ -34,6 +34,7 @@ const CALL_ACTIONS = Object.freeze({
   restoreCompanyStaff: "remove-staff",
   remindLocationSharing: "gps-remind",
   attachSignupReferral: "server",
+  claimLaunchPromo: "server",
   ensureReferralCode: "server",
   deleteCompanyAccount: "server",
   acceptStaffInvite: "invite",
