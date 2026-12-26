@@ -34,11 +34,22 @@ export function ringAreaSqm(points) {
   return Math.abs(sum) / 2;
 }
 
-export function formatMeasure(points) {
+export function formatMeasure(points, region = "AU") {
   const metres = pathMetres(points);
   const area = ringAreaSqm(points);
-  const length = metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toFixed(2)} km`;
+  const us = String(region || "").toUpperCase() === "US";
+  const feet = metres * 3.280839895;
+  const miles = metres / 1609.344;
+  const length = us
+    ? (feet < 1000 ? `${Math.round(feet)} ft` : `${miles.toFixed(2)} mi`)
+    : (metres < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toFixed(2)} km`);
   if ((points || []).length < 3 || area < 1) return length;
+  if (us) {
+    const sqft = area * 10.7639104167;
+    const acres = area / 4046.8564224;
+    const areaText = acres >= 0.1 ? `${acres.toFixed(2)} ac` : `${Math.round(sqft)} ft²`;
+    return `${length} · ${areaText}`;
+  }
   const ha = area / 10000;
   const areaText = ha >= 0.1 ? `${ha.toFixed(2)} ha` : `${Math.round(area)} m²`;
   return `${length} · ${areaText}`;

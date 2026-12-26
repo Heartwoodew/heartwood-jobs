@@ -6,7 +6,7 @@ import {
   SAFETY_BANNER, corridorQuery, decodeFlexiblePolyline, detectTightTurns, fetchHereAlternatives,
   formatRouteDistance, hardGateCount, hazardRouteHtml, hereRoutingUrl, hereVehicleParams,
   matchHazards, parseHereNotices, parseOsmMeasure, planHazardRoutes, rankAlternativeRoutes,
-  restrictionsFromOverpass, scoreRouteEase,
+  restrictionsFromOverpass, scoreRouteEase, HAZARD_CORRIDOR_M,
 } from "../../app/features/hazard-routing.js";
 import {
   VEHICLE_PRESETS, feetInchesToMetres, formatHeight, formatLength, formatWeight,
@@ -226,7 +226,8 @@ test("planHazardRoutes uses mocked OSRM and Overpass and still works with zero k
     }
     if (String(url).includes("overpass")) {
       const body = String(options.body || "");
-      const hairpin = body.includes("27.49952") || decodeURIComponent(body).includes("-27.49952");
+      const decoded = decodeURIComponent(body);
+      const hairpin = body.includes("27.49952") || decoded.includes("-27.49952") || decoded.includes("27.49952");
       return {
         ok: true,
         json: async () => ({
@@ -281,6 +282,44 @@ test("HERE alternatives are requested only when a key is configured", async () =
   assert.equal(seen, "");
 });
 
+test("corridor matching catches a hazard on the polyline between sparse vertices", () => {
+  const line = [[30.2700, -97.7431], [30.2740, -97.7431]];
+  const mid = {
+    id: "mid-bridge",
+    kind: "maxheight",
+    group: "clearance",
+    lat: 30.2720,
+    lng: -97.7431,
+    value: "3.8",
+    title: "Low bridge",
+  };
+  const beside = { ...mid, id: "beside", lng: -97.74275 };
+  const far = { ...mid, id: "far", lng: -97.7418 };
+  const hit = matchHazards([mid, beside, far], RIGID_TAG, { line, region: "US" });
+  assert.ok(hit.some(row => row.id === "mid-bridge"), "hazard on the line between vertices is kept");
+  assert.ok(hit.some(row => row.id === "beside"), "hazard inside the 45 m corridor is kept");
+  assert.equal(hit.some(row => row.id === "far"), false);
+  assert.match(hit.find(row => row.id === "mid-bridge").detail, /ft/);
+  assert.doesNotMatch(hit.find(row => row.id === "mid-bridge").detail, /\d m/);
+  const query = corridorQuery(line);
+  assert.match(query, /around:/);
+  assert.match(query, /30\.27/);
+  assert.doesNotMatch(query, /\[bbox:/);
+  assert.ok(HAZARD_CORRIDOR_M === 45);
+});
+
+test("US tight-turn details use feet rather than metres", () => {
+  const turns = detectTightTurns(hairpinLine(), RIGID_TAG, "US");
+  assert.ok(turns.length >= 1);
+  assert.match(turns[0].detail, /ft/);
+  assert.doesNotMatch(turns[0].detail, /\d m/);
+  const html = hazardRouteHtml({
+    routes: [{ id: "us", label: "Easiest path", distanceM: 8200, durationS: 720, easeScore: 80, hazards: turns, badges: {} }],
+  }, { region: "US" });
+  assert.match(html, /mi/);
+  assert.doesNotMatch(html, /\d km/);
+});
+
 test("CSP, shell and routing config stay key-free and allow Overpass and HERE", () => {
   const index = readFileSync(new URL("../../app/index.html", import.meta.url), "utf8");
   const hosting = readFileSync(new URL("../firebase.hosting.json", import.meta.url), "utf8");
@@ -293,7 +332,7 @@ test("CSP, shell and routing config stay key-free and allow Overpass and HERE", 
     assert.doesNotMatch(src, /unsafe-eval/);
     assert.match(src, /object-src 'none'/);
   }
-  assert.match(sw, /callup-shell-v227-truck-hazard-routing/);
+  assert.match(sw, /callup-shell-v228-us-mapping/);
   assert.match(sw, /features\/hazard-routing\.js/);
   assert.match(sw, /features\/vehicle-profile\.js/);
   assert.match(cfg, /hereApiKey: ""/);

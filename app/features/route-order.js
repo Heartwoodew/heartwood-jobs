@@ -5,7 +5,7 @@
 // cloud/production/ROUTE_ORDER.md.
 
 import { routeConfig } from "../route-config.js";
-import { activeCompanyRegion, geocodeCountry } from "./region.js";
+import { activeCompanyRegion, displayDistance, geocodeCountry } from "./region.js";
 
 export const DEPOT_ADDRESS = "208-220 Holdsworth Rd, Chuwar QLD 4306";
 // Heartwood starts at Chuwar. Other companies start at their own company address (setRouteDepot).
@@ -240,8 +240,9 @@ export function formatMinutes(min) {
   return r ? `${h} h ${r} min` : `${h} h`;
 }
 
-export function formatKm(km) {
+export function formatKm(km, region = activeCompanyRegion()) {
   if (km == null || !Number.isFinite(km)) return "—";
+  if (region === "US") return displayDistance(km, "US");
   return `${(Math.round(km * 10) / 10).toFixed(1)} km`;
 }
 
