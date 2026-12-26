@@ -14,6 +14,7 @@ npm run test:bot2            # US owner and region mode (desktop + mobile)
 npm run test:bot3            # field crew operator (mobile 390×844)
 npm run test:bot4            # safety, compliance, timesheets (desktop + mobile)
 npm run test:bot5            # price isolation, security, edge cases
+npm run test:bot6            # new-user signup, onboarding, first job
 ```
 
 The runner starts Auth, Firestore and Storage emulators with production rules if they are not already running, then serves the repo on `127.0.0.1`. The app switches to the emulator automatically on localhost.
@@ -25,3 +26,4 @@ The runner starts Auth, Firestore and Storage emulators with production rules if
 3. **Bot 3 — Field Crew Operator.** Today view, Next Stop card, 3-button job action bar and overflow, daily inspection (All pass, pre-filled meter, failed item), diary draft recovery, photo badges, job completion.
 4. **Bot 4 — Safety, Compliance & Timesheets.** SWMS (AU) and JSA (US), White Card / OSHA Card tickets, fleet records, crew clock-on and office timesheet review.
 5. **Bot 5 — Price isolation, security, edge cases.** Crew never see prices, rates, quotes or `jobMoney`. Empty states, invalid forms, rapid view switching, reload persistence, and no uncaught page errors on core routes.
+6. **Bot 6 — New-user signup, onboarding, first job.** AU signup requires an ABN. US signup accepts a blank EIN and still checks 9 digits when filled. Desktop and mobile. First client and job, settings edits survive a redraw, tenant isolation, crew never see prices, and no CSP, CORS or page errors.

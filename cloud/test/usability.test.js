@@ -169,5 +169,13 @@ test("help answers every role from the knowledge list and hides money from crew"
   const officeAnswer = await askHelp("How do I add a job?", office, async () => ({ enabled: true, reply: "Open Jobs and tap New Job." }));
   assert.equal(officeAnswer.source, "helper");
   assert.equal(helpVisible({ uid: "owner", role: "admin", companyId: "brand-new" }), true);
-  assert.match(sw, /callup-shell-v225-security-hardening/);  assert.match(sw, /features\/help\.js/);
+  assert.match(sw, /callup-shell-v226-settings-draft/);  assert.match(sw, /features\/help\.js/);
+});
+
+test("company settings keep typed details when a background snapshot redraws", () => {
+  assert.match(app, /function settingsFormBusy/);
+  assert.match(app, /function readSettingsDraft/);
+  assert.match(app, /if \(!force && ui\.view === "settings" && settingsFormBusy\(\)\) return;/);
+  assert.match(app, /form\.addEventListener\("input", rememberSettingsDraft\)/);
+  assert.match(app, /if \(ev && ev\.target && ev\.target\.name === "region"\) return;/);
 });

@@ -1,3 +1,13 @@
+## Company settings keep typed details (v226)
+
+Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves.
+
+A new office user who switches Australia ↔ United States, or who types company details, could lose those edits when a jobs or client-error snapshot redrew the Company screen. The form then submitted the old tax ID and address. Company Settings now keeps the typed draft until Save, and a background redraw does not replace the open form.
+
+This branch also adds Playwright coverage for new-user AU and US signup, optional US EIN, first client and job, tenant isolation, and crew price privacy.
+
+Service worker for this change is `callup-shell-v226-settings-draft`.
+
 ## Security audit and hardening (v225)
 
 Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves.
