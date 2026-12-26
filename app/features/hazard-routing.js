@@ -5,7 +5,7 @@
 // Clearance data can be incomplete. Drivers must obey posted signs.
 
 import { routeConfig } from "../route-config.js";
-import { companyRegion, displayDistance } from "./region.js";
+import { companyRegion, displayDistance, displayLength } from "./region.js";
 import {
   formatHeight, formatLength, formatWeight, isHeavyVehicle, loadRoutingConfig,
   normalizeVehicleProfile,
@@ -90,8 +90,13 @@ export function turnLimitsForVehicle(profile) {
   };
 }
 
+function turnRadiusText(metres, region) {
+  if (!Number.isFinite(metres)) return "?";
+  return displayLength(Math.round(metres), region) || `${Math.round(metres)} m`;
+}
+
 /** Flag hairpins, short-radius corners and consecutive sharp turns, scaled to vehicle length. */
-export function detectTightTurns(line, profile) {
+export function detectTightTurns(line, profile, region = "AU") {
   const pts = linePoints(line);
   const limits = turnLimitsForVehicle(profile);
   const hazards = [];
@@ -116,7 +121,7 @@ export function detectTightTurns(line, profile) {
       lng: b.lng,
       severity: hairpin || radius < limits.minRadiusM * 0.7 ? "violation" : "warning",
       title: hairpin ? "Hairpin bend" : "Tight turn",
-      detail: `${Math.round(delta)}° turn, about ${Number.isFinite(radius) ? Math.round(radius) : "?"} m radius. This vehicle needs about ${Math.round(limits.minRadiusM)} m.`,
+      detail: `${Math.round(delta)}° turn, about ${turnRadiusText(radius, region)} radius. This vehicle needs about ${turnRadiusText(limits.minRadiusM, region)}.`,
       limit: limits.minRadiusM,
       vehicle: normalizeVehicleProfile(profile).lengthM,
     });
@@ -210,16 +215,56 @@ export function restrictionsFromOverpass(json) {
   return out;
 }
 
+function distToSegmentM(point, a, b) {
+  if (!point || !a || !b) return Infinity;
+  const lat0 = ((+a.lat + +b.lat) / 2) * Math.PI / 180;
+  const kx = EARTH_M * Math.cos(lat0) * Math.PI / 180;
+  const ky = EARTH_M * Math.PI / 180;
+  const ax = +a.lng * kx, ay = +a.lat * ky;
+  const bx = +b.lng * kx, by = +b.lat * ky;
+  const px = +point.lng * kx, py = +point.lat * ky;
+  const dx = bx - ax, dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  let t = len2 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
 function nearLine(point, line, metres = HAZARD_CORRIDOR_M) {
   const pts = linePoints(line);
   if (!pts.length) return true;
-  let best = Infinity;
-  for (let i = 0; i < pts.length; i++) {
-    const d = haversineM(point, pts[i]);
-    if (d < best) best = d;
-    if (best <= metres) return true;
+  if (pts.length === 1) return haversineM(point, pts[0]) <= metres;
+  for (let i = 1; i < pts.length; i++) {
+    if (distToSegmentM(point, pts[i - 1], pts[i]) <= metres) return true;
   }
-  return best <= metres;
+  return false;
+}
+
+function sampleCorridorPoints(line, stepM = 40, maxPts = 220) {
+  const pts = linePoints(line);
+  if (pts.length <= 1) return pts;
+  const out = [pts[0]];
+  let carry = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const span = haversineM(a, b);
+    if (!(span > 0)) continue;
+    let used = stepM - carry;
+    while (used < span) {
+      const t = used / span;
+      out.push({ lat: a.lat + (b.lat - a.lat) * t, lng: a.lng + (b.lng - a.lng) * t });
+      used += stepM;
+    }
+    carry = span - (used - stepM);
+  }
+  const last = pts[pts.length - 1];
+  const tail = out[out.length - 1];
+  if (!tail || tail.lat !== last.lat || tail.lng !== last.lng) out.push(last);
+  if (out.length <= maxPts) return out;
+  const sampled = [];
+  const stride = (out.length - 1) / (maxPts - 1);
+  for (let i = 0; i < maxPts; i++) sampled.push(out[Math.round(i * stride)]);
+  return sampled;
 }
 
 export function matchHazards(restrictions, profile, { line = null, region = "AU" } = {}) {
@@ -310,31 +355,28 @@ export function hazardBadges(hazards) {
   return counts;
 }
 
-export function corridorQuery(line, padDeg = 0.004) {
-  const pts = linePoints(line);
+export function corridorQuery(line, padM = HAZARD_CORRIDOR_M) {
+  const pts = sampleCorridorPoints(line);
   if (!pts.length) return "";
-  let south = 90, west = 180, north = -90, east = -180;
-  for (const p of pts) {
-    south = Math.min(south, p.lat);
-    north = Math.max(north, p.lat);
-    west = Math.min(west, p.lng);
-    east = Math.max(east, p.lng);
-  }
-  south -= padDeg; north += padDeg; west -= padDeg; east += padDeg;
-  const bbox = `${south},${west},${north},${east}`;
+  let spacing = 0;
+  for (let i = 1; i < pts.length; i++) spacing = Math.max(spacing, haversineM(pts[i - 1], pts[i]));
+  const hazardPad = Math.min(90, Math.max(padM, Math.ceil(spacing / 2) + 5));
+  const around = pts.map(p => `${p.lat},${p.lng}`).join(",");
+  const roadPad = Math.max(60, hazardPad);
+  const padMUsed = hazardPad;
   return `[out:json][timeout:25];
 (
-  way["maxheight"](${bbox});
-  way["maxheight:physical"](${bbox});
-  way["maxweight"](${bbox});
-  way["maxaxleload"](${bbox});
-  way["maxwidth"](${bbox});
-  way["maxlength"](${bbox});
-  way["hgv"="no"](${bbox});
-  way["hgv"="destination"](${bbox});
-  way["surface"](${bbox});
-  way["incline"](${bbox});
-  way["highway"~"motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|track"](${bbox});
+  way["maxheight"](around:${padMUsed},${around});
+  way["maxheight:physical"](around:${padMUsed},${around});
+  way["maxweight"](around:${padMUsed},${around});
+  way["maxaxleload"](around:${padMUsed},${around});
+  way["maxwidth"](around:${padMUsed},${around});
+  way["maxlength"](around:${padMUsed},${around});
+  way["hgv"="no"](around:${padMUsed},${around});
+  way["hgv"="destination"](around:${padMUsed},${around});
+  way["surface"](around:${roadPad},${around});
+  way["incline"](around:${padMUsed},${around});
+  way["highway"~"motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|track"](around:${roadPad},${around});
 );
 out tags center;`;
 }
@@ -702,22 +744,68 @@ export async function fetchOrsHgvLine(points, { proxy, profile = "driving-hgv" }
   }
 }
 
-export async function fetchOverpassCorridor(line, { fetchImpl = fetch, urls = OVERPASS_URLS } = {}) {
-  const query = corridorQuery(line);
-  if (!query) return { restrictions: [], roads: [] };
+function chunkLineByMetres(line, maxM = 25000) {
+  const pts = linePoints(line);
+  if (pts.length < 2) return pts.length ? [pts] : [];
+  const chunks = [];
+  let cur = [pts[0]];
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    acc += haversineM(pts[i - 1], pts[i]);
+    cur.push(pts[i]);
+    if (acc >= maxM) {
+      chunks.push(cur);
+      cur = [pts[i]];
+      acc = 0;
+    }
+  }
+  if (cur.length > 1) chunks.push(cur);
+  return chunks;
+}
+
+async function fetchOverpassJson(query, { fetchImpl = fetch, urls = OVERPASS_URLS, timeoutMs = 18000 } = {}) {
   for (const url of urls) {
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
     try {
       const res = await fetchImpl(url, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
         body: `data=${encodeURIComponent(query)}`,
+        signal: ctrl ? ctrl.signal : undefined,
       });
       if (!res || !res.ok) continue;
-      const json = await res.json();
-      return { restrictions: restrictionsFromOverpass(json), roads: roadsFromOverpass(json, line) };
+      return await res.json();
     } catch { /* try the next public Overpass instance */ }
+    finally { if (timer) clearTimeout(timer); }
   }
-  return { restrictions: [], roads: [] };
+  return null;
+}
+
+export async function fetchOverpassCorridor(line, { fetchImpl = fetch, urls = OVERPASS_URLS } = {}) {
+  const chunks = chunkLineByMetres(line).slice(0, 10);
+  if (!chunks.length) return { restrictions: [], roads: [] };
+  const restrictions = [];
+  const roads = [];
+  const seenR = new Set();
+  const seenW = new Set();
+  for (const chunk of chunks) {
+    const query = corridorQuery(chunk);
+    if (!query) continue;
+    const json = await fetchOverpassJson(query, { fetchImpl, urls });
+    if (!json) continue;
+    for (const row of restrictionsFromOverpass(json)) {
+      if (seenR.has(row.id)) continue;
+      seenR.add(row.id);
+      restrictions.push(row);
+    }
+    for (const row of roadsFromOverpass(json, line)) {
+      if (seenW.has(row.id)) continue;
+      seenW.add(row.id);
+      roads.push(row);
+    }
+  }
+  return { restrictions, roads };
 }
 
 export async function fetchOverpassRestrictions(line, options = {}) {
@@ -804,7 +892,7 @@ function uniqueRoutes(routes) {
 
 export async function analyseRouteHazards(route, vehicle, { fetchImpl = fetch, region = "AU", overpass = true } = {}) {
   const profile = normalizeVehicleProfile(vehicle);
-  const turns = detectTightTurns(route.line, profile);
+  const turns = detectTightTurns(route.line, profile, region);
   let osm = [];
   let roads = Array.isArray(route.roads) ? route.roads : [];
   if (overpass) {

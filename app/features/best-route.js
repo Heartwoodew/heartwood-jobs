@@ -17,9 +17,15 @@ import { wasteTypeForJob } from "./dump-sites.js";
 import { isManualStart, normaliseTime } from "./dispatch-times.js";
 import { haversineMetres } from "./live-location.js";
 import { lotPlanText, qldVerifiedPoint, savedPoint } from "./qld-globe.js";
+import { activeCompanyRegion, displayDistance } from "./region.js";
 
 export const ESTIMATE_KMH = 40;
 export const ESTIMATE_NOTE = "Straight-line estimate, not a road route. Minutes assume 40 km/h.";
+export function estimateNote(region = activeCompanyRegion()) {
+  return region === "US"
+    ? "Straight-line estimate, not a road route. Minutes assume 25 mph."
+    : ESTIMATE_NOTE;
+}
 export const ORS_CREDIT = "© openrouteservice.org by HeiGIT · OpenStreetMap contributors · CC BY-SA 4.0";
 export const ROUTE_CHOICE = "Road times use OpenRouteService through a server proxy. The key is not in the app. HeiGIT's Standard plan allows commercial use and the results are CC BY-SA 4.0. The public OSRM demo is not used here. If the proxy does not answer, the line and the times are a straight-line estimate.";
 export const MAX_ROUTE_LOCATIONS = 25;
@@ -327,8 +333,9 @@ export function formatDrive(min) {
   return r ? `${h} h ${r} min` : `${h} h`;
 }
 
-export function formatKm(km) {
+export function formatKm(km, region = activeCompanyRegion()) {
   if (km == null || !Number.isFinite(km)) return "—";
+  if (region === "US") return displayDistance(km, "US");
   return `${(Math.round(km * 10) / 10).toFixed(1)} km`;
 }
 
@@ -659,7 +666,7 @@ export function bestRouteHtml(view) {
   if (v.busy) html += `<p class="route-note">Working out the drive…</p>`;
   html += `<div id="bestmap" class="best-map" role="region" aria-label="Best route map"></div>`;
   if (v.hazardHtml) html += v.hazardHtml;
-  if (v.estimate) html += `<p class="route-warn">${esc(ESTIMATE_NOTE)}</p>`;
+  if (v.estimate) html += `<p class="route-warn">${esc(estimateNote())}</p>`;
   else if (v.lineEstimate) html += `<p class="route-warn">Drive times are from OpenRouteService. The line on the map is straight because the road shape did not load. ${esc(ORS_CREDIT)}</p>`;
   else html += `<p class="route-note">${esc(ORS_CREDIT)}</p>`;
   const plan = v.plan;

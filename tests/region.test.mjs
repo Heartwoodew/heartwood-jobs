@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  companyRegion, displayDistance, displayMeter, einOk, einOkOrBlank, formatEin, formatIsoDate, formatPhone,
+  companyRegion, defaultMapCenter, displayDistance, displayMeter, einOk, einOkOrBlank, formatEin, formatIsoDate, formatPhone,
+  qldMapsEnabled,
   guessSignupRegion, localizeCopy, normalizeRegion, postcodeOk, regionFromQuery,
   stateOk, taxPercentOf,
 } from "../app/features/region.js";
@@ -243,6 +244,10 @@ test("US tax, dates, phones, units and public quotes drop hardcoded GST", () => 
   assert.equal(formatPhone("5125550100", "US"), "(512) 555-0100");
   assert.equal(displayDistance(10, "AU"), "10 km");
   assert.match(displayDistance(10, "US"), /mi/);
+  assert.deepEqual(defaultMapCenter("AU"), { lat: -27.47, lng: 153.03 });
+  assert.ok(defaultMapCenter("US").lat > 24 && defaultMapCenter("US").lng < -66);
+  assert.equal(qldMapsEnabled("AU"), true);
+  assert.equal(qldMapsEnabled("US"), false);
   assert.match(displayMeter(10000, "km", "US"), /mi/);
   assert.equal(formatEin("123456789"), "12-3456789");
   assert.equal(taxPercentOf({}, "US"), 0);
@@ -269,7 +274,7 @@ test("US tax, dates, phones, units and public quotes drop hardcoded GST", () => 
 
 test("the shell caches the region module and the rules accept AU or US", () => {
   const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v228-launch-first-5/);
+  assert.match(sw, /callup-shell-v229-launch-first-5/);
   assert.match(sw, /features\/region\.js/);
   const rules = readFileSync(new URL("../cloud/firestore.production.rules", import.meta.url), "utf8");
   assert.match(rules, /data.region == "AU" \|\| data.region == "US"/);

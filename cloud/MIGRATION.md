@@ -1,4 +1,4 @@
-## Launch promo: first 5 companies get 6 months free (v228)
+## Launch promo: first 5 companies get 6 months free (v229)
 
 Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves.
 
@@ -6,7 +6,7 @@ The first 5 new CallUp companies across Australia and the United States get 6 mo
 
 The signup screen shows the founding offer while spots remain, and falls back to the 14-day trial copy once all 5 are claimed. Company Settings / Billing shows "6 months free — Founding Crew promo" for a claimed company. Crew still never see prices.
 
-Service worker for this change is `callup-shell-v228-launch-first-5`.
+Service worker for this change is `callup-shell-v229-launch-first-5`.
 
 ## Truck and trailer hazard routing (v227)
 
@@ -18,7 +18,7 @@ Company routing documents live at `companies/{companyId}/routing/profile` and ne
 
 This branch also keeps the Company Settings draft fix and Playwright Bot 6 for new-user signup from `main`. The truck-routing Playwright coverage is Bot 7.
 
-Service worker for this change is `callup-shell-v227-truck-hazard-routing`.
+Service worker for this change is `callup-shell-v228-us-mapping`.
 
 ## Company settings keep typed details (v226)
 
