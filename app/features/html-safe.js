@@ -18,14 +18,6 @@ export function safeHttpUrl(value) {
   }
 }
 
-export function safeImgSrc(value) {
-  const text = String(value || "").trim();
-  if (!text) return "";
-  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(text)) return text;
-  if (text.startsWith("blob:")) return text;
-  return safeHttpUrl(text);
-}
-
 export function safePngSignature(value) {
   const text = String(value || "");
   return /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(text) ? text : "";

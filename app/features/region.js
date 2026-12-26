@@ -2,7 +2,6 @@
 // companies, including Heartwood Earthworx, keep today's copy and formats.
 // United States is opt-in on the company record.
 
-export const REGIONS = Object.freeze(["AU", "US"]);
 export const DEFAULT_REGION = "AU";
 
 export const AU_STATES = Object.freeze([
@@ -253,10 +252,6 @@ export function companyRegion(company) {
   return normalizeRegion(company.region || company.country);
 }
 
-export function isUS(region = activeRegion) {
-  return normalizeRegion(region) === "US";
-}
-
 export function regionConfig(region = activeRegion) {
   return LABELS[normalizeRegion(region)];
 }
@@ -268,10 +263,6 @@ export function label(key, region = activeRegion) {
 
 export function statesFor(region = activeRegion) {
   return normalizeRegion(region) === "US" ? US_STATES : AU_STATES;
-}
-
-export function stateCodesFor(region = activeRegion) {
-  return statesFor(region).map(([code]) => code);
 }
 
 export function stateOk(code, region = activeRegion) {
@@ -313,10 +304,6 @@ export function taxPercentOf(company, region = companyRegion(company)) {
   return Math.min(100, Math.round(n * 1000) / 1000);
 }
 
-export function taxRateOf(company, region = companyRegion(company)) {
-  return taxPercentOf(company, region) / 100;
-}
-
 export function setActiveRegion(companyOrRegion, taxPercent) {
   if (companyOrRegion && typeof companyOrRegion === "object") {
     activeRegion = companyRegion(companyOrRegion);
@@ -337,10 +324,6 @@ export function setActiveRegion(companyOrRegion, taxPercent) {
 
 export function activeCompanyRegion() {
   return activeRegion;
-}
-
-export function activeTaxPercentValue() {
-  return activeTaxPercent;
 }
 
 export function activeTaxRate() {
@@ -464,19 +447,6 @@ export function formatMoney(amount, region = activeRegion) {
   return "$" + n.toLocaleString(regionConfig(region).locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-export function formatDate(value, region = activeRegion, timeZone) {
-  if (!value) return "";
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const us = normalizeRegion(region) === "US";
-  return new Intl.DateTimeFormat(regionConfig(region).locale, {
-    month: us ? "2-digit" : "2-digit",
-    day: "2-digit",
-    year: "numeric",
-    timeZone: timeZone || activeTimeZoneValue() || regionConfig(region).defaultTimeZone,
-  }).format(date);
-}
-
 export function formatIsoDate(iso, region = activeRegion) {
   const text = String(iso || "").slice(0, 10);
   const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -510,12 +480,6 @@ export function metresToFeet(m) {
   return Math.round(n * 3.28084 * 10) / 10;
 }
 
-export function litresToGallons(litres) {
-  const n = Number(litres);
-  if (!Number.isFinite(n)) return null;
-  return Math.round(n * 0.264172 * 10) / 10;
-}
-
 export function displayDistance(km, region = activeRegion) {
   const n = Number(km);
   if (!Number.isFinite(n)) return "";
@@ -538,13 +502,6 @@ export function displayLength(metres, region = activeRegion) {
   if (!Number.isFinite(n)) return "";
   if (normalizeRegion(region) === "US") return `${metresToFeet(n)} ft`;
   return `${n} m`;
-}
-
-export function displayVolume(litres, region = activeRegion) {
-  const n = Number(litres);
-  if (!Number.isFinite(n)) return "";
-  if (normalizeRegion(region) === "US") return `${litresToGallons(n)} gal`;
-  return `${n} L`;
 }
 
 export function displayMeter(reading, unit, region = activeRegion) {

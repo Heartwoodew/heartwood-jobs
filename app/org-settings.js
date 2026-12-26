@@ -6,7 +6,6 @@
 // This file is not a Firebase id, collection, storage path, or tenant id.
 
 export const PRODUCT_NAME = "CallUp";
-export const PRODUCT_SHORT = "CallUp";
 export const POWERED_BY = "Powered by CallUp";
 
 export const DEFAULT_ORG = Object.freeze({

@@ -808,11 +808,6 @@ export async function fetchOverpassCorridor(line, { fetchImpl = fetch, urls = OV
   return { restrictions, roads };
 }
 
-export async function fetchOverpassRestrictions(line, options = {}) {
-  const corridor = await fetchOverpassCorridor(line, options);
-  return corridor.restrictions;
-}
-
 export async function fetchElevationGain(line, { fetchImpl = fetch } = {}) {
   const pts = linePoints(line);
   if (pts.length < 2) return null;

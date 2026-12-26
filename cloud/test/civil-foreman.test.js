@@ -269,7 +269,7 @@ test("the home card prefers the company settings address and invalidates a stale
   assert.equal(homeGeoCacheHit(old, "2 New St").stale, true);
   assert.equal(homeGeoCacheHit(old, "1 Old St").hit.lat, -27.5);
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
-  const fn = app.slice(app.indexOf("function forecastAddress"), app.indexOf("function readHomeGeo"));
+  const fn = app.slice(app.indexOf("function forecastAddress"), app.indexOf("function clearHomeGeo"));
   assert.match(fn, /orgSettings\(\)\.address/);
   assert.ok(fn.indexOf("orgSettings().address") < fn.indexOf("companyRecord"));
   assert.doesNotMatch(fn, /getDoc|doc\(db/);
@@ -349,8 +349,8 @@ test("foreman SWMS catalogue starts empty and does not rewrite the Heartwood lis
 test("the shell version is the roster and diary shell", () => {
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v228-us-mapping/);
-  assert.match(app, /callup-shell-v228-us-mapping/);
+  assert.match(sw, /callup-shell-v229-code-clean/);
+  assert.match(app, /callup-shell-v229-code-clean/);
   assert.match(sw, /features\/foreman-dispatch\.js/);
   assert.match(sw, /features\/foreman-roster\.js/);
   assert.match(sw, /features\/foreman-diary\.js/);

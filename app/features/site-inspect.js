@@ -1,8 +1,8 @@
 // Site inspect. A lot on the Queensland aerial, before a quote or a visit.
 // Public layers that answered on 1 December 2026 are included. Powerlines did not.
 
-import { pathMetres, ringAreaSqm, formatMeasure } from "./site-measure.js";
-import { identifyUrl, lotPlanText, parcelUrl, qldGlobeHref, searchQld } from "./qld-globe.js";
+import { pathMetres } from "./site-measure.js";
+import { qldGlobeHref, searchQld } from "./qld-globe.js";
 import { planDocumentUpload } from "./job-documents.js";
 
 const GIS = "https://spatial-gis.information.qld.gov.au/arcgis/rest/services";
@@ -119,16 +119,6 @@ export function slopeFromSamples(samples) {
   };
 }
 
-export function lotSummary(card, rings) {
-  const area = ringAreaSqm((rings || []).map(pair => ({ lat: pair[0], lng: pair[1] })));
-  return {
-    lotPlan: lotPlanText(card || {}),
-    areaText: card && card.areaText ? card.areaText : (area >= 1 ? formatMeasure((rings || []).map(pair => ({ lat: pair[0], lng: pair[1] }))) : ""),
-    areaSqm: area >= 1 ? Math.round(area) : null,
-    locality: card && card.locality ? card.locality : "",
-  };
-}
-
 export function cleanAccess(input) {
   const src = input || {};
   return {
@@ -145,10 +135,6 @@ export function cleanPins(pins) {
     lng: Number(pin && pin.lng),
     note: clean(pin && pin.note, 200),
   })).filter(pin => Number.isFinite(pin.lat) && Number.isFinite(pin.lng) && Math.abs(pin.lat) <= 90 && Math.abs(pin.lng) <= 180);
-}
-
-export function inspectLookupUrls(query) {
-  return { search: "searchQld", parcel: parcelUrl(query), identify: identifyUrl };
 }
 
 export async function lookupInspect(query, fetchImpl) {

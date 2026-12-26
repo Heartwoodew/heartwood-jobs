@@ -95,12 +95,6 @@ export function assignBlock(ctx = {}) {
   return null;
 }
 
-/** Short reason while the button is disabled. Empty when it can be pressed. */
-export function xeroButtonReason(ctx = {}) {
-  const stopped = ctx.xero === false ? assignBlock(ctx) : (ctx.assign ? assignBlock({ ...ctx, xero: true }) : xeroSendBlock(ctx));
-  return stopped ? stopped.button : "";
-}
-
 export function planXeroQueue(jobs, { skipConfirm = false, now = Date.now() } = {}) {
   const needNumber = [];
   const needPrice = [];

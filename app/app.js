@@ -83,10 +83,10 @@ import {
 import { buildFriendInviteDoc, friendInviteExpired } from "./features/friend-invites.js";
 import { captureReferralParam, clearStoredReferral, referralGiveUp, storedReferralCode } from "./features/referral.js";
 import {
-  CREW_EMPTY_TODAY, OFFICE_EMPTY_JOBS, PHOTOS_TAB_HELP, PHOTOS_TAB_SUB, JOB_PHOTOS_HELP,
+  CREW_EMPTY_TODAY, PHOTOS_TAB_HELP, PHOTOS_TAB_SUB, JOB_PHOTOS_HELP,
   thingsToDoHtml, nextStopOf, nextStopCardHtml, jobActionBarHtml, completionFeedbackModel, completionToastHtml,
   readNoteDraft, writeNoteDraft, clearNoteDraft, speechSupported, startSpeech, readyToInvoiceHtml,
-  crewEmptyTodayHtml, officeEmptyJobsHtml, jobIsDone,
+  crewEmptyTodayHtml, officeEmptyJobsHtml,
 } from "./features/ux-crew.js";
 import {
   jobUnallocated, tapAssignHintHtml, crewLoadHtml, crewLoadLabel, bookedHoursFor, dayCapacityHours, jobsClash,
@@ -97,7 +97,7 @@ import {
   buildCompanyCreate, buildFriendCompany, buildTestCompany, companyAccess, companyDetailPatch, companyIdFromName, demoBundle,
   friendCodeOk, friendInviteLink, hoursBrand, isPlatformOwner, newFriendCode,
   ownerProfile, ownerRecoveryProfile, ownerRecoveryAllowed, bootstrapProfile, scopeRecord, trialEnd, validateCompanyInput, masterRow, CARD_SETUP_LATER,
-  builderSignoff, clientDocId, companyClientNames, companyJobPrefix, companyMailbox, companyStdClients, timesheetMailParts,
+  builderSignoff, companyClientNames, companyJobPrefix, companyMailbox, companyStdClients, timesheetMailParts,
   supervisorsPath, docCompanyId, isHeartwoodCompany, buildClientCreate,
 } from "./features/company.js";
 import {
@@ -111,7 +111,7 @@ import {
   mergeSupervisorContact, resolveJobSupervisor, supervisorContactDefaultOn, supervisorJobFields,
 } from "./features/job-supervisor.js";
 import { pickDashboardBanner } from "./features/dashboard-banners.js";
-import { PO_BY_HAND, PO_LOOKUP_AUTOMATIC, agoText, healthItems, healthLineHtml, hoursExportState, poLookupState, xeroCheckState, xeroSendState } from "./features/queue-health.js";
+import { PO_BY_HAND, PO_LOOKUP_AUTOMATIC, healthItems, healthLineHtml, hoursExportState, poLookupState, xeroCheckState, xeroSendState } from "./features/queue-health.js";
 import {
   addTitle, bindTradeSearch, companyTradesDoc, defaultJobCategory, jobCategorySelectHtml, jobTypeMap, normalizeTrade, readTradeList, removeTitle, renameTitle, resolveCompanySetup, typeInfo,
   sanitizeSkills, sanitizeTitles, sanitizeTradeList, setTitleLevel, skillsEditorHtml,
@@ -137,7 +137,7 @@ import {
 } from "./features/native-location.js";
 import { EYE_REFRESH_MS, canOpenGodsEye, crewRoutePlans, godsEyeHtml, godsEyeModel, reassignPatch } from "./features/gods-eye.js";
 import {
-  INSPECT_OVERLAYS, cleanAccess, cleanPins, demIdentifyUrl, globeLink, inspectAccess, inspectHtml, jobSnapshotPlan,
+  cleanAccess, cleanPins, demIdentifyUrl, globeLink, inspectAccess, inspectHtml, jobSnapshotPlan,
   lookupInspect, metresFromDem, profilePoints, siteCheckBody, slopeFromSamples, snapshotPdf,
 } from "./features/site-inspect.js";
 import {
@@ -147,9 +147,9 @@ import {
 } from "./features/qld-globe.js";
 import { formatMeasure } from "./features/site-measure.js";
 import { straightRuns } from "./features/site-routes.js";
-import { forecastUrl, rainCacheKey, summariseForecast, RAIN_CACHE_MS, MET_CREDIT, addressCacheKey, forecastAddressFrom, homeGeoCacheHit, homeWeatherCardHtml, normalPlace, wxCacheState, wxPlaceKeyFor, BRISBANE_PLACE, WX_PLACE_KEY, reversePlaceUrl, placeLabelFromReverse, openMeteoForecastUrl, forecastFromOpenMeteo, placeSearchUrl, parsePlaceSearch, RAINVIEWER_INDEX, radarTileUrl, selectRadarFrames, zoomForSpanKm, initialFrameIndex, formatRadarTime, RADAR_MAX_NATIVE_ZOOM } from "./features/site-weather.js";
+import { forecastUrl, rainCacheKey, summariseForecast, RAIN_CACHE_MS, MET_CREDIT, addressCacheKey, forecastAddressFrom, homeWeatherCardHtml, normalPlace, wxCacheState, wxPlaceKeyFor, BRISBANE_PLACE, WX_PLACE_KEY, reversePlaceUrl, placeLabelFromReverse, openMeteoForecastUrl, forecastFromOpenMeteo, placeSearchUrl, parsePlaceSearch, RAINVIEWER_INDEX, radarTileUrl, selectRadarFrames, zoomForSpanKm, initialFrameIndex, formatRadarTime, RADAR_MAX_NATIVE_ZOOM } from "./features/site-weather.js";
 import { lotBox, searchBody, pickScene, STAC_SEARCH, COPERNICUS_CREDIT } from "./features/site-satellite.js";
-import { terrainTile, tilePixel, drawTerrain, decodeTerrarium, TERRAIN_CREDIT } from "./features/site-terrain.js";
+import { terrainTile, tilePixel, drawTerrain, TERRAIN_CREDIT } from "./features/site-terrain.js";
 import {
   clientErrorPayload, clientErrorScreen, clientErrorText, clientErrorWorthSending, clientErrorWriteDenied, clientErrorsHtml, createClientErrorGate,
 } from "./features/client-errors.js";
@@ -311,7 +311,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v228-us-mapping";
+let SHELL_VERSION = "callup-shell-v229-code-clean";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -4432,7 +4432,6 @@ function donePill() {
 // Clock on / clock off adds one entry per shift, with a server timestamp and one GPS fix at that tap.
 // While that shift is open, the latest position is shared with managers. Clock off deletes it. No trail is kept.
 // Manual shifts are labelled Manual and keep an edit trail. Alex still emails accounts; he alone marks Sent.
-const ACCOUNTS_EMAIL = "accounts@heartwoodew.com";
 const TS_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const TS_CONSENT_KEY = "hwTsLocConsent";
 const weekStartOf = s => { const d = new Date(s + "T00:00:00Z"); return addDays(s, -((d.getUTCDay() + 6) % 7)); };
@@ -6359,13 +6358,6 @@ function godsEyeScreen() {
   const model = ui.eyeModel || godsEyeModel({ day: eyeDay(), today: todayStr(), jobs: [], locations: [] });
   return godsEyeHtml(model, { canReassign: canUpdateJobs(), staff });
 }
-function leaveGodsEye() {
-  ui.eyeUnsub?.(); ui.eyeJobUnsub?.(); ui.eyeDumpUnsub?.();
-  ui.eyeUnsub = ui.eyeJobUnsub = ui.eyeDumpUnsub = null;
-  if (ui.eyeTimer) clearInterval(ui.eyeTimer);
-  ui.eyeTimer = null;
-  if (ui.eyeMap) { try { ui.eyeMap.remove(); } catch { /* already gone */ } ui.eyeMap = null; }
-}
 function openGodsEye() {
   if (!canOpenGodsEye(me)) return;
   if (!ui.eyeSubsOn) {
@@ -7673,43 +7665,11 @@ function forecastAddress() {
   const record = ui.companyRecord;
   return forecastAddressFrom(settingsAddress, record && record.address);
 }
-function readHomeGeo(address) {
-  const key = addressCacheKey(address);
-  if (!key) return null;
-  ui.homeGeo = ui.homeGeo || {};
-  if (ui.homeGeo[key]) return ui.homeGeo[key];
-  let stored = null;
-  try { stored = JSON.parse(localStorage.getItem(HOME_GEO_KEY) || "null"); } catch { stored = null; }
-  const checked = homeGeoCacheHit(stored, address);
-  if (checked.stale) {
-    ui.homeGeo = {};
-    try { localStorage.removeItem(HOME_GEO_KEY); } catch { /* private mode */ }
-  }
-  if (!checked.hit) return null;
-  ui.homeGeo[key] = checked.hit;
-  return checked.hit;
-}
-function writeHomeGeo(address, hit) {
-  const query = String(address || "").replace(/\s+/g, " ").trim();
-  const key = addressCacheKey(query);
-  if (!key || !hit || !Number.isFinite(+hit.lat) || !Number.isFinite(+hit.lng)) return;
-  const point = { lat: +hit.lat, lng: +hit.lng, source: hit.source || "", query };
-  ui.homeGeo = { [key]: point };
-  try { localStorage.setItem(HOME_GEO_KEY, JSON.stringify(point)); } catch { /* private mode */ }
-}
 function clearHomeGeo() {
   ui.homeGeo = {};
   ui.homeWeather = null;
   ui.homeWeatherGen = (ui.homeWeatherGen || 0) + 1;
   try { localStorage.removeItem(HOME_GEO_KEY); } catch { /* private mode */ }
-}
-async function locateForecast(address) {
-  const cached = readHomeGeo(address);
-  if (cached) return cached;
-  const hit = await locateBase(address);
-  if (!hit || !Number.isFinite(+hit.lat) || !Number.isFinite(+hit.lng)) return null;
-  writeHomeGeo(address, hit);
-  return { lat: +hit.lat, lng: +hit.lng, source: hit.source || "" };
 }
 function wxUid() {
   return me && me.uid ? String(me.uid) : "";
@@ -10553,8 +10513,8 @@ function jobTabs(d, j) {
 // invoiceDate (YYYY-MM-DD = job date, like hwdata.py), numberedAt/By, invoiced (bool), invoicedAt/By.
 // The price (invoiceAmount, ex GST) is office only: it lives on jobMoney/{jobId} (crew can read the job doc) and office
 // lists see it merged in by withMoney; a legacy copy still on the job is the fallback until the migration moves it.
-// Numbers: max(meta/invoicing.lastNo, meta/boxInvoiceMax.max (written by tools/export_completed.py from
-// completed.json), every job invoiceNo, 5402) + 1, assigned inside a Firestore transaction.
+// Numbers: max(meta/invoicing.lastNo, meta/boxInvoiceMax.max, every job invoiceNo, 5402) + 1,
+// assigned inside a Firestore transaction.
 const INV_FLOOR = 5402;                  // last number used on the planner's Completed sheet / completed.json (10/10/2026)
 const XERO_COLS = ["*ContactName", "EmailAddress", "POAddressLine1", "*InvoiceNumber", "Reference", "*InvoiceDate", "*DueDate",
   "InventoryItemCode", "*Description", "*Quantity", "*UnitAmount", "Discount", "*AccountCode", "*TaxType", "Currency"];
@@ -10905,7 +10865,7 @@ function bindForward(A) {
   });
 }
 // ---- Clients (clients/{id}: name, office{address,phone}, contacts[{kind,name,role,mobile,phone,email,source,default}]).
-// Workers read, admins edit. Contacts come from builders' emails (see data/clients_contacts.json).
+// Workers read, admins edit. Contacts come from builders' emails.
 let CLI = null, CLI_ERR = "";
 async function loadClients(force) {
   if (!CLI || force) {

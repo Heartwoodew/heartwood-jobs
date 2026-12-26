@@ -161,16 +161,6 @@ export function completionToastHtml(model) {
   </div>`;
 }
 
-export function diaryComposeHtml({ jobId, draft, speechOk }) {
-  const mic = speechOk
-    ? `<button type="button" class="note-mic" data-note-mic="${esc(jobId)}" aria-label="Dictate note">🎤</button>`
-    : "";
-  return `<div class="note-compose">
-    <textarea name="note" rows="3" data-note-draft="${esc(jobId)}" required>${esc(draft || "")}</textarea>
-    ${mic}
-  </div>`;
-}
-
 export function readyToInvoiceHtml(jobs, { esc: escape = esc } = {}) {
   const list = (jobs || []).slice(0, 8);
   if (!list.length) return "";

@@ -9,7 +9,6 @@
 
 export const MET_FORECAST = "https://api.met.no/weatherapi/locationforecast/2.0/compact";
 export const MET_CREDIT = "Forecast from MET Norway";
-export const MET_LICENCE = "https://creativecommons.org/licenses/by/4.0/";
 export const RAIN_CACHE_MS = 3 * 60 * 60 * 1000;
 
 export function forecastUrl(lat, lng) {

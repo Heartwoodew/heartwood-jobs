@@ -18,6 +18,10 @@ mobile/node_modules/
 *.keystore
 **/keystore.properties
 
+# Python bytecode from local tool runs.
+__pycache__/
+*.py[cod]
+
 # Local secrets. Tracked cloud/functions/.env files hold flags, not keys.
 **/.env.local
 **/.env.*.local

@@ -61,21 +61,6 @@ export function gradeFromOneInX(input) {
         chainageM: input.chainageM,
     });
 }
-/**
- * Rule of thumb only. Not Standard Drawing 1359 and not a council bedding drawing.
- * Suggested clear width grows with nominal size so there is room to haunch both sides.
- */
-export function ruleOfThumbTrenchWidthMm(dn) {
-    if (dn <= 300)
-        return dn + 450;
-    if (dn <= 750)
-        return dn + 600;
-    return dn + 750;
-}
-/** Rule of thumb only. Outside diameter is not the nominal DN. Confirm the delivery docket. */
-export function ruleOfThumbOdMm(dn) {
-    return Math.round(dn * 1.2);
-}
 export const TRENCH_FORMULA = [
     'Top width = bottom width + 2 × batter × depth (batter is horizontal per 1 vertical; 0 is a vertical trench)',
     'Excavation (m³) = length × depth × (bottom width + top width) ÷ 2',

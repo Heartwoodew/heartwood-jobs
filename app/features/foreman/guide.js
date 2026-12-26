@@ -822,6 +822,3 @@ export const GLOSSARY = [
 export function topicById(id) {
     return TOPICS.find((topic) => topic.id === id);
 }
-export function glossaryForTopic(id) {
-    return GLOSSARY.filter((entry) => entry.topics.includes(id));
-}
