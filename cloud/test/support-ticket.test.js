@@ -77,9 +77,9 @@ test("the raise-ticket form is on Help, More, settings and the header, and crew 
   const html = read("../../app/index.html");
   assert.match(html, /id="ticketbtn"/);
   const sw = read("../../app/sw.js");
-  assert.match(sw, /callup-shell-v226-truck-hazard-routing/);
+  assert.match(sw, /callup-shell-v227-truck-hazard-routing/);
   assert.match(sw, /features\/support-ticket\.js/);
-  assert.equal(SHELL_VERSION, "callup-shell-v226-truck-hazard-routing");  assert.equal(pushTargetFromUrl("https://app.callupapp.com.au/app/?ticket=aaaaaaaaaaaaaaaaaaaa").kind, "ticket");
+  assert.equal(SHELL_VERSION, "callup-shell-v227-truck-hazard-routing");  assert.equal(pushTargetFromUrl("https://app.callupapp.com.au/app/?ticket=aaaaaaaaaaaaaaaaaaaa").kind, "ticket");
   assert.equal(pushTargetFromUrl("https://app.callupapp.com.au/app/?ticket=short"), null);
 });
 

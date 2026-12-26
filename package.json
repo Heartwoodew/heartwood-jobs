@@ -9,6 +9,7 @@
     "test:bot3": "node tests/bots/run.mjs bot3",
     "test:bot4": "node tests/bots/run.mjs bot4",
     "test:bot5": "node tests/bots/run.mjs bot5",
-    "test:bot6": "node tests/bots/run.mjs bot6"
+    "test:bot6": "node tests/bots/run.mjs bot6",
+    "test:bot7": "node tests/bots/run.mjs bot7"
   }
 }

@@ -1,4 +1,4 @@
-## Truck and trailer hazard routing (v226)
+## Truck and trailer hazard routing (v227)
 
 Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves.
 
@@ -6,7 +6,19 @@ Best route now lets office and crew pick a truck and trailer profile, compare up
 
 Company routing documents live at `companies/{companyId}/routing/profile` and never store a HERE key or a price. Hosting CSP allows `overpass-api.de`, `overpass.kumi.systems` and `router.hereapi.com` without relaxing the v225 hardening.
 
-Service worker for this change is `callup-shell-v226-truck-hazard-routing`.
+This branch also keeps the Company Settings draft fix and Playwright Bot 6 for new-user signup from `main`. The truck-routing Playwright coverage is Bot 7.
+
+Service worker for this change is `callup-shell-v227-truck-hazard-routing`.
+
+## Company settings keep typed details (v226)
+
+Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves.
+
+A new office user who switches Australia ↔ United States, or who types company details, could lose those edits when a jobs or client-error snapshot redrew the Company screen. The form then submitted the old tax ID and address. Company Settings now keeps the typed draft until Save, and a background redraw does not replace the open form.
+
+This branch also adds Playwright coverage for new-user AU and US signup, optional US EIN, first client and job, tenant isolation, and crew price privacy.
+
+Service worker for this change is `callup-shell-v226-settings-draft`.
 
 ## Security audit and hardening (v225)
 

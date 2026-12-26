@@ -1,4 +1,4 @@
-// Bot 6 — truck profile, hazard pins and alternative route switching.
+// Bot 7 — truck profile, hazard pins and alternative route switching.
 // Routing, Overpass and elevation calls are mocked. No live routers.
 import assert from "node:assert/strict";
 import {
@@ -72,7 +72,7 @@ async function mockRouters(page) {
   await page.route("**/router.hereapi.com/**", route => route.abort());
 }
 
-export async function runBot6({ browser, origin, env }) {
+export async function runBot7({ browser, origin, env }) {
   await seedCompany(env, {
     companyId: COMPANY,
     region: "AU",

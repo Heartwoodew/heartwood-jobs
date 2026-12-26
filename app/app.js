@@ -311,7 +311,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v226-truck-hazard-routing";
+let SHELL_VERSION = "callup-shell-v227-truck-hazard-routing";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -2143,6 +2143,24 @@ function renderSignup(friendCode = "", regionOverride = "") {
     }
   };
 }
+const SETTINGS_DRAFT_FIELDS = ["name", "legalName", "abn", "taxRate", "street", "suburb", "state", "postcode", "phone", "email", "accountsEmail", "hubdocAddress", "signoff", "jobPrefix", "accountsName"];
+function readSettingsDraft(form, regionOverride = "") {
+  const kept = {};
+  if (!form) return kept;
+  for (const field of SETTINGS_DRAFT_FIELDS) {
+    if (form[field]) kept[field] = form[field].value;
+  }
+  const region = regionOverride || ((form.querySelector("input[name=region]:checked") || {}).value) || "";
+  if (region) kept.region = region === "US" ? "US" : "AU";
+  return kept;
+}
+function settingsFormBusy() {
+  const form = document.getElementById("orgform");
+  if (!form) return false;
+  const active = document.activeElement;
+  if (active && active.closest && active.closest("#orgform")) return true;
+  return !!ui.settingsDraft;
+}
 function settingsOrgForView() {
   const org = orgSettings();
   const draft = ui.settingsDraft;
@@ -2363,12 +2381,15 @@ function bindSettings(A) {
   }
   bindLogoRemove();
   loadOrgLogos(A);
+  const rememberSettingsDraft = ev => {
+    if (ev && ev.target && ev.target.name === "region") return;
+    ui.settingsDraft = readSettingsDraft(form);
+  };
+  form.addEventListener("input", rememberSettingsDraft);
+  form.addEventListener("change", rememberSettingsDraft);
   form.querySelectorAll("input[name=region]").forEach(el => {
     el.addEventListener("change", () => {
-      const kept = {};
-      for (const field of ["name", "legalName", "abn", "taxRate", "street", "suburb", "state", "postcode", "phone", "email", "accountsEmail", "hubdocAddress", "signoff", "jobPrefix", "accountsName"]) {
-        if (form[field]) kept[field] = form[field].value;
-      }
+      const kept = readSettingsDraft(form, el.value);
       const next = el.value === "US" ? "US" : "AU";
       if ((next === "AU" && String(kept.state || "").length !== 3) || (next === "US" && String(kept.state || "").length !== 2)) kept.state = "";
       if (next === "US" && (kept.taxRate == null || kept.taxRate === "")) kept.taxRate = "0";
@@ -9298,6 +9319,9 @@ function renderAdmin() {
   if (ui.myJobs) return renderOperator();
   if ($("#dlg").open) return;          // don't redraw under an open job card
   const force = ui.forceRender; ui.forceRender = false;
+  // Jobs, client-error and other snapshots redraw the office shell. Keep typed
+  // company details until Save, the same way leave and claims keep an open form.
+  if (!force && ui.view === "settings" && settingsFormBusy()) return;
   if (ui.view === "crew" && !canSeeCrewMap(me)) ui.view = "home";
   if ((ui.view === "eye" || ui.view === "inspect") && !canOpenGodsEye(me)) ui.view = "home";
   if (ui.view === "eye" && !force && document.getElementById("eyemap")) { paintGodsEye(); return; }

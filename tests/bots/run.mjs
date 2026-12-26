@@ -11,7 +11,8 @@ import { runBot2 } from "./bot2-us-region.mjs";
 import { runBot3 } from "./bot3-crew-mobile.mjs";
 import { runBot4 } from "./bot4-safety-timesheets.mjs";
 import { runBot5 } from "./bot5-price-security.mjs";
-import { runBot6 } from "./bot6-truck-hazard.mjs";
+import { runBot6 } from "./bot6-new-user.mjs";
+import { runBot7 } from "./bot7-truck-hazard.mjs";
 
 const BOTS = {
   bot1: { name: "Bot 1 — AU Office Admin & Dispatch", run: runBot1 },
@@ -19,14 +20,15 @@ const BOTS = {
   bot3: { name: "Bot 3 — Field Crew Operator", run: runBot3 },
   bot4: { name: "Bot 4 — Safety, Compliance & Timesheets", run: runBot4 },
   bot5: { name: "Bot 5 — Price isolation, security, edge cases", run: runBot5 },
-  bot6: { name: "Bot 6 — Truck hazard routing", run: runBot6 },
+  bot6: { name: "Bot 6 — New-user signup, onboarding, first job", run: runBot6 },
+  bot7: { name: "Bot 7 — Truck hazard routing", run: runBot7 },
 };
 
 const which = (process.argv[2] || "all").toLowerCase();
 const selected = which === "all" ? Object.keys(BOTS) : [which.replace(/^test:/, "")];
 for (const id of selected) {
   if (!BOTS[id]) {
-    console.error("Unknown bot. Use bot1, bot2, bot3, bot4, bot5, bot6, or all.");
+    console.error("Unknown bot. Use bot1, bot2, bot3, bot4, bot5, bot6, bot7, or all.");
     process.exit(2);
   }
 }
