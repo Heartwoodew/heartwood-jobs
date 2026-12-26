@@ -54,6 +54,11 @@ import { installRouteOrder, orderJobsForRun, runSheetId, geoPatch, geocodeAddres
 import {
   bestRouteHtml, canPlanRoute, crewRoute, decorateGaps, fetchRoadCosts, fetchRoadLine, jobsForRoute, placeTip, planDayRoute, rankDumpSites, stopFromJob, straightLeg, wasteForGap,
 } from "./features/best-route.js";
+import { hazardPopupHtml, hazardRouteHtml, planHazardRoutes, rankAlternativeRoutes } from "./features/hazard-routing.js";
+import {
+  isHeavyVehicle, loadRoutingConfig, loadVehicleProfile, profileFromPreset, readVehicleForm,
+  saveRoutingConfig, saveVehicleProfile, vehicleProfileFormHtml,
+} from "./features/vehicle-profile.js";
 import { DUMP_NAME_HINTS, WASTE_TYPES, cleanDumpSite, dumpSiteFromDoc, importDumpSites, wasteLabel } from "./features/dump-sites.js";
 import { dumpedWeightChipHtml, dumpedWeightDetailHtml, receiptShowsWeight, receiptWeightUnread } from "./features/dump-weight.js";
 import {
@@ -306,7 +311,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v226-settings-draft";
+let SHELL_VERSION = "callup-shell-v227-truck-hazard-routing";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -2301,6 +2306,7 @@ function bindSettings(A) {
   };
   const dispatchForm = A.querySelector("#dispatchform");
   if (dispatchForm) dispatchForm.onsubmit = ev => { ev.preventDefault(); saveDispatchForm(dispatchForm); };
+  bindRoutingSettings(A);
   const civilForm = A.querySelector("#civilform");
   if (civilForm) civilForm.onsubmit = async ev => {
     ev.preventDefault();
@@ -3135,7 +3141,7 @@ function openBestRoute(date) {
   if (!canPlanRoute(me)) return;
   closeBestRoute();
   const locked = crewRoute(me);
-  ui.best = { date, person: locked ? (me.uid || "self") : (ui.staffF || "all"), locked, returnToBase: false, tips: [], busy: true, error: "" };
+  ui.best = { date, person: locked ? (me.uid || "self") : (ui.staffF || "all"), locked, returnToBase: false, tips: [], busy: true, error: "", routePref: "easiest" };
   const ov = document.createElement("div");
   ov.id = "bestov";
   ov.className = "route-ov";
@@ -3184,6 +3190,8 @@ function paintBestRoute() {
     canEditSites: !!(me && me.role === "admin"),
     hints: DUMP_NAME_HINTS,
     wasteTypes: WASTE_TYPES,
+    vehicleHtml: vehicleProfileFormHtml(state.vehicle || loadVehicleProfile(myCompanyId(), orgSettings().region), { region: orgSettings().region, idPrefix: "bestveh" }),
+    hazardHtml: state.hazard ? hazardRouteHtml(state.hazard, { region: orgSettings().region, selectedId: state.hazardRouteId || state.hazard.selectedId, preference: state.routePref || "easiest" }) : "",
   });
   bindBestSheet(ov);
   if (!state.busy) drawBestMap(plan);
@@ -3206,6 +3214,72 @@ function bindBestSheet(ov) {
   ov.querySelectorAll("[data-dump-remove]").forEach(btn => { btn.onclick = () => removeDumpSite(btn.dataset.dumpRemove); });
   const form = ov.querySelector("#bestnewsite");
   if (form) form.onsubmit = ev => { ev.preventDefault(); saveDumpSite(form); };
+  bindBestVehicle(ov);
+}
+function bindBestVehicle(ov) {
+  const box = ov.querySelector("#bestvehform");
+  if (!box || !ui.best) return;
+  const apply = () => {
+    const region = orgSettings().region;
+    const preset = (box.querySelector("[name=presetId]") || {}).value || "ute";
+    const profile = preset !== "custom" ? profileFromPreset(preset, region) : readVehicleForm(box, region);
+    ui.best.vehicle = saveVehicleProfile(profile, myCompanyId());
+    runBestRoute();
+  };
+  const preset = box.querySelector("[name=presetId]");
+  if (preset) preset.onchange = apply;
+  box.querySelectorAll("input").forEach(input => {
+    input.onchange = () => {
+      const region = orgSettings().region;
+      const next = readVehicleForm(box, region);
+      next.custom = true;
+      next.presetId = "custom";
+      ui.best.vehicle = saveVehicleProfile(next, myCompanyId());
+      runBestRoute();
+    };
+  });
+  ov.querySelectorAll("[data-hazard-route]").forEach(btn => {
+    btn.onclick = () => {
+      if (!ui.best || !ui.best.hazard) return;
+      ui.best.hazardRouteId = btn.dataset.hazardRoute;
+      const chosen = (ui.best.hazard.routes || []).find(row => row.id === ui.best.hazardRouteId);
+      if (chosen && ui.best.plan) ui.best.plan = { ...ui.best.plan, line: chosen.line };
+      paintBestRoute();
+    };
+  });
+  ov.querySelectorAll("[data-route-pref]").forEach(btn => {
+    btn.onclick = () => {
+      if (!ui.best || !ui.best.hazard) return;
+      const preference = btn.dataset.routePref === "fastest" ? "fastest" : "easiest";
+      ui.best.routePref = preference;
+      const ranked = rankAlternativeRoutes(ui.best.hazard.routes || [], { preference, vehicle: ui.best.vehicle });
+      ui.best.hazard = { ...ui.best.hazard, preference, routes: ranked, selectedId: ranked[0] ? ranked[0].id : "" };
+      ui.best.hazardRouteId = ui.best.hazard.selectedId;
+      const chosen = ranked[0];
+      if (chosen && ui.best.plan) ui.best.plan = { ...ui.best.plan, line: chosen.line };
+      paintBestRoute();
+    };
+  });
+}
+function bindRoutingSettings(root) {
+  const form = root && root.querySelector("#routeform");
+  if (!form) return;
+  const preset = form.querySelector("[name=presetId]");
+  if (preset) preset.onchange = () => {
+    const region = orgSettings().region;
+    if (preset.value !== "custom") saveVehicleProfile(profileFromPreset(preset.value, region), myCompanyId());
+  };
+  form.onsubmit = ev => {
+    ev.preventDefault();
+    if (!me || me.role !== "admin") { toast("An admin saves the company truck routing default."); return; }
+    const region = orgSettings().region;
+    saveRoutingConfig({
+      routingProvider: form.routingProvider ? form.routingProvider.value : "osm",
+      hereApiKey: form.hereApiKey ? form.hereApiKey.value : "",
+    });
+    saveVehicleProfile(readVehicleForm(form, region), myCompanyId());
+    toast("Truck routing saved on this device");
+  };
 }
 function addBestTip(ov) {
   const plan = ui.best && ui.best.plan;
@@ -3352,12 +3426,37 @@ async function runBestRoute() {
   state.estimate = road.estimate !== false;
   state.lineEstimate = false;
   const draft = planDayRoute({ stops, base, returnToBase: state.returnToBase && !!base, tips, cost: road.cost ? pay : null, estimate: state.estimate });
+  const vehicle = state.vehicle || loadVehicleProfile(myCompanyId(), orgSettings().region);
+  state.vehicle = vehicle;
+  const roadProfile = isHeavyVehicle(vehicle) ? "driving-hgv" : "driving-car";
   if (!state.estimate && draft.sequence.length > 1) {
-    line = await fetchRoadLine(draft.sequence, { proxy });
+    line = await fetchRoadLine(draft.sequence, { proxy, profile: roadProfile });
     if (token !== ui.bestToken) return;
     if (!line) state.lineEstimate = true;
   }
   state.plan = line ? planDayRoute({ stops, base, returnToBase: state.returnToBase && !!base, tips, cost: road.cost ? pay : null, estimate: state.estimate, line }) : draft;
+  if (state.plan && state.plan.sequence && state.plan.sequence.length > 1) {
+    try {
+      state.hazard = await planHazardRoutes({
+        points: state.plan.sequence,
+        vehicle,
+        existingLine: state.plan.line,
+        proxy,
+        region: orgSettings().region,
+        config: loadRoutingConfig(),
+        preference: state.routePref || "easiest",
+      });
+      if (token !== ui.bestToken) return;
+      const chosen = (state.hazard.routes || []).find(row => row.id === (state.hazardRouteId || state.hazard.selectedId)) || (state.hazard.routes || [])[0];
+      if (chosen && chosen.line && chosen.line.length > 1) {
+        state.hazardRouteId = chosen.id;
+        state.plan = { ...state.plan, line: chosen.line };
+        state.lineEstimate = false;
+      }
+    } catch {
+      state.hazard = null;
+    }
+  }
   const pool = [...(base ? [{ ...base, id: "base" }] : []), ...stops, ...tips, ...sites];
   state.pay = road.cost ? pay : (a, b) => straightLeg(pool.find(p => p.id === rootStopId(a)), pool.find(p => p.id === rootStopId(b)));
   state.skipped = skipped;
@@ -3384,7 +3483,9 @@ async function drawBestMap(plan) {
   catch { return; }
   if (token !== ui.bestMapToken || !el.isConnected) return;
   if (ui.bestMap) { try { ui.bestMap.remove(); } catch { /* gone */ } ui.bestMap = null; }
-  const map = L.map(el);
+  let map;
+  try { map = L.map(el); }
+  catch { return; }
   ui.bestMap = map;
   ui.bestQld = {};
   const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -3405,6 +3506,15 @@ async function drawBestMap(plan) {
   if (plan.line.length > 1) {
     L.polyline(plan.line, { color: estimate ? "#8a5a2b" : "#1f2933", weight: 4, dashArray: estimate ? "7 7" : null }).addTo(map);
   }
+  const hazardPlan = ui.best && ui.best.hazard;
+  const hazardRoute = hazardPlan && (hazardPlan.routes || []).find(row => row.id === (ui.best.hazardRouteId || hazardPlan.selectedId));
+  for (const hazard of (hazardRoute && hazardRoute.hazards) || []) {
+    if (!Number.isFinite(+hazard.lat) || !Number.isFinite(+hazard.lng)) continue;
+    const icon = L.divIcon({ className: "hazard-pin", html: "<span></span>", iconSize: [16, 16], iconAnchor: [8, 8] });
+    const marker = L.marker([hazard.lat, hazard.lng], { icon, title: hazard.title || "Hazard" }).addTo(map);
+    marker.bindPopup(hazardPopupHtml(hazard, orgSettings().region));
+    marker.bindTooltip(hazard.detail || hazard.title || "Hazard");
+  }
   const bounds = [];
   for (const stop of plan.sequence || []) {
     if (!Number.isFinite(+stop.lat) || !Number.isFinite(+stop.lng)) continue;
@@ -3420,9 +3530,14 @@ async function drawBestMap(plan) {
       marker.on("click", () => { if (map._qldIdentifyAt) map._qldIdentifyAt({ lat: stop.lat, lng: stop.lng }); });
     }
   }
-  if (bounds.length > 1) map.fitBounds(bounds, { padding: [28, 28], maxZoom: 14 });
-  else if (bounds.length === 1) map.setView(bounds[0], 14);
-  setTimeout(() => { if (ui.bestMap === map) map.invalidateSize(); }, 60);
+  try {
+    if (bounds.length > 1) map.fitBounds(bounds, { padding: [28, 28], maxZoom: 14 });
+    else if (bounds.length === 1) map.setView(bounds[0], 14);
+  } catch { /* the sheet can close while the map is drawing */ }
+  setTimeout(() => {
+    if (ui.bestMap !== map) return;
+    try { map.invalidateSize(); } catch { /* map already removed */ }
+  }, 60);
 }
 // Floating "Done today" card (dispatch board + job list). Today = Brisbane date of completedAt (fallback: job date when
 // there is no completion stamp). Live via the Done-jobs snapshot. Collapsed state remembered on this device.

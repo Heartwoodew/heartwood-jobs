@@ -3546,6 +3546,41 @@ service cloud.firestore {
       allow delete: if dumpWrite();
     }
 
+    // Company truck profile and routing provider. No prices. HERE keys stay off this document.
+    match /companies/{companyId}/routing/{docId} {
+      function routingRead() {
+        return signedIn() && hasProfile() && companyId == callerCompany() && companyOpen(companyId)
+          && profile().get("removedAt", null) == null
+          && profile().get("role", "") in ["admin", "manager", "supervisor", "operator", "labourer"];
+      }
+      function routingWrite() {
+        return routingRead() && (
+          profile().get("role", "") == "admin"
+          || (companyId == "heartwood" && isAdmin())
+          || platformOwner()
+        );
+      }
+      function routingShape(d) {
+        return docId == "profile"
+          && d.keys().hasOnly(["companyId", "routingProvider", "presetId", "heightM", "lengthM", "widthM", "weightKg", "axleCount", "trailerAttached", "updatedAt", "updatedBy"])
+          && !d.keys().hasAny(["hereApiKey", "orsApiKey", "price", "amount", "cost", "rate"])
+          && d.companyId == companyId
+          && d.routingProvider in ["osm", "here"]
+          && d.presetId is string && d.presetId.size() <= 40
+          && d.heightM is number && d.heightM >= 1 && d.heightM <= 6.5
+          && d.lengthM is number && d.lengthM >= 2 && d.lengthM <= 40
+          && d.widthM is number && d.widthM >= 1.2 && d.widthM <= 4.5
+          && d.weightKg is number && d.weightKg >= 500 && d.weightKg <= 120000
+          && d.axleCount is int && d.axleCount >= 2 && d.axleCount <= 12
+          && d.trailerAttached is bool
+          && d.updatedBy == request.auth.uid
+          && d.updatedAt == request.time;
+      }
+      allow get, list: if routingRead();
+      allow create, update: if routingWrite() && routingShape(docData());
+      allow delete: if routingWrite();
+    }
+
     // A pre-quote site check, or the notes behind a job's site-check PDF.
     // Office only. No prices. Crew read the PDF on the job when it is marked crew.
     match /companies/{companyId}/siteChecks/{checkId} {

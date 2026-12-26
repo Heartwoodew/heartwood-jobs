@@ -128,7 +128,7 @@ test("photo thumbnails show Saved, and office Ready to invoice stays office-only
   assert.match(app, /readyToInvoiceHtml/);
   assert.match(app, /Access notes/);
   assert.match(css, /\.next-stop/);
-  assert.match(sw, /callup-shell-v226-settings-draft/);
+  assert.match(sw, /callup-shell-v227-truck-hazard-routing/);
   assert.match(sw, /features\/ux-crew\.js/);
   assert.match(sw, /features\/ux-dispatch\.js/);
 });

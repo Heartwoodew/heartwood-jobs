@@ -18,8 +18,12 @@
 
 export const routeConfig = {
   provider: "osrm",
+  routingProvider: "osm",
   orsApiKey: "",
+  hereApiKey: "",
   nominatimUrl: "https://nominatim.openstreetmap.org/search",
   osrmUrl: "https://router.project-osrm.org",
   orsUrl: "https://api.heigit.org/openrouteservice",
+  overpassUrl: "https://overpass-api.de/api/interpreter",
+  hereUrl: "https://router.hereapi.com/v8/routes",
 };

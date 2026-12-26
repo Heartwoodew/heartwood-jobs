@@ -51,11 +51,12 @@ test("production rules are a smaller scope tree than the file that 503s", () => 
   // clockOnReminders has no client match. Firestore denies it, and a deny match would widen the scope tree.
   // Job cleanup adds cleanupExports, jobCleanupLog and jobCleanupArchive.
   // dumpSites is the company tip-site list for best route.
+  // routing/profile is the company truck and trailer default. It stores no HERE key and no price.
   // siteChecks is the pre-quote site inspect record.
   // The receipt weight correction is a second receipts match so the read path stays under the expression limit.
   // foreman is one more match. Roster people and diary days are nested under it,
   // so they add no root functions. 8200 is still under a third of the 22879 ruleset that 503s.
-  assert.equal(after.matches, BEFORE.matches + 16);
+  assert.equal(after.matches, BEFORE.matches + 17);
   assert.equal(after.maxMatchNesting, BEFORE.maxMatchNesting);
   // Shared helpers live on the database match so each copy is compiled once.
   // Identical live-location, servicing and cleanup helpers were hoisted so the

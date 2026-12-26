@@ -416,11 +416,12 @@ function lineFromGeoJson(data) {
 export async function fetchRoadLine(points, options = {}) {
   const list = points || [];
   const proxy = options.proxy;
+  const profile = options.profile === "driving-hgv" ? "driving-hgv" : "driving-car";
   if (typeof proxy !== "function" || list.length < 2 || list.length > MAX_ROUTE_LOCATIONS) return null;
   try {
     const data = await proxy({
       kind: "directions",
-      profile: "driving-car",
+      profile,
       coordinates: list.map(p => [p.lng, p.lat]),
     });
     return lineFromGeoJson(data);
@@ -652,10 +653,12 @@ export function bestRouteHtml(view) {
       ${v.locked ? `<p class="route-note">Your jobs for this day.</p>` : `<label>Who<select id="bestwho">${people.map(p => `<option value="${esc(p.id)}"${p.id === v.person ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>`}
       <label class="ck route-return"><input type="checkbox" id="bestreturn"${v.returnToBase ? " checked" : ""}${v.hasBase ? "" : " disabled"}> Finish at the base</label>
     </div>`;
+  if (v.vehicleHtml) html += v.vehicleHtml;
   if (v.baseHint) html += `<p class="route-warn">${esc(v.baseHint)}</p>`;
   if (v.error) html += `<p class="route-error">${esc(v.error)}</p>`;
   if (v.busy) html += `<p class="route-note">Working out the drive…</p>`;
   html += `<div id="bestmap" class="best-map" role="region" aria-label="Best route map"></div>`;
+  if (v.hazardHtml) html += v.hazardHtml;
   if (v.estimate) html += `<p class="route-warn">${esc(ESTIMATE_NOTE)}</p>`;
   else if (v.lineEstimate) html += `<p class="route-warn">Drive times are from OpenRouteService. The line on the map is straight because the road shape did not load. ${esc(ORS_CREDIT)}</p>`;
   else html += `<p class="route-note">${esc(ORS_CREDIT)}</p>`;
