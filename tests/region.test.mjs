@@ -269,7 +269,7 @@ test("US tax, dates, phones, units and public quotes drop hardcoded GST", () => 
 
 test("the shell caches the region module and the rules accept AU or US", () => {
   const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v227-truck-hazard-routing/);
+  assert.match(sw, /callup-shell-v228-launch-first-5/);
   assert.match(sw, /features\/region\.js/);
   const rules = readFileSync(new URL("../cloud/firestore.production.rules", import.meta.url), "utf8");
   assert.match(rules, /data.region == "AU" \|\| data.region == "US"/);

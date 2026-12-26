@@ -9,6 +9,7 @@ import { inputAttrs } from "./autofill.js";
 import { LOGO_ACCEPT, acceptLogoValue, isLogoStoragePath } from "./company-logo.js";
 import { signupTradesHtml, tradeSettingsHtml } from "./trades.js";
 import { referralLink } from "./referral.js";
+import { LAUNCH_PROMO_LABEL, companyLaunchPromo, launchPromoSignupCopy } from "./launch-promo.js";
 import { friendInviteExpiresAt, friendInviteState, friendMailLabel } from "./friend-invites.js";
 
 const jobPrefixHint = org => derivedJobPrefix(org && org.name);
@@ -89,15 +90,17 @@ export function signupRegionFromLocation(search, timeZone) {
   return guessSignupRegion({ search, timeZone });
 }
 
-export function signupFormHtml({ friend = false, region } = {}) {
+export function signupFormHtml({ friend = false, region, launchPromo } = {}) {
   const picked = companyRegion({ region: region || (typeof location !== "undefined" ? guessSignupRegion({ search: location.search }) : "AU") });
+  const promo = friend ? { open: false, banner: "", trialLine: "", cardLine: "" } : launchPromoSignupCopy(launchPromo);
   return `<form id="signup" class="card login signup" novalidate>
     <div class="login-brand"><div class="wordmark" aria-label="${esc(PRODUCT_NAME)}">Call<span>Up</span></div>
       <p class="orgline">${friend ? "Friend trial" : "New company"}</p></div>
     <h2>${friend ? "Start your friend trial" : "Create your company"}</h2>
+    ${!friend && promo.open ? `<p class="launch-promo" id="launchpromo" role="status">${esc(promo.banner)}</p>` : ""}
     <p class="sub">${friend
       ? "You become the admin of your own company. Your emails work as usual. This friend trial is not billed."
-      : "You become the admin. Staff join only this company, from an invite. A 14-day trial starts today. Payments are not taken on this screen."}</p>
+      : `You become the admin. Staff join only this company, from an invite. ${promo.trialLine} `}</p>
     <p class="sub">Fields marked <abbr class="req" title="required">*</abbr> are required.</p>
     <p id="signuperr" class="err" role="alert" tabindex="-1"></p>
     <h3>Your login</h3>
@@ -130,7 +133,7 @@ export function signupFormHtml({ friend = false, region } = {}) {
     ${logoFieldHtml({}, { signup: true })}
     ${friend ? "" : `<fieldset class="cardopt">
       <legend>Card details, optional</legend>
-      <p class="sub">You won't be charged until the 14-day trial ends. Skip this and you can add a card later in Settings.</p>
+      <p class="sub">${esc(promo.cardLine)}</p>
       <label class="ck"><input type="checkbox" name="addCard"> Add a card now</label>
     </fieldset>`}
     <button class="big primary" type="submit">Create company</button>
@@ -240,11 +243,18 @@ function billingCard(org, canEdit) {
   const status = (org.billing && org.billing.status) || "not-configured";
   const subscribed = !!(org.billing && org.billing.stripeCustomerId);
   const label = status === "active" ? "Active" : status === "trialing" ? "Trialing" : status === "past_due" ? "Past due" : status === "canceled" ? "Canceled" : "Not set up";
+  const founding = companyLaunchPromo(org);
+  const trialCopy = founding
+    ? (companyRegion(org) === "US"
+      ? `${LAUNCH_PROMO_LABEL}. After that, CallUp is $50 a month including 1 person, plus $5 a month for each extra staff member. Sales tax is added at checkout when it applies.`
+      : `${LAUNCH_PROMO_LABEL}. After that, CallUp is A$50 a month including 1 person, plus A$5 a month for each extra staff member. GST is added at checkout.`)
+    : (companyRegion(org) === "US"
+      ? "The trial is 14 days and does not ask for a card. CallUp is $50 a month including 1 person, plus $5 a month for each extra staff member. Sales tax is added at checkout when it applies."
+      : "The trial is 14 days and does not ask for a card. CallUp is A$50 a month including 1 person, plus A$5 a month for each extra staff member. GST is added at checkout.");
   return `<div class="card" id="billingcard">
     <h2>Billing</h2>
-    <p class="sub">${companyRegion(org) === "US"
-      ? "The trial is 14 days and does not ask for a card. CallUp is $50 a month including 1 person, plus $5 a month for each extra staff member. Sales tax is added at checkout when it applies."
-      : "The trial is 14 days and does not ask for a card. CallUp is A$50 a month including 1 person, plus A$5 a month for each extra staff member. GST is added at checkout."}</p>
+    ${founding ? `<p class="launch-promo" id="foundingcrew" role="status">${esc(LAUNCH_PROMO_LABEL)}</p>` : ""}
+    <p class="sub">${trialCopy}</p>
     <p>Status: <b>${esc(label)}</b></p>
     ${subscribed
       ? `<button type="button" class="primary" id="billportal">Manage billing</button>`

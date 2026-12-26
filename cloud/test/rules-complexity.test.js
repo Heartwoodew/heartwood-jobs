@@ -56,7 +56,8 @@ test("production rules are a smaller scope tree than the file that 503s", () => 
   // The receipt weight correction is a second receipts match so the read path stays under the expression limit.
   // foreman is one more match. Roster people and diary days are nested under it,
   // so they add no root functions. 8200 is still under a third of the 22879 ruleset that 503s.
-  assert.equal(after.matches, BEFORE.matches + 17);
+  // Launch promo adds a public remaining-spots read on promos. Claim records stay on the catch-all deny.
+  assert.equal(after.matches, BEFORE.matches + 18);
   assert.equal(after.maxMatchNesting, BEFORE.maxMatchNesting);
   // Shared helpers live on the database match so each copy is compiled once.
   // Identical live-location, servicing and cleanup helpers were hoisted so the
@@ -67,8 +68,9 @@ test("production rules are a smaller scope tree than the file that 503s", () => 
   // Job cleanup adds three matches (download, log, archive). siteChecks adds one.
   // Receipt weight correction is a second receipts match, which adds one copy of the shared helpers.
   // Foreman records add one match. Roster people and diary days are two nested matches. 8200 is still under a third of the 22879 ruleset that 503s.
-  // 9500 / 120 stay well under the 22879 / 303 ruleset that 503s the compiler.
-  assert.ok(after.scopeWeight < 9500, `scope weight ${after.scopeWeight}`);
+  // 9600 / 120 stay well under the 22879 / 303 ruleset that 503s the compiler.
+  // The launch promo remaining-spots read adds one public match.
+  assert.ok(after.scopeWeight < 9600, `scope weight ${after.scopeWeight}`);
   assert.ok(after.maxFunctionsVisible < 120, `widest scope sees ${after.maxFunctionsVisible}`);
   assert.ok(after.maxCallDepth < BEFORE.maxCallDepth);
   assert.ok(after.bytes < 245000, "rules source must stay under ~245000 bytes");

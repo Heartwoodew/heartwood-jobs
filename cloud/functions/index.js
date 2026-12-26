@@ -74,6 +74,10 @@
  * attachSignupReferral records referredBy at signup. stripeWebhook grants the
  * referrer 2 months free on the referred company's first paid invoice.
  *
+ * Launch promo: claimLaunchPromo gives the first 5 new companies (AU and US
+ * combined) 6 months free. The counter is a Firestore transaction on
+ * promos/launch_first_5. Heartwood, test companies and friend trials are excluded.
+ *
  * supportTicketCreated runs when someone raises a ticket. It pushes the
  * platform owner and emails SUPPORT_TICKET_EMAIL (comma-separated; default
  * admin@callupapp.com.au) through Resend. Mail stays off
@@ -115,7 +119,7 @@ import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/fire
 import { onCall, onRequest, HttpsError } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 import { initializeApp, getApps } from "firebase-admin/app";
-import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { sendFriendInviteEmail, shouldSendFriendInvite } from "./shared/friend-invites.js";
 import { getAuth } from "firebase-admin/auth";
 import { getMessaging } from "firebase-admin/messaging";
@@ -169,6 +173,12 @@ import {
   oldestEarned,
   referralStore,
 } from "./billing/referrals.js";
+import {
+  claimLaunchPromo as saveLaunchPromoClaim,
+  companyLaunchPromo,
+  configuredLaunchCoupon,
+  configuredLaunchPromoCode,
+} from "./billing/launch-promo.js";
 import { deleteCompanyAccountData } from "./owner-company.js";
 import { deletionErrorMessage } from "./billing/owner-company.js";
 import { applyVeoliaReceiptWrite, applyVeoliaReimbursementCreate } from "./receipt-reimburse.js";
@@ -936,6 +946,35 @@ export const attachSignupReferral = onCall(
   },
 );
 
+export const claimLaunchPromo = onCall(
+  { region: INVITE_REGION, invoker: "public", cors: CALLABLE_CORS },
+  async request => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "sign-in");
+    ensureAdmin();
+    const result = await saveLaunchPromoClaim({
+      db: getFirestore(),
+      uid: request.auth.uid,
+      companyId: String(request.data?.companyId || ""),
+      now: Date.now(),
+      timestampFromMillis: ms => Timestamp.fromMillis(ms),
+    });
+    if (!result.ok) {
+      const code = result.code === "unauthenticated" || result.code === "permission-denied" || result.code === "not-found" || result.code === "invalid-argument"
+        ? result.code
+        : "failed-precondition";
+      throw new HttpsError(code, result.reason || "launch-promo-failed");
+    }
+    return {
+      claimed: result.claimed === true,
+      already: result.already === true,
+      slot: result.slot || 0,
+      remaining: result.remaining == null ? null : result.remaining,
+      days: result.days || 0,
+      reason: result.reason || "",
+    };
+  },
+);
+
 export const createBillingCheckout = onCall(
   { region: INVITE_REGION, secrets: STRIPE_KEY_SECRETS },
   async request => {
@@ -963,6 +1002,10 @@ export const createBillingCheckout = onCall(
         referralFor = "";
       }
     }
+    const launchClaimed = !!companyLaunchPromo(ctx.company);
+    const trialEndMs = ctx.company && ctx.company.trialEndsAt
+      ? (typeof ctx.company.trialEndsAt.toMillis === "function" ? ctx.company.trialEndsAt.toMillis() : new Date(ctx.company.trialEndsAt).getTime())
+      : 0;
     const checkoutArgs = {
       uid: request.auth.uid,
       companyId,
@@ -970,17 +1013,19 @@ export const createBillingCheckout = onCall(
       getContext: async () => ctx,
       stripe,
       prices: currentPrices(),
-      preserveTrial: request.data?.preserveTrial === true,
+      preserveTrial: request.data?.preserveTrial === true || (launchClaimed && trialEndMs > Date.now()),
       referralCoupon,
       referralFor,
+      launchCoupon: configuredLaunchCoupon(process.env),
+      launchPromoCode: configuredLaunchPromoCode(process.env),
     };
     let result;
     try {
       result = await handleCheckoutCall(checkoutArgs);
     } catch (err) {
-      if (!referralCoupon) throw err;
-      console.warn("referral discount skipped", err && err.message);
-      result = await handleCheckoutCall({ ...checkoutArgs, referralCoupon: "", referralFor: "" });
+      if (!referralCoupon && !checkoutArgs.launchCoupon && !checkoutArgs.launchPromoCode) throw err;
+      console.warn("checkout discount skipped", err && err.message);
+      result = await handleCheckoutCall({ ...checkoutArgs, referralCoupon: "", referralFor: "", launchCoupon: "", launchPromoCode: "" });
     }
     if (!result.ok) billingFailure(result);
     return { url: result.url };

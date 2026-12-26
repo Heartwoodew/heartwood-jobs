@@ -293,7 +293,7 @@ test("CSP, shell and routing config stay key-free and allow Overpass and HERE", 
     assert.doesNotMatch(src, /unsafe-eval/);
     assert.match(src, /object-src 'none'/);
   }
-  assert.match(sw, /callup-shell-v227-truck-hazard-routing/);
+  assert.match(sw, /callup-shell-v228-launch-first-5/);
   assert.match(sw, /features\/hazard-routing\.js/);
   assert.match(sw, /features\/vehicle-profile\.js/);
   assert.match(cfg, /hereApiKey: ""/);

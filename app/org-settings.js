@@ -86,6 +86,13 @@ export function setActiveCompany(company) {
     taxRate: taxPercentOf(company),
     isTest: company.isTest === true,
     plan: typeof company.plan === "string" ? company.plan : "",
+    trialEndsAt: company.trialEndsAt || null,
+    launchPromo: company.launchPromo && typeof company.launchPromo === "object" ? {
+      id: typeof company.launchPromo.id === "string" ? company.launchPromo.id : "",
+      slot: Number(company.launchPromo.slot) || 0,
+      days: Number(company.launchPromo.days) || 0,
+      label: typeof company.launchPromo.label === "string" ? company.launchPromo.label : "",
+    } : null,
     billing: billing ? {
       provider: billing.provider === "stripe" ? "stripe" : null,
       status: ["active", "trialing", "past_due", "canceled", "not-configured"].includes(billing.status) ? billing.status : "not-configured",
