@@ -39,6 +39,7 @@ test("phone SWMS sign-off, admin list, and signed PDF", async () => {
     const remind = await openPage(chrome.port, base + "?role=operator");
     await remind.page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await waitReady(remind.page, 12000);
+    await evalJson(remind.page, "document.querySelector('.todo-sum')?.setAttribute('open','')");
     const banner = await evalJson(remind.page, "document.querySelector('.swremind')?.innerText || ''");
     assert.match(banner, /SWMS need/);
     assert.match(banner, /due soon/);

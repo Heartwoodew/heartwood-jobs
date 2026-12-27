@@ -248,6 +248,10 @@ test("US tax, dates, phones, units and public quotes drop hardcoded GST", () => 
   assert.ok(defaultMapCenter("US").lat > 24 && defaultMapCenter("US").lng < -66);
   assert.equal(qldMapsEnabled("AU"), true);
   assert.equal(qldMapsEnabled("US"), false);
+  const app = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
+  assert.match(app, /function confirmUsJobPin/);
+  assert.match(app, /if \(qldMapsEnabled\(\)\) confirmQldJob\(savedId, data\.address\)/);
+  assert.match(app, /else confirmUsJobPin\(savedId, data\.address\)/);
   assert.match(displayMeter(10000, "km", "US"), /mi/);
   assert.equal(formatEin("123456789"), "12-3456789");
   assert.equal(taxPercentOf({}, "US"), 0);
@@ -274,7 +278,7 @@ test("US tax, dates, phones, units and public quotes drop hardcoded GST", () => 
 
 test("the shell caches the region module and the rules accept AU or US", () => {
   const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v229-code-clean/);
+  assert.match(sw, /callup-shell-v230-us-pin-leaflet/);
   assert.match(sw, /features\/region\.js/);
   const rules = readFileSync(new URL("../cloud/firestore.production.rules", import.meta.url), "utf8");
   assert.match(rules, /data.region == "AU" \|\| data.region == "US"/);

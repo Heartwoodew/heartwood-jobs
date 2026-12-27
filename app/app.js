@@ -311,7 +311,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v229-code-clean";
+let SHELL_VERSION = "callup-shell-v230-us-pin-leaflet";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -1098,6 +1098,7 @@ async function bootSignedIn(user) {
   ui.ownReceipts = [];
   ui.jobReceiptRows = [];
   queueStartup(() => {
+    if (!me) return;
     if (myCompanyId() !== "heartwood" && (me.role === "admin" || me.role === "manager" || me.role === "supervisor")) loadClients().catch(() => {});
     else if (myCompanyId() === "heartwood") loadClients().catch(() => {});
     loadEmailRecipients();
@@ -4697,6 +4698,7 @@ function watchPrestartNotices() {
       }
     }
     ui.prestartNotices = next;
+    if (!me) return;
     if (me.role === "admin" && !ui.myJobs) return;
     if (!ui.opSel && (ui.opTab || "today") === "today") renderOperator();
   }, () => { ui.prestartNotices = []; });
@@ -5000,6 +5002,7 @@ function watchLocationNotice() {
   ui.locationNoticeUnsub = onSnapshot(doc(db, "users", me.uid, "locationNotices", "current"), snap => {
     const data = snap.exists() ? (snap.data() || null) : null;
     ui.locationNotice = data && data.companyId === companyId ? data : null;
+    if (!me) return;
     if (me.role === "admin" && !ui.myJobs) {
       if (ui.view === "home" || ui.view === "timesheet") renderAdmin();
       return;
@@ -6333,6 +6336,24 @@ function bindQldPanel(form, job) {
   if (btn) btn.onclick = () => { runCheck(); };
   if (!point && job && String(job.address || "").trim()) runCheck();
 }
+function confirmUsJobPin(id, address) {
+  // US companies skip QLD Globe. Best route and the crew map still need a stored pin.
+  if (!id || !deviceOnline() || qldMapsEnabled()) return;
+  geocodeForQld(address).then(hit => {
+    if (!hit || !Number.isFinite(+hit.lat) || !Number.isFinite(+hit.lng)) return;
+    const wanted = String(address || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const row = (jobs || []).find(j => j.id === id);
+    if (row && String(row.address || "").replace(/\s+/g, " ").trim().toLowerCase() !== wanted) return;
+    const geo = row && row.geo;
+    const query = geo ? String(geo.query || "").replace(/\s+/g, " ").trim().toLowerCase() : "";
+    if (geo && query === wanted && (geo.source === "manual" || geo.source === "nominatim")) return;
+    const patch = geoPatch(address, { ...hit, source: hit.source || "nominatim" });
+    return updateDoc(doc(db, "jobs", id), patch).then(() => {
+      const live = (jobs || []).find(j => j.id === id);
+      if (live && String(live.address || "").replace(/\s+/g, " ").trim().toLowerCase() === wanted) live.geo = patch.geo;
+    });
+  }).catch(err => { console.warn("us pin", err && (err.message || err)); });
+}
 function confirmQldJob(id, address) {
   if (!id || !deviceOnline() || !qldMapsEnabled()) return;
   resolveSite(address, { fetch: qldFetch }).then(result => {
@@ -7125,8 +7146,8 @@ function crewPersonIcon(L, dot, muted) {
   const kind = dot === "off" || dot === "stale" ? dot : "live";
   return L.divIcon({ className: "crew-pin" + (muted ? " muted" : ""), html: `<span class="${kind}"></span>`, iconSize: [18, 18], iconAnchor: [9, 9] });
 }
-const LEAFLET_CSS = ["vendor/leaflet/leaflet.css", "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"];
-const LEAFLET_JS = ["vendor/leaflet/leaflet.js", "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"];
+const LEAFLET_CSS = ["vendor/leaflet/leaflet.css"];
+const LEAFLET_JS = ["vendor/leaflet/leaflet.js"];
 let leafletPromise = null;
 function loadAsset(tag, src, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -8268,6 +8289,7 @@ function watchCivilMode() {
   ui.civilUnsub = onSnapshot(doc(db, "companies", companyId, "foreman", "settings"), snap => {
     ui.civilForeman = readCivilEnabled(docData(snap));
     if (ui.civilForeman) watchForemanRecords();
+    if (!me) return;
     if (me.role === "admin" && !ui.myJobs) renderAdmin();
     else renderOperator();
   }, () => { ui.civilForeman = false; });
@@ -10281,7 +10303,10 @@ function editJob(j) {
       d.close(); toast(r.queued ? "Saved on this phone. It uploads when you have signal." : "Saved"); refreshAfterImport();
       const savedId = (j && j.id) || (newRef && newRef.id);
       if (!r.queued) rememberSeries(savedId, data, repeat).catch(() => {});
-      if (!r.queued && qldOfficeUser(me) && !qldPick && shouldAutoVerify(j, data.address)) confirmQldJob(savedId, data.address);
+      if (!r.queued && qldOfficeUser(me) && !qldPick && shouldAutoVerify(j, data.address)) {
+        if (qldMapsEnabled()) confirmQldJob(savedId, data.address);
+        else confirmUsJobPin(savedId, data.address);
+      }
       queueDispatchPersist([...(jobs || []).filter(x => x.id !== savedId), { ...j, ...data, id: savedId }], [data.date, j && j.date].filter(Boolean));
       if (!data.date && !r.queued) location.reload();
     } catch (e) { $("#ferr").textContent = e.message; }
@@ -13286,6 +13311,7 @@ function swmsSub() {          // my signatures (everyone); all signatures (admin
 function swmsRefresh() {
   const ov = document.querySelector(".incdlg.swov"); if (ov) { const hold = ov.querySelector(".swlistwrap"); if (hold) hold.outerHTML = swmsList(ov.dataset.job || ""); return; }
   if (document.querySelector(".incdlg")) return;
+  if (!me) return;
   if (me.role === "admin" && !ui.myJobs) { if (ui.view === "swms" || ui.view === "home") renderAdmin(); } else if (!ui.opSel && (ui.opTab || "today") === "today") renderOperator();
 }
 const swFlag = s => s.k === "ok" ? "✔ " + swD(s.exp) : s.k === "due" ? "⏳ Due " + swD(s.exp) : s.k === "none" ? "✖ Not signed" : "✖ " + (s.k === "old" ? "Old version" : "Expired " + swD(s.exp));

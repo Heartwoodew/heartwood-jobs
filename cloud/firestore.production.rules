@@ -115,7 +115,13 @@ service cloud.firestore {
       return row != null && row.isTest == true && row.status == "active" ? id : "";
     }
     function callerCompany() {
-      let session = sessionCompany();
+      // Only the verified platform-owner email can open a test company. Everyone else
+      // skips that lookup so Heartwood admin writes stay under the 1000-expression cap.
+      let session = signedIn()
+        && "email" in request.auth.token
+        && request.auth.token.email == "alex@heartwoodew.com"
+        ? sessionCompany()
+        : "";
       return session != "" ? session
         : (isAlex() || isPatrick())
         ? "heartwood"
@@ -868,14 +874,17 @@ service cloud.firestore {
           && removalKeySame("removedCompanyName") && removalKeySame("restoredAt") && removalKeySame("restoredBy");
       }
       function staffEditOk(uid) {
-        return signedIn() && request.auth.uid != uid && hasProfile()
+        // Cheap field check first. A Heartwood admin renaming staff must not spend the
+        // 1000-expression budget on this manager/admin title path.
+        return signedIn() && request.auth.uid != uid
+          && docData().diff(prevData()).affectedKeys().hasOnly(["jobTitle", "jobTitleId", "skills"])
+          && hasProfile()
           && (profile().get("role", "") == "admin" || (profile().get("role", "") == "manager" && prevData().get("role", "") != "admin"))
           && callerCompany() != ""
           && docCompany(prevData()) == callerCompany()
           && docCompany(docData()) == callerCompany()
           && docData().get("role", "") == prevData().get("role", "")
           && lockedProfileOk(uid)
-          && docData().diff(prevData()).affectedKeys().hasOnly(["jobTitle", "jobTitleId", "skills"])
           && docData().get("jobTitle", "") is string
           && docData().get("jobTitle", "").size() <= 80
           && docData().get("jobTitleId", "") is string

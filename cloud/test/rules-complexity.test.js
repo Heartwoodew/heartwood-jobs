@@ -84,4 +84,8 @@ test("money and crew privacy text is unchanged", () => {
   assert.match(rules, /\["status", "log", "loads", "startedAt", "completedAt", "completedBy", "completedByName",\s*"photos", "photosEmailedAt", "photosEmailedCount", "emailsSent", "updatedAt", "updatedBy", "jobberComplete"\]/);
   assert.match(rules, /function companyOpen\(companyId\)/);
   assert.match(rules, /return companyId == "heartwood" \|\| companyNotPaused\(companyId\)/);
+  // Invited Heartwood admins rename staff through isAdmin(). The title-edit path
+  // must reject a name change before it spends the 1000-expression budget.
+  assert.match(rules, /docData\(\)\.diff\(prevData\(\)\)\.affectedKeys\(\)\.hasOnly\(\["jobTitle", "jobTitleId", "skills"\]\)/);
+  assert.match(rules, /request\.auth\.token\.email == "alex@heartwoodew.com"/);
 });

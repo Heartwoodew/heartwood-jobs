@@ -179,6 +179,8 @@ test("the app bounds boot, shows the recovery card, and does not force long poll
   assert.match(APP, /await disableNetwork\(db\)/);
   assert.match(APP, /await enableNetwork\(db\)/);
   assert.match(APP, /bootSignedIn\(auth\.currentUser \|\| null\)/);
+  assert.match(APP, /function swmsRefresh\(\) \{[\s\S]*if \(!me\) return;/);
+  assert.match(APP, /queueStartup\(\(\) => \{\n    if \(!me\) return;/);
   assert.match(APP, /location\.reload\(\)/);
   assert.match(APP, /addEventListener\("online"/);
   assert.match(APP, /visibilitychange/);
@@ -187,7 +189,7 @@ test("the app bounds boot, shows the recovery card, and does not force long poll
   assert.doesNotMatch(APP, /experimentalForceLongPolling/);
   assert.doesNotMatch(APP, /persistentSingleTabManager/);
   assert.match(APP, /return trackRead\(docReads, key, \(\) => getDoc\(ref\), ms, label \|\| key\)/);
-  assert.match(SW, /callup-shell-v229-code-clean/);  assert.match(SW, /features\/boot-guard\.js/);
+  assert.match(SW, /callup-shell-v230-us-pin-leaflet/);  assert.match(SW, /features\/boot-guard\.js/);
   const card = bootStallHtml("profile");
   assert.match(card, /Still connecting…/);
   assert.match(card, /Stuck at: profile/);
