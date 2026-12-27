@@ -168,6 +168,3 @@ export const TOOLBOX_TALKS = [
         stop: 'Stop the machine if someone is in the travel path.',
     },
 ];
-export function talkById(id) {
-    return TOOLBOX_TALKS.find((talk) => talk.id === id);
-}

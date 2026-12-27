@@ -1,7 +1,6 @@
 // Event wiring for Civil Foreman screens. Firestore writes stay in app.js.
 import { searchContent } from "./foreman/search.js";
-import { parseLooseNumber } from "./foreman/number.js";
-import { formatNumber } from "./foreman/number.js";
+import { parseLooseNumber, formatNumber } from "./foreman/number.js";
 import {
   gradeFromInverts, trenchVolumes, padVolumes, limeDose, dewateringEstimate,
   dryDensityFromWet, densityRatio, truckLoads, pitConcrete,

@@ -17,14 +17,6 @@ export function formatNumber(value, maximumFractionDigits = 3) {
         minimumFractionDigits: 0,
     });
 }
-export function formatFixed(value, digits) {
-    if (!Number.isFinite(value))
-        return '—';
-    return value.toLocaleString('en-AU', {
-        maximumFractionDigits: digits,
-        minimumFractionDigits: digits,
-    });
-}
 export function ok(value, warnings = []) {
     return { ok: true, value, warnings };
 }

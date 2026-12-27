@@ -18,16 +18,3 @@ export function recordQuizAnswer(stats, cardId, topic, correct) {
         },
     };
 }
-/** Topics with at least two answers and under 70% correct. */
-export function weakTopics(stats) {
-    return Object.entries(stats.byTopic)
-        .map(([topic, tally]) => {
-        const attempts = tally.correct + tally.wrong;
-        return { topic, attempts, accuracy: attempts === 0 ? 0 : tally.correct / attempts };
-    })
-        .filter((topic) => topic.attempts >= 2 && topic.accuracy < 0.7)
-        .sort((a, b) => a.accuracy - b.accuracy || b.attempts - a.attempts);
-}
-export function quizTotals(stats) {
-    return Object.values(stats.byTopic).reduce((total, tally) => ({ correct: total.correct + tally.correct, wrong: total.wrong + tally.wrong }), { correct: 0, wrong: 0 });
-}

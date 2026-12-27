@@ -60,22 +60,3 @@ export function convert(value, fromId, toId, group) {
     const base = value * from.toBase;
     return base / to.toBase;
 }
-/** Grade conversions. Percent is rise per 100 along the pipe. 1% = 10 mm/m = 1 in 100. */
-export function gradeToPercent(value, from) {
-    if (from === 'percent')
-        return value;
-    if (from === 'mmPerM')
-        return value / 10;
-    if (value === 0)
-        throw new Error('1 in X cannot be zero.');
-    return 100 / value;
-}
-export function percentToGrade(percent, to) {
-    if (to === 'percent')
-        return percent;
-    if (to === 'mmPerM')
-        return percent * 10;
-    if (percent === 0)
-        return null;
-    return 100 / percent;
-}

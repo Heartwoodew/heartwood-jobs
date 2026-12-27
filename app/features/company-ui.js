@@ -85,10 +85,6 @@ function regionChoiceHtml(region, { locked = false } = {}) {
   </fieldset>`;
 }
 
-export function signupRegionFromLocation(search, timeZone) {
-  return guessSignupRegion({ search, timeZone });
-}
-
 export function signupFormHtml({ friend = false, region } = {}) {
   const picked = companyRegion({ region: region || (typeof location !== "undefined" ? guessSignupRegion({ search: location.search }) : "AU") });
   return `<form id="signup" class="card login signup" novalidate>

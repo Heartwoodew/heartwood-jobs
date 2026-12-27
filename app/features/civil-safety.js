@@ -120,18 +120,6 @@ export function sanitizeSwmsDoc(raw) {
   };
 }
 
-export function sanitizeSignon(raw) {
-  const who = raw && raw.who === "subcontractor" ? "subcontractor" : "crew";
-  return {
-    kind: "signon",
-    companyId: text(raw && raw.companyId, 40),
-    swmsId: text(raw && raw.swmsId, 80),
-    uid: text(raw && raw.uid, 128),
-    name: text(raw && raw.name, 80),
-    who,
-  };
-}
-
 export function sanitizePermit(raw) {
   const permitKind = PERMIT_KINDS.some(row => row[0] === raw?.permitKind) ? raw.permitKind : "excavate";
   return {

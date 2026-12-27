@@ -286,10 +286,6 @@ export function chooseTipGap(orderIds, tipId, cost) {
   return best;
 }
 
-function gapKey(tip) {
-  return tip && tip.end ? "end" : tip && tip.afterId;
-}
-
 export function placeTip(existing, orderIds, site, gap) {
   const tips = existing || [];
   if (!site || !site.id) return { ok: false, reason: "Choose a tip site." };
@@ -621,24 +617,6 @@ export function decorateGaps(plan, site, cost) {
   });
   decorated.sort((a, b) => Number(b.best) - Number(a.best) || Number(a.end) - Number(b.end));
   return decorated;
-}
-
-export function previewDetour(plan, site, gap, cost) {
-  if (!plan || !site || !gap) return null;
-  const tipId = "__preview__";
-  const pay = (a, b) => {
-    if (a === tipId) return straightLeg(site, pointById(plan, b));
-    if (b === tipId) return straightLeg(pointById(plan, a), site);
-    return cost ? cost(a, b) : straightLeg(pointById(plan, a), pointById(plan, b));
-  };
-  const add = addedDrive(gap.afterId, tipId, gap.end ? (gap.beforeId || null) : gap.beforeId, pay);
-  if (!add) return null;
-  return { minutes: roundMin(add.seconds), km: round1(add.metres) };
-}
-
-function pointById(plan, id) {
-  if (!id) return null;
-  return (plan.sequence || []).find(p => p.id === id) || null;
 }
 
 function legText(leg) {

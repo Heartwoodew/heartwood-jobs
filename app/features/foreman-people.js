@@ -2,27 +2,12 @@
 // personKind "crew" is an own worker. "subcontractor" is a directory company.
 // No ticket register and no rates. Prices stay off these documents.
 
-const KIND = new Set(["crew", "subcontractor"]);
-
 function text(value, max) {
   return String(value ?? "").replace(/[\r\n\t]+/g, " ").trim().slice(0, max);
 }
 
 export function personKind(row) {
   return row && row.personKind === "subcontractor" ? "subcontractor" : "crew";
-}
-
-export function sanitizeCrewProfile(raw, uid) {
-  return {
-    kind: "crew",
-    companyId: text(raw && raw.companyId, 40),
-    uid: text(uid || (raw && raw.uid), 128),
-    personKind: personKind(raw),
-    emergencyName: text(raw && raw.emergencyName, 80),
-    emergencyPhone: text(raw && raw.emergencyPhone, 40),
-    trade: text(raw && raw.trade, 80),
-    plant: text(raw && raw.plant, 400),
-  };
 }
 
 export function sanitizeDirectory(raw) {
@@ -55,8 +40,4 @@ export function jobsForPerson(jobs, person) {
     const linked = Array.isArray(job.subcontractorIds) && id && job.subcontractorIds.includes(id);
     return assigned || linked;
   });
-}
-
-export function personKindOk(value) {
-  return KIND.has(value);
 }

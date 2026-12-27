@@ -91,14 +91,6 @@ export function showReadyToInvoice(on) {
   return !isCivilForeman(on);
 }
 
-export function clientRequired(on) {
-  return !isCivilForeman(on);
-}
-
-export function showClientPicker(on) {
-  return !isCivilForeman(on);
-}
-
 export function showClientBadges(on) {
   return !isCivilForeman(on);
 }
