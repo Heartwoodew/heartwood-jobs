@@ -4,7 +4,7 @@ Not deployed. Do not run a Firebase deploy from this change. Do not merge it fro
 
 Unused imports, unreachable helpers, two unused Civil Foreman modules (`foreman/dates.js`, `foreman/state.js`), and committed Python bytecode are removed. Live job, pricing, AU/US region, permission, and Firestore rules behaviour is unchanged. Crew still never see prices.
 
-Service worker for this change is `callup-shell-v229-code-clean`.
+Service worker for this change is `callup-shell-v230-us-pin-leaflet`.
 
 ## Truck and trailer hazard routing (v227)
 

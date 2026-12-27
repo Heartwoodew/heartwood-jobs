@@ -218,9 +218,11 @@ test("only the office gets the check panel, and crew stay on the existing direct
   const mapHtml = app.slice(app.indexOf("function jobDetailMapHtml"), app.indexOf("function destroyDetailMap"));
   assert.match(mapHtml, /qldLayerBarHtml\(\)/);
   assert.match(app, /function confirmQldJob/);
+  assert.match(app, /function confirmUsJobPin/);
+  assert.match(app, /confirmUsJobPin\(savedId, data\.address\)/);
   assert.match(app, /shouldAutoVerify\(j, data\.address\)/);
   assert.match(app, /data-qld-layer/);
-  assert.match(sw, /callup-shell-v229-code-clean/);
+  assert.match(sw, /callup-shell-v230-us-pin-leaflet/);
   assert.match(sw, /features\/qld-globe\.js/);
   assert.doesNotMatch(sw, /spatial-gis|spatial-img|qldglobe|openstreetmap/i);
   assert.match(sw, /if \(!sameOrigin && !sdk\) return/);
