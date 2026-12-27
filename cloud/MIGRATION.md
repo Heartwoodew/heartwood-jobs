@@ -1,3 +1,11 @@
+## GoatCounter analytics (v230)
+
+Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves.
+
+The CallUp web app loads privacy-friendly GoatCounter from `https://gc.zgo.at/count.js` and sends pageviews to `https://callup.goatcounter.com/count`. Hosting CSP and the app meta CSP allow those hosts. The SPA records later screen changes without counting the first load twice. Invite, ticket, referral, and similar query tokens are stripped from the tracked path.
+
+Service worker for this change is `callup-shell-v230-goatcounter`.
+
 ## Code clean (v229)
 
 Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves.

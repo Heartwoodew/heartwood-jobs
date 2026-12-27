@@ -69,6 +69,10 @@ test("hosting sends CSP and framing headers for the app and the marketing site",
   assert.match(hosting, /https:\/\/router\.hereapi\.com/);
   assert.match(appIndex, /https:\/\/overpass-api\.de/);
   assert.match(appIndex, /https:\/\/router\.hereapi\.com/);
+  assert.match(hosting, /https:\/\/gc\.zgo\.at/);
+  assert.match(hosting, /https:\/\/callup\.goatcounter\.com/);
+  assert.match(appIndex, /https:\/\/gc\.zgo\.at/);
+  assert.match(appIndex, /https:\/\/callup\.goatcounter\.com/);
   assert.doesNotMatch(hosting, /unsafe-eval/);
   assert.doesNotMatch(appIndex, /unsafe-eval/);
   assert.match(hosting, /frame-ancestors 'none'/);
