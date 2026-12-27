@@ -161,6 +161,9 @@ test("timesheet download and make-and-send work against the emulator", { timeout
     await page.addInitScript(() => { window.HW_TODAY = "2026-11-08"; });
     await page.goto(page._hoursUrl);
     await signInPage(page, adminEmail);
+    // Timesheet sits in the Money group, which starts collapsed on a fresh device.
+    const money = page.locator('.sm-gh[data-grp="money"]');
+    if (await money.count() && (await money.getAttribute("aria-expanded")) !== "true") await money.click();
     await page.locator("[data-view=timesheet]").click();
     await page.locator("#hxdl").waitFor({ timeout: 15000 });
     await page.locator(".ts-card h3", { hasText: /Patrick.*14\.5 h/ }).waitFor({ timeout: 10000 });
