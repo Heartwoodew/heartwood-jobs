@@ -1098,6 +1098,7 @@ async function bootSignedIn(user) {
   ui.ownReceipts = [];
   ui.jobReceiptRows = [];
   queueStartup(() => {
+    if (!me) return;
     if (myCompanyId() !== "heartwood" && (me.role === "admin" || me.role === "manager" || me.role === "supervisor")) loadClients().catch(() => {});
     else if (myCompanyId() === "heartwood") loadClients().catch(() => {});
     loadEmailRecipients();
@@ -4697,6 +4698,7 @@ function watchPrestartNotices() {
       }
     }
     ui.prestartNotices = next;
+    if (!me) return;
     if (me.role === "admin" && !ui.myJobs) return;
     if (!ui.opSel && (ui.opTab || "today") === "today") renderOperator();
   }, () => { ui.prestartNotices = []; });
@@ -5000,6 +5002,7 @@ function watchLocationNotice() {
   ui.locationNoticeUnsub = onSnapshot(doc(db, "users", me.uid, "locationNotices", "current"), snap => {
     const data = snap.exists() ? (snap.data() || null) : null;
     ui.locationNotice = data && data.companyId === companyId ? data : null;
+    if (!me) return;
     if (me.role === "admin" && !ui.myJobs) {
       if (ui.view === "home" || ui.view === "timesheet") renderAdmin();
       return;
@@ -8286,6 +8289,7 @@ function watchCivilMode() {
   ui.civilUnsub = onSnapshot(doc(db, "companies", companyId, "foreman", "settings"), snap => {
     ui.civilForeman = readCivilEnabled(docData(snap));
     if (ui.civilForeman) watchForemanRecords();
+    if (!me) return;
     if (me.role === "admin" && !ui.myJobs) renderAdmin();
     else renderOperator();
   }, () => { ui.civilForeman = false; });
@@ -13307,6 +13311,7 @@ function swmsSub() {          // my signatures (everyone); all signatures (admin
 function swmsRefresh() {
   const ov = document.querySelector(".incdlg.swov"); if (ov) { const hold = ov.querySelector(".swlistwrap"); if (hold) hold.outerHTML = swmsList(ov.dataset.job || ""); return; }
   if (document.querySelector(".incdlg")) return;
+  if (!me) return;
   if (me.role === "admin" && !ui.myJobs) { if (ui.view === "swms" || ui.view === "home") renderAdmin(); } else if (!ui.opSel && (ui.opTab || "today") === "today") renderOperator();
 }
 const swFlag = s => s.k === "ok" ? "✔ " + swD(s.exp) : s.k === "due" ? "⏳ Due " + swD(s.exp) : s.k === "none" ? "✖ Not signed" : "✖ " + (s.k === "old" ? "Old version" : "Expired " + swD(s.exp));
