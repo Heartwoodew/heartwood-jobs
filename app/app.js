@@ -74,6 +74,7 @@ import {
 import { removeDialogHtml, restoreDialogHtml, removedAccessHtml } from "./features/remove-staff.js";
 import { saveGuard, settleOrQueue } from "./features/pending-write.js";
 import { bootStallHtml, bootWatchdog, readOrCache, trackRead, withTimeout } from "./features/boot-guard.js";
+import { readPaintState, writePaintState } from "./features/paint-state.js";
 import {
   SAVED_ON_PHONE, deviceOnline, needsSignal, actionForCall, emailOutboxAllowed,
   jobsToWarm, warmReads, profileMiss, makeUpload, makeOutbox, classifyUploadError,
@@ -311,7 +312,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v230-goatcounter";
+let SHELL_VERSION = "callup-shell-v231-perf";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -545,16 +546,54 @@ function refreshRegionClock() {
   TZ = activeTimeZoneValue() || (activeCompanyRegion() === "US" ? "America/New_York" : "Australia/Brisbane");
 }
 const $ = (s, el = document) => el.querySelector(s);
+// Caps for listeners that used to grow without bound. Today/tomorrow job windows stay uncapped.
+const LISTENER_CAP = {
+  doneRecent: 1000,
+  doneAll: 500,
+  incidents: 200,
+  jobMoney: 2000,
+  inbox: 200,
+  swms: 500,
+  leave: 300,
+  claims: 300,
+  companies: 200,
+  friendInvites: 200,
+  tickets: 100,
+};
+let lastPaintHtml = "";
+let paintSkipped = false;
 function paintApp(html) {
   if (bootGuard) {
     bootGuard.stage("first paint");
     bootGuard.done();
   }
   const root = $("#app");
-  if (root) {
-    root.innerHTML = html;
-    localizeDom(root);
-  }
+  if (!root) { paintSkipped = true; return false; }
+  if (html === lastPaintHtml && root.childNodes.length) { paintSkipped = true; return false; }
+  paintSkipped = false;
+  destroyHomeRadar();
+  const state = readPaintState(root);
+  root.innerHTML = html;
+  localizeDom(root);
+  lastPaintHtml = html;
+  writePaintState(state, root);
+  return true;
+}
+let adminPaintRaf = 0;
+function renderAdminSoon() {
+  if (adminPaintRaf) return;
+  adminPaintRaf = requestAnimationFrame(() => {
+    adminPaintRaf = 0;
+    renderAdmin();
+  });
+}
+let operatorPaintRaf = 0;
+function renderOperatorSoon() {
+  if (operatorPaintRaf) return;
+  operatorPaintRaf = requestAnimationFrame(() => {
+    operatorPaintRaf = 0;
+    renderOperator();
+  });
 }
 let regionWatchOn = false;
 function watchRegionCopy() {
@@ -1133,7 +1172,7 @@ async function bootSignedIn(user) {
     let windowJobs = [], staleJobs = [];
     const setJobs = () => { jobs = mergeJobLists(windowJobs, staleJobs).map(withMoney); addNameOnlyStaff(jobs); };
     const nearQ = companyJobs([where("date", ">=", todayStr()), where("date", "<=", addDays(todayStr(), 1)), orderBy("date")]);
-    let stopNear = onSnapshot(nearQ, s => { windowJobs = s.docs.map(d => ({ id: d.id, ...d.data() })); setJobs(); renderAdmin(); }, e => { console.warn("jobs", e.code, e.message); windowJobs = []; setJobs(); renderAdmin(); });
+    let stopNear = onSnapshot(nearQ, s => { windowJobs = s.docs.map(d => ({ id: d.id, ...d.data() })); setJobs(); renderAdminSoon(); }, e => { console.warn("jobs", e.code, e.message); windowJobs = []; setJobs(); renderAdminSoon(); });
     const stopShared = () => { CHAT.stop(); PUSH.stop(); COMP.stop(); stopPrestartNotices(); stopLocationNotice(); tsStop(); leaveStop(); claimsStop(); partnersStop(); clockWatchStop(); stopClientErrors(); leaveCrewScreen(); perfStop(); if (ui.swmsUnsub) ui.swmsUnsub(); if (ui.masterUnsub) ui.masterUnsub(); ui.masterUnsub = null; };
     unsub = () => { stopNear(); stopShared(); };
     queueStartup(() => {
@@ -1142,26 +1181,26 @@ async function bootSignedIn(user) {
       // two weeks back (catch overdue work) to 4 weeks ahead, plus anything undated
       const q = companyJobs([where("date", ">=", addDays(todayStr(), -14)), where("date", "<=", addDays(todayStr(), 28)), orderBy("date")]);
       // Older jobs still open (Scheduled / In progress, dated before the window) stay in the office list and search.
-      const u1 = onSnapshot(q, s => { windowJobs = s.docs.map(d => ({ id: d.id, ...d.data() })); setJobs(); renderAdmin(); queueDispatchPersist(jobs); }, e => { console.warn("jobs", e.code, e.message); windowJobs = []; setJobs(); renderAdmin(); });
+      const u1 = onSnapshot(q, s => { windowJobs = s.docs.map(d => ({ id: d.id, ...d.data() })); setJobs(); renderAdminSoon(); queueDispatchPersist(jobs); }, e => { console.warn("jobs", e.code, e.message); windowJobs = []; setJobs(); renderAdminSoon(); });
       const u5 = onSnapshot(companyJobs([where("status", "in", [...OPEN_STATUSES])]), s => {
         // Keep every open job for home search, including ones dated after the 4-week board.
         // The board itself still only merges jobs dated before the window (staleOpenJobs).
         const openRows = s.docs.map(d => withMoney({ id: d.id, ...d.data() }));
         ui.officeOpen = openRows;
-        staleJobs = staleOpenJobs(openRows, todayStr()); setJobs(); renderAdmin(); queueDispatchPersist(jobs);
+        staleJobs = staleOpenJobs(openRows, todayStr()); setJobs(); renderAdminSoon(); queueDispatchPersist(jobs);
       }, e => { ui.officeOpen = []; console.warn("older open jobs", e.code, e.message); });
       // Invoicing: Done jobs, admin only. A live window of the last 90 days (F4); older Done jobs load on demand or
       // automatically when one may still need invoicing (see features/job-lists.js and startDoneLists).
       const u2 = startDoneLists();
-      const u3 = onSnapshot(query(collection(db, "incidents"), where("companyId", "==", myCompanyId())), s => { ui.incidents = s.docs.map(d => ({ id: d.id, ...d.data() })); ui.perfIncState = "ok"; if (ui.view === "safety" || ui.view === "home" || ui.view === "staff") renderAdmin(); incRefresh(); }, e => { ui.perfIncState = "absent"; console.warn("incidents", e.code); });
+      const u3 = onSnapshot(query(collection(db, "incidents"), where("companyId", "==", myCompanyId()), limit(LISTENER_CAP.incidents)), s => { ui.incidents = s.docs.map(d => ({ id: d.id, ...d.data() })); ui.perfIncState = "ok"; if (ui.view === "safety" || ui.view === "home" || ui.view === "staff") renderAdminSoon(); incRefresh(); }, e => { ui.perfIncState = "absent"; console.warn("incidents", e.code); });
       const u4 = onSnapshot(query(collection(db, "invites"), where("tenantId", "==", myTenant()), where("role", "in", [...myInviteRoles()])), s => {
         ui.invites = s.docs.map(d => ({ id: d.id, ...d.data() })); ui.invitesErr = "";
-        if (ui.view === "staff") renderAdmin();
+        if (ui.view === "staff") renderAdminSoon();
         watchInviteMail();
-      }, e => { ui.invites = []; ui.invitesErr = e.code || "permission-denied"; if (ui.view === "staff") renderAdmin(); });
+      }, e => { ui.invites = []; ui.invitesErr = e.code || "permission-denied"; if (ui.view === "staff") renderAdminSoon(); });
       // Company logins for the Staff tab. onSnapshot reads the persistent cache when the phone is offline.
       const u6 = watchStaffRoster();
-      moneyStart(renderAdmin);
+      moneyStart(renderAdminSoon);
       const stopCap = startCapacityWatch();
       unsub = () => { u1(); u2(); u3(); u4(); u5(); u6(); stopCap(); moneyStop(); stopShared(); };
       getDocs(companyJobs([where("date", "==", "")])).then(s => { ui.undated = s.docs.map(d => withMoney({ id: d.id, ...d.data() })); addNameOnlyStaff(ui.undated); renderAdmin(); }).catch(e => console.warn("undated", e.code, e.message));
@@ -1191,14 +1230,14 @@ async function bootSignedIn(user) {
     unsub = () => { u1(); stopShared(); };
     queueStartup(() => {
       // Company supervisors are office (they already read quotes); crew never subscribe and the rules refuse them.
-      moneyStart(renderOperator);
-      const u3 = onSnapshot(query(collection(db, "incidents"), where("companyId", "==", myCompanyId()), where("reportedBy", "==", user.uid)), s => { ui.incidents = s.docs.map(d => ({ id: d.id, ...d.data() })); if (!ui.opSel && (ui.opTab || "today") === "today") renderOperator(); incRefresh(); }, e => console.warn("incidents", e.code));
+      moneyStart(renderOperatorSoon);
+      const u3 = onSnapshot(query(collection(db, "incidents"), where("companyId", "==", myCompanyId()), where("reportedBy", "==", user.uid), limit(LISTENER_CAP.incidents)), s => { ui.incidents = s.docs.map(d => ({ id: d.id, ...d.data() })); if (!ui.opSel && (ui.opTab || "today") === "today") renderOperatorSoon(); incRefresh(); }, e => console.warn("incidents", e.code));
       const u4 = canInvite()
         ? onSnapshot(query(collection(db, "invites"), where("tenantId", "==", myTenant()), where("role", "in", [...myInviteRoles()])), s => {
           ui.invites = s.docs.map(d => ({ id: d.id, ...d.data() })); ui.invitesErr = "";
-          if ((ui.opTab || "today") === "staff") renderOperator();
+          if ((ui.opTab || "today") === "staff") renderOperatorSoon();
           watchInviteMail();
-        }, e => { ui.invites = []; ui.invitesErr = e.code || "permission-denied"; if ((ui.opTab || "today") === "staff") renderOperator(); })
+        }, e => { ui.invites = []; ui.invitesErr = e.code || "permission-denied"; if ((ui.opTab || "today") === "staff") renderOperatorSoon(); })
         : () => {};
       const u6 = watchStaffRoster();
       if (canInvite() && window.HW_PREVIEW_VIEW === "staff") ui.opTab = "staff";
@@ -1263,7 +1302,7 @@ let DONE = { recent: [], older: [], stopOlder: null, mode: "" };
 function paintDone() {
   ui.done = mergeById(DONE.recent, DONE.older).map(withMoney);
   donePill();
-  if (ui.view === "invoices" || ui.view === "completed" || ui.view === "home" || ui.view === "staff") renderAdmin();
+  if (ui.view === "invoices" || ui.view === "completed" || ui.view === "home" || ui.view === "staff") renderAdminSoon();
 }
 function startOlderDone(mode = "older", since = "") {
   // mode "all": the old unbounded Done list (fallback). "older": Done jobs dated before the window (from `since`).
@@ -1273,8 +1312,8 @@ function startOlderDone(mode = "older", since = "") {
   DONE.mode = mode; DONE.since = since;
   ui.doneOlderState = "loading";
   const cut = doneCutoff(todayStr());
-  const q = mode === "all" ? companyJobs([where("status", "==", "Done")])
-    : companyJobs([where("status", "==", "Done"), ...(since ? [where("date", ">=", since)] : []), where("date", "<", cut)]);
+  const q = mode === "all" ? companyJobs([where("status", "==", "Done"), limit(LISTENER_CAP.doneAll)])
+    : companyJobs([where("status", "==", "Done"), ...(since ? [where("date", ">=", since)] : []), where("date", "<", cut), limit(LISTENER_CAP.doneAll)]);
   DONE.stopOlder = onSnapshot(q, s => {
     DONE.older = s.docs.map(d => ({ id: d.id, ...d.data() }));
     ui.doneOlderState = mode === "all" || !since ? "all" : "since";
@@ -1289,7 +1328,7 @@ function startDoneLists() {
   DONE = { recent: [], older: [], stopOlder: null, mode: "" };
   ui.doneOlderState = "idle";
   const cut = doneCutoff(todayStr());
-  const stopRecent = onSnapshot(companyJobs([where("status", "==", "Done"), where("date", ">=", cut)]), s => {
+  const stopRecent = onSnapshot(companyJobs([where("status", "==", "Done"), where("date", ">=", cut), limit(LISTENER_CAP.doneRecent)]), s => {
     DONE.recent = s.docs.map(d => ({ id: d.id, ...d.data() })); paintDone();
   }, e => { console.warn("done jobs", e.code || e.message); if (isFallbackError(e)) startOlderDone("all"); });
   // Server counts decide whether older Done jobs must load now. Any failure loads the old full list.
@@ -1324,7 +1363,7 @@ let moneyUnsub = null;
 const withMoney = j => mergeJobMoney(j, MONEY.get(j.id));
 function moneyStart(rerender) {
   if (moneyUnsub || !canSeeMoney()) return;
-  moneyUnsub = onSnapshot(query(collection(db, JOB_MONEY_COLLECTION), where("companyId", "==", myCompanyId())), s => {
+  moneyUnsub = onSnapshot(query(collection(db, JOB_MONEY_COLLECTION), where("companyId", "==", myCompanyId()), limit(LISTENER_CAP.jobMoney)), s => {
     MONEY.clear(); s.docs.forEach(d => MONEY.set(d.id, d.data()));
     jobs = jobs.map(withMoney);
     if (ui.done) ui.done = ui.done.map(withMoney);
@@ -2769,18 +2808,18 @@ async function saveFriendPlan(companyId, act, end) {
 }
 function watchMaster() {
   if (!me || !me.platformOwner || ui.masterUnsub) return;
-  ui.masterUnsub = onSnapshot(collection(db, "companies"), snap => {
+  ui.masterUnsub = onSnapshot(query(collection(db, "companies"), limit(LISTENER_CAP.companies)), snap => {
     ui.masterRows = snap.docs.map(d => masterRow(d.id, d.data()));
-    if (ui.view === "master") renderAdmin();
-  }, () => { ui.masterRows = []; if (ui.view === "master") renderAdmin(); });
-  ui.friendUnsub = onSnapshot(collection(db, "friendInvites"), snap => {
+    if (ui.view === "master") renderAdminSoon();
+  }, () => { ui.masterRows = []; if (ui.view === "master") renderAdminSoon(); });
+  ui.friendUnsub = onSnapshot(query(collection(db, "friendInvites"), limit(LISTENER_CAP.friendInvites)), snap => {
     ui.friendInvites = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    if (ui.view === "master") renderAdmin();
+    if (ui.view === "master") renderAdminSoon();
   }, () => { ui.friendInvites = []; });
-  ui.ticketUnsub = onSnapshot(query(collection(db, "supportTickets"), orderBy("createdAt", "desc")), snap => {
+  ui.ticketUnsub = onSnapshot(query(collection(db, "supportTickets"), orderBy("createdAt", "desc"), limit(LISTENER_CAP.tickets)), snap => {
     ui.supportTickets = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    if (ui.view === "master") renderAdmin();
-  }, () => { ui.supportTickets = []; if (ui.view === "master") renderAdmin(); });
+    if (ui.view === "master") renderAdminSoon();
+  }, () => { ui.supportTickets = []; if (ui.view === "master") renderAdminSoon(); });
 }
 
 // ------------------------------------------------------------------ admin
@@ -4380,7 +4419,7 @@ function bindReimb(A) {
   if (!isOwner()) return;
   reimbSubs();
   if (!ui.reimbSub) {
-    ui.reimbSub = onSnapshot(collection(db, "reimbursements"), s => { ui.reimb = s.docs.map(x => ({ id: x.id, ...x.data() })); if (ui.view === "reimb") renderAdmin(); },
+    ui.reimbSub = onSnapshot(collection(db, "reimbursements"), s => { ui.reimb = s.docs.map(x => ({ id: x.id, ...x.data() })); if (ui.view === "reimb") renderAdminSoon(); },
       e => toast("Reimbursements not available: " + (e.code || e.message)));
     getDoc(doc(db, "ownerSettings", "hubdoc")).then(x => { ui.hubdocCfg = x.data() || {}; if (ui.view === "reimb") renderAdmin(); }).catch(() => {});
   }
@@ -4698,7 +4737,7 @@ function watchPrestartNotices() {
     }
     ui.prestartNotices = next;
     if (me.role === "admin" && !ui.myJobs) return;
-    if (!ui.opSel && (ui.opTab || "today") === "today") renderOperator();
+    if (!ui.opSel && (ui.opTab || "today") === "today") renderOperatorSoon();
   }, () => { ui.prestartNotices = []; });
 }
 function tsOpenPrestart(assetId) {
@@ -4906,7 +4945,7 @@ function hxSubs() {
     ui.hxList = s.docs.slice(0, 20).map(d => ({ id: d.id, ...d.data() }));
     if (ui.hxListErr) { ui.hxListErr = ""; if (!ui.hxBusy) ui.hxErr = ""; }
     if (tsIsAdminSheet() && !ui.tsDirty && !ui.tsEdit) hxPaint();
-    else if (ui.view === "home") renderAdmin();
+    else if (ui.view === "home") renderAdminSoon();
   }, e => {
     ui.hxListErr = hxErrText(e);
     ui.hxErr = "Hours spreadsheet list not available: " + ui.hxListErr;
@@ -5001,10 +5040,10 @@ function watchLocationNotice() {
     const data = snap.exists() ? (snap.data() || null) : null;
     ui.locationNotice = data && data.companyId === companyId ? data : null;
     if (me.role === "admin" && !ui.myJobs) {
-      if (ui.view === "home" || ui.view === "timesheet") renderAdmin();
+      if (ui.view === "home" || ui.view === "timesheet") renderAdminSoon();
       return;
     }
-    if (!ui.opSel && ((ui.opTab || "today") === "today" || ui.opTab === "hours")) renderOperator();
+    if (!ui.opSel && ((ui.opTab || "today") === "today" || ui.opTab === "hours")) renderOperatorSoon();
   }, () => { ui.locationNotice = null; });
 }
 function tsView() {
@@ -5035,8 +5074,8 @@ function leaveStart() {
   leaveStop();
   if (!me) { ui.leave = []; return; }
   const src = leaveCanDecide()
-    ? lvColl()
-    : query(lvColl(), where("uid", "==", me.uid));
+    ? query(lvColl(), limit(LISTENER_CAP.leave))
+    : query(lvColl(), where("uid", "==", me.uid), limit(LISTENER_CAP.leave));
   ui.leaveUnsub = onSnapshot(src, snap => {
     ui.leave = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     ui.leaveState = "ok";
@@ -5044,8 +5083,8 @@ function leaveStart() {
     if (jobForm) refreshJobLeaveWarn(jobForm);
     if (document.activeElement?.closest?.("#leaveform, .lv-decide")) return;
     const admin = me.role === "admin" && !ui.myJobs;
-    if (admin && (ui.view === "leave" || ui.view === "timesheet" || ui.view === "dispatch" || ui.view === "capacity")) renderAdmin();
-    else if (!admin && (ui.opTab === "leave" || ui.opTab === "hours")) renderOperator();
+    if (admin && (ui.view === "leave" || ui.view === "timesheet" || ui.view === "dispatch" || ui.view === "capacity")) renderAdminSoon();
+    else if (!admin && (ui.opTab === "leave" || ui.opTab === "hours")) renderOperatorSoon();
   }, () => { ui.leave = []; ui.leaveState = "absent"; });
 }
 function leavePeople(names) {
@@ -5095,12 +5134,12 @@ function startCapacityWatch() {
     ui.officeJobs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     ui.capacityErr = "";
     const admin = me.role === "admin" && !ui.myJobs;
-    if (admin && ui.view === "capacity") renderAdmin();
-    else if (!admin && ui.opTab === "capacity") renderOperator();
+    if (admin && ui.view === "capacity") renderAdminSoon();
+    else if (!admin && ui.opTab === "capacity") renderOperatorSoon();
   }, e => {
     ui.officeJobs = ui.officeJobs || [];
     ui.capacityErr = e.code || "unavailable";
-    if (ui.opTab === "capacity") renderOperator();
+    if (ui.opTab === "capacity") renderOperatorSoon();
   });
   if (!staff.length) {
     getDocs(query(collection(db, "users"), where("companyId", "==", myCompanyId()))).then(snap => {
@@ -5253,11 +5292,11 @@ function partnersStart() {
   ui.partnersUnsub = onSnapshot(collection(db, "companies", companyId, "partners"), snap => {
     ui.partners = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     ui.partnersErr = "";
-    if (ui.view === "subcontract" && !document.activeElement?.closest?.("#subsend, #sublink")) renderAdmin();
+    if (ui.view === "subcontract" && !document.activeElement?.closest?.("#subsend, #sublink")) renderAdminSoon();
   }, e => {
     ui.partners = [];
     ui.partnersErr = e.code || "error";
-    if (ui.view === "subcontract") renderAdmin();
+    if (ui.view === "subcontract") renderAdminSoon();
   });
 }
 function priceForOffer(offerId) {
@@ -5387,15 +5426,15 @@ function claimsStart() {
   claimsStop();
   if (!me) { ui.claims = []; return; }
   const src = claimsIsAdmin()
-    ? rcColl()
-    : query(rcColl(), where("uid", "==", me.uid));
+    ? query(rcColl(), limit(LISTENER_CAP.claims))
+    : query(rcColl(), where("uid", "==", me.uid), limit(LISTENER_CAP.claims));
   ui.claimsUnsub = onSnapshot(src, snap => {
     ui.claims = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     ui.claimsErr = "";
     if (document.activeElement?.closest?.("#claimform, .rc-decide")) return;
     const admin = me.role === "admin" && !ui.myJobs;
-    if (admin && ui.view === "claims") renderAdmin();
-    else if (!admin && ui.opTab === "claims") renderOperator();
+    if (admin && ui.view === "claims") renderAdminSoon();
+    else if (!admin && ui.opTab === "claims") renderOperatorSoon();
   }, e => { ui.claims = []; ui.claimsErr = "Couldn't load claims (" + (e.code || "error") + ")."; });
 }
 function claimJobs() {
@@ -7525,7 +7564,7 @@ function bindTs(A, rerender) {
 // receipts the box hasn't written to the ledger yet. Never rendered (or subscribed) for anyone but Alex's UID.
 function reimbRefreshViews() {
   reimbPill();
-  if (ui.view === "reimb" || ui.view === "home" || ui.view === "claims") renderAdmin();
+  if (ui.view === "reimb" || ui.view === "home" || ui.view === "claims") renderAdminSoon();
 }
 function reimbSubs() {
   if (!isOwner() || ui.rpSubs) return; ui.rpSubs = true;
@@ -8268,8 +8307,8 @@ function watchCivilMode() {
   ui.civilUnsub = onSnapshot(doc(db, "companies", companyId, "foreman", "settings"), snap => {
     ui.civilForeman = readCivilEnabled(docData(snap));
     if (ui.civilForeman) watchForemanRecords();
-    if (me.role === "admin" && !ui.myJobs) renderAdmin();
-    else renderOperator();
+    if (me.role === "admin" && !ui.myJobs) renderAdminSoon();
+    else renderOperatorSoon();
   }, () => { ui.civilForeman = false; });
 }
 function watchForemanRecords() {
@@ -8282,14 +8321,14 @@ function watchForemanRecords() {
     ui.qaLogs = rows.filter(row => row.kind === "qa");
     ui.swmsLibrary = rows.filter(row => row.kind === "swms");
     if (ui.view === "home" || ui.view === "dispatch" || ui.view === "staff" || ui.view === "qa" || ui.view === "safety" || ui.view === "roster" || ui.view === "diary") {
-      if (me && me.role === "admin" && !ui.myJobs) renderAdmin();
+      if (me && me.role === "admin" && !ui.myJobs) renderAdminSoon();
     }
   }, () => { ui.directory = []; ui.crewProfiles = []; });
   if (ui.rosterUnsub) return;
   ui.rosterUnsub = onSnapshot(collection(db, "companies", companyId, "foreman", "roster", "people"), snap => {
     ui.roster = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     if (ui.view === "dispatch" || ui.view === "roster" || ui.view === "diary") {
-      if (me && me.role === "admin" && !ui.myJobs) renderAdmin();
+      if (me && me.role === "admin" && !ui.myJobs) renderAdminSoon();
     }
   }, () => { ui.roster = []; });
 }
@@ -8692,7 +8731,7 @@ function ensurePerfWatch() {
     }, () => { ui.perfPrestarts = []; ui.perfPreState = "absent"; perfRefresh(); });
   }
   if (me.role !== "admin" && !ui.perfIncUnsub) {
-    ui.perfIncUnsub = onSnapshot(query(collection(db, "incidents"), where("companyId", "==", myCompanyId())), s => {
+    ui.perfIncUnsub = onSnapshot(query(collection(db, "incidents"), where("companyId", "==", myCompanyId()), limit(LISTENER_CAP.incidents)), s => {
       ui.perfIncidents = s.docs.map(d => ({ id: d.id, ...d.data() }));
       ui.perfIncState = "ok";
       perfRefresh();
@@ -8704,12 +8743,12 @@ function ensurePerfWatch() {
   if (me.role !== "admin" && (!ui.perfDoneUnsub || ui.perfDoneSince > doneSince)) {
     ui.perfDoneUnsub?.();
     ui.perfDoneSince = doneSince;
-    ui.perfDoneUnsub = onSnapshot(companyJobs([where("status", "==", "Done"), where("date", ">=", doneSince)]), s => {
+    ui.perfDoneUnsub = onSnapshot(companyJobs([where("status", "==", "Done"), where("date", ">=", doneSince), limit(LISTENER_CAP.doneRecent)]), s => {
       ui.perfDone = s.docs.map(d => withMoney({ id: d.id, ...d.data() }));
       perfRefresh();
     }, e => {
       if (!isFallbackError(e)) { ui.perfDone = []; return; }
-      ui.perfDoneUnsub = onSnapshot(companyJobs([where("status", "==", "Done")]), s => { ui.perfDone = s.docs.map(d => withMoney({ id: d.id, ...d.data() })); perfRefresh(); }, () => { ui.perfDone = []; });
+      ui.perfDoneUnsub = onSnapshot(companyJobs([where("status", "==", "Done"), limit(LISTENER_CAP.doneAll)]), s => { ui.perfDone = s.docs.map(d => withMoney({ id: d.id, ...d.data() })); perfRefresh(); }, () => { ui.perfDone = []; });
     });
   }
   watchTake5List();
@@ -9343,7 +9382,6 @@ function renderAdmin() {
   if (ui.view === "diary" && !force && (ui.diaryDirty || document.activeElement?.closest?.("#diaryform"))) return;
   document.body.className = "admin";
   paintTheme();
-  destroyHomeRadar();
   if (ui.view === "home") noteHomeSearchFocus();
   else ui.homeSearchFocus = false;
   const fj = filtered(), und = (ui.undated || []).filter(j => jobHasType(j, ui.typeF));
@@ -9352,7 +9390,13 @@ function renderAdmin() {
   const staffHtml = ui.view === "staff" ? staffPageHtml() : null;
   paintBrand();
   refreshAutofillLists();
-  paintApp(shell(staffHtml != null ? staffHtml : ui.view === "subcontract" ? subcontractView() : ui.view === "master" ? masterView() : ui.view === "cleanup" ? cleanupView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "roster" ? rosterPageHtml(ui.roster || [], { editing: ui.rosterEdit || "" }) : ui.view === "diary" ? diaryPageHtml(diaryModel()) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "guide" ? (ui.guideTopic ? guideTopicHtml(ui.guideTopic, ui.guideTicks || {}) : guideHomeHtml()) : ui.view === "calcs" ? calcsHomeHtml(ui.calcId || "") : ui.view === "qa" ? qaPageHtml(ui.qaLogs || [], all.map(j => ({ id: j.id, label: j.address || j.client || j.id }))) : ui.view === "quiz" ? quizHtml(ui.quizCard || CHOICE_CARDS_EXPORT[0], ui.quizScore) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? (civilOn() ? safetyPageHtml({ swmsCount: (ui.swmsLibrary || []).length }) : safetyView()) : ui.view === "swms" ? (civilOn() ? swmsAwaitingHtml() : swmsView()) : ui.view === "clients" ? clientsView() : ui.view === "inbox" ? inboxView(all) : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "eye" ? godsEyeScreen() : ui.view === "inspect" ? inspectScreen() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all)));
+  const adminHtml = shell(staffHtml != null ? staffHtml : ui.view === "subcontract" ? subcontractView() : ui.view === "master" ? masterView() : ui.view === "cleanup" ? cleanupView() : ui.view === "settings" ? settingsView() : ui.view === "dispatch" ? dispatchView(all) : ui.view === "roster" ? rosterPageHtml(ui.roster || [], { editing: ui.rosterEdit || "" }) : ui.view === "diary" ? diaryPageHtml(diaryModel()) : ui.view === "capacity" ? capacityScreen() : ui.view === "invoices" ? invoicesView() : ui.view === "reimb" ? reimbView() : ui.view === "leave" ? leaveView() : ui.view === "claims" ? claimsView() : ui.view === "timesheet" ? tsView() : ui.view === "completed" ? completedView(all) : ui.view === "unscheduled" ? unscheduledView(all) : ui.view === "guide" ? (ui.guideTopic ? guideTopicHtml(ui.guideTopic, ui.guideTicks || {}) : guideHomeHtml()) : ui.view === "calcs" ? calcsHomeHtml(ui.calcId || "") : ui.view === "qa" ? qaPageHtml(ui.qaLogs || [], all.map(j => ({ id: j.id, label: j.address || j.client || j.id }))) : ui.view === "quiz" ? quizHtml(ui.quizCard || CHOICE_CARDS_EXPORT[0], ui.quizScore) : ui.view === "home" ? homeView(all) : ui.view === "compliance" || ui.view === "prestart" ? COMP.adminHtml() : ui.view === "take5" ? take5Page() : ui.view === "safety" ? (civilOn() ? safetyPageHtml({ swmsCount: (ui.swmsLibrary || []).length }) : safetyView()) : ui.view === "swms" ? (civilOn() ? swmsAwaitingHtml() : swmsView()) : ui.view === "clients" ? clientsView() : ui.view === "inbox" ? inboxView(all) : ui.view === "forward" ? forwardView() : ui.view === "chat" ? CHAT.teamHtml() : ui.view === "eye" ? godsEyeScreen() : ui.view === "inspect" ? inspectScreen() : ui.view === "crew" ? crewMapScreen() : quotesHtml != null ? quotesHtml : jobsView(all));
+  if (force) lastPaintHtml = "";
+  if (!paintApp(adminHtml)) {
+    inboxBadge();
+    CHAT.watch([...(jobs || []), ...(ui.undated || [])]);
+    return;
+  }
   const A = $("#app"); inboxBadge(); bindTrialBanner(A); bindMasterReturn(A); fillRainFlags(A);
   if (ui.view === "home") loadHomeWeather(true);
   CHAT.watch([...(jobs || []), ...(ui.undated || [])]);
@@ -10621,7 +10665,7 @@ function refreshAfterImport() {
 // collection. companies/{id}/builderMail stays Admin SDK only. No reply and no send.
 function inboxSub() {
   if (ui.inboxSub || !canSeeInbox()) return;
-  ui.inboxSub = onSnapshot(collection(db, "inbox"), s => {
+  ui.inboxSub = onSnapshot(query(collection(db, "inbox"), limit(LISTENER_CAP.inbox)), s => {
     ui.inbox = s.docs.map(d => ({ id: d.id, ...d.data() }));
     ui.inboxErr = "";
     paintInboxIfOpen();
@@ -11693,6 +11737,7 @@ function opCard(j) {
     <div class="chev" aria-hidden="true"></div></div>`;
 }
 function bindOp(mine) {
+  if (paintSkipped) return;
   PUSH.mount($("#app"));
   refreshDesktopBanner();
   bindMasterReturn($("#app"));
@@ -11811,6 +11856,7 @@ function renderOperator() {
   const forceOp = ui.forceRender;
   if (!forceOp && document.querySelector("#compform, #prestartform")) return;
   ui.forceRender = false;
+  if (forceOp) lastPaintHtml = "";
   if (ui.opTab === "crew" && !canSeeCrewMap(me)) ui.opTab = "more";
   if (ui.opTab === "crew" && !forceOp && document.getElementById("crewmap")) { paintCrew(); return; }
   const opCrew = canSeeCrewMap(me) && (ui.opTab === "crew" || (ui.opTab === "today" && showHomeCrewMap(civilOn())));
@@ -11818,7 +11864,6 @@ function renderOperator() {
   else destroyCrewMap();
   document.body.className = "operator";
   paintTheme();
-  destroyHomeRadar();
   ui.runStops = {};
   CHAT.watch(jobs);
   const t0 = todayStr(), t1 = addDays(t0, 1), wkEnd = addDays(t0, 7);
@@ -11834,6 +11879,7 @@ function renderOperator() {
     const qhtml = adminViewRouter("quotes", ui, { esc, $$, staff, jobs: mine, todayStr, rerender: () => renderOperator(), canEditQuoteRates, isAdmin: () => !!(me && me.role === "admin") });
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Quotes</div><div class="mob-sub">Guided pricing · ex GST</div></div>
       <div class="pad">${qhtml || ""}</div>${opTabs("quotes")}</div>`);
+    if (paintSkipped) return;
     bindOp(mine);
     QG.bindAdmin({ ui: { ...ui, view: "quotes" }, A: $("#app") });
     return;
@@ -11843,23 +11889,27 @@ function renderOperator() {
   if (ui.opTab === "hours" && !ui.opSel) {
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">My hours</div><div class="mob-sub">Clock on, or enter hours manually</div></div>
       <div class="pad">${locationNoticeHtml()}${tsEditor()}</div>${opTabs("hours")}</div>`);
+    if (paintSkipped) return;
     bindOp(mine); bindTs($("#app"), renderOperator); return;
   }
   if (ui.opTab === "leave" && document.activeElement?.closest?.("#leaveform, .lv-decide")) return;
   if (ui.opTab === "leave" && !ui.opSel) {
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Leave</div><div class="mob-sub">Annual, sick, or other</div></div>
       <div class="pad">${leaveScreenHtml({ requests: ui.leave || [], uid: me.uid, canDecide: leaveCanDecide(), canOpenCert: leaveCanOpen() })}</div>${opTabs("more")}</div>`);
+    if (paintSkipped) return;
     bindOp(mine); bindLeave($("#app")); return;
   }
   if (ui.opTab === "claims" && document.activeElement?.closest?.("#claimform, .rc-decide")) return;
   if (ui.opTab === "claims" && !ui.opSel) {
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Reimbursements</div><div class="mob-sub">Claim back what you paid for</div></div>
       <div class="pad">${claimsScreenHtml(claimsArgs())}</div>${opTabs("more")}</div>`);
+    if (paintSkipped) return;
     bindOp(mine); bindClaims($("#app"), renderOperator); return;
   }
   if (ui.opTab === "prestart" && COMP.canPrestart()) {
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Prestart</div><div class="mob-sub">Any machine · before you use it</div></div>
       ${COMP.staffHtml()}${opTabs("prestart")}</div>`);
+    if (paintSkipped) return;
     bindOp(mine);
     COMP.bind($("#app"));
     return;
@@ -11868,6 +11918,7 @@ function renderOperator() {
   if (ui.opTab === "fleet" && COMP.canSee()) {
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Compliance</div><div class="mob-sub">${COMP.canEditService() ? "Fleet and servicing" : "Fleet and servicing · read only"}</div></div>
       ${COMP.staffHtml()}${opTabs("fleet")}</div>`);
+    if (paintSkipped) return;
     bindOp(mine);
     COMP.bind($("#app"));
     return;
@@ -11879,6 +11930,7 @@ function renderOperator() {
       : `<p class="pad">A Take 5 is the five-step check before you start work: stop, look, assess, control, proceed. Open a job and tap <b>Start Take 5</b>.</p>`;
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Take 5s</div><div class="mob-sub">Stop, look, assess, control, proceed</div></div>
       <div class="pad">${body}</div>${opTabs("more")}</div>`);
+    if (paintSkipped) return;
     bindOp(mine); return;
   }
   if (ui.opTab === "take5") ui.opTab = "more";
@@ -11886,6 +11938,7 @@ function renderOperator() {
   if (ui.opTab === "staff" && canInvite()) {
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Staff</div><div class="mob-sub">Logins and invites</div></div>
       <div class="pad">${staffPageHtml()}</div>${opTabs("more")}</div>`);
+    if (paintSkipped) return;
     bindOp(mine); bindStaff($("#app")); return;
   }
   if (ui.opTab === "staff") ui.opTab = "more";
@@ -11893,37 +11946,44 @@ function renderOperator() {
     const pool = [...jobs, ...(ui.undated || [])];
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Inbox</div><div class="mob-sub">Builder emails</div></div>
       ${inboxView(pool)}${opTabs("more")}</div>`);
+    if (paintSkipped) return;
     bindInbox($("#app")); bindOp(mine); inboxBadge(); return;
   }
   if (ui.opTab === "inbox") ui.opTab = "today";
   if (ui.opTab === "forward" && canForward()) {
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Job email</div><div class="mob-sub">Forwarded mail waiting for approval</div></div>
       ${forwardView()}${opTabs("more")}</div>`);
+    if (paintSkipped) return;
     bindForward($("#app")); bindOp(mine); return;
   }
   if (ui.opTab === "forward") ui.opTab = "more";
   if (ui.opTab === "settings" && canEditTitles()) {
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Company</div><div class="mob-sub">Trades</div></div>
       <div class="pad">${settingsView()}</div>${opTabs("more")}</div>`);
+    if (paintSkipped) return;
     bindOp(mine); bindSettings($("#app")); return;
   }
   if (ui.opTab === "settings") ui.opTab = "more";
   if (ui.opTab === "eye" && canOpenGodsEye(me) && !ui.opSel) {
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">God's eye</div><div class="mob-sub">${esc(eyeDay())}</div></div>
       ${godsEyeScreen()}${opTabs("more")}</div>`);
+    if (paintSkipped) return;
     bindOp(mine); openGodsEye(); return;
   }
   if (ui.opTab === "inspect" && !ui.opSel) {
     paintApp(`<div class="mob">${adminBack()}${inspectScreen()}${opTabs("more")}</div>`);
+    if (paintSkipped) return;
     bindOp(mine); openInspect(); return;
   }
   if (ui.opTab === "crew" && canSeeCrewMap(me) && !ui.opSel) {
     paintApp(`<div class="mob">${adminBack()}<div class="mob-bar"><div class="mob-title">Crew map</div><div class="mob-sub">Who is clocked on</div></div>
       <div class="pad">${crewMapScreen()}</div>${opTabs("more")}</div>`);
+    if (paintSkipped) return;
     bindOp(mine); openCrewScreen(); return;
   }
   if (ui.opTab === "capacity" && canSeeCapacity()) {
     paintApp(`<div class="mob">${adminBack()}<div class="pad">${capacityScreen()}</div>${opTabs("more")}</div>`);
+    if (paintSkipped) return;
     bindOp(mine);
     $("#app").querySelectorAll("[data-cap]").forEach(b => b.onclick = () => { ui.capWk = +b.dataset.cap === 0 ? 0 : (ui.capWk || 0) + +b.dataset.cap; renderOperator(); });
     return;
@@ -11964,12 +12024,14 @@ function renderOperator() {
       </div>
       ${myIncidentsHtml()}
       ${opTabs("more")}</div>`);
+    if (paintSkipped) return;
     bindOp(mine); return;
   }
   if (ui.opTab === "chat") {
     paintApp(`<div class="mob">${adminBack()}
       ${CHAT.teamHtml()}
       ${opTabs("chat")}</div>`);
+    if (paintSkipped) return;
     bindOp(mine);
     CHAT.mount($("#app"));
     return;
@@ -11980,6 +12042,7 @@ function renderOperator() {
       <p class="muted pad">${esc(PHOTOS_TAB_HELP)}</p>
       <div class="mob-list">${list.map(j => `${opCard(j)}<button type="button" class="mnote op-photo" data-photo="${esc(j.id)}">${ICO.photos}<span>Add photos</span></button><div data-photoslot="${esc(j.id)}" data-photorole="cloud"></div>${emailedPhotosNote(j) ? `<div class="pad">${emailedPhotosNote(j)}</div>` : ""}`).join("") || `<p class="muted pad">No jobs to photograph.</p>`}</div>
       ${opTabs("photos")}</div>`);
+    if (paintSkipped) return;
     list.forEach(j => { rememberJob(j); watchJobPhotos(j); }); paintPhotoSlots(); bindOp(mine); return;
   }
   const isDone = j => queueOf(j) === "Completed" || queueOf(j) === "Unsuccessful";
@@ -12022,6 +12085,7 @@ function renderOperator() {
       ${homeWeatherHtml(false)}
       ${homeCrewCard()}
       ${opTabs("today")}</div>`);
+    if (paintSkipped) return;
     bindOp(mine);
     if (showHomeClock()) { bindTs($("#app"), renderOperator); startHomeClockTick(); }
     bindHomeWeather($("#app"));
@@ -12042,6 +12106,7 @@ function renderOperator() {
     ${groups.map(([g, js, d]) => `<div class="mob-sec mday">${esc(g)} <span>${js.length}</span>${d && canPlanRoute(me) ? `<button type="button" class="sm-btn best-day" data-best-day="${esc(d)}">Route</button>` : ""}</div>
       ${js.map(opCard).join("") || crewEmptyTodayHtml()}`).join("") || `<p class="muted pad empty-warm">${ui.opTab === "done" ? "No completed jobs in the last 30 days." : CREW_EMPTY_TODAY}</p>`}
     ${opTabs(ui.opTab)}</div>`);
+    if (paintSkipped) return;
   bindOp(mine);
 }
 function requirementEditorName(uid) {
@@ -12173,6 +12238,7 @@ function renderOpDetail(j) {
       photosIcon: ICO.photos,
       take5Html: take5EntryVisible({ enabled: ui.take5On !== false }) ? take5StartButtonHtml({ enabled: true, done: hasTake5(ui.take5s, me.uid, j.id) }) : "",
     })}</div>`);
+    if (paintSkipped) return;
   rememberJob(j); bindMasterReturn($("#app")); $("#emailph").onclick = () => emailPhotos(j); const emailJobBtn = $("#emailjob"); if (emailJobBtn) emailJobBtn.onclick = () => { openJobEmail(j).catch(e => toast(e.message || "Couldn't open the email")); }; const startTake = $("#starttake5"); if (startTake) startTake.onclick = () => openTake5(j); $("#app").querySelectorAll("[data-inspect-job]").forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); startInspect({ jobId: b.dataset.inspectJob }); }); bindNoteDrafts($("#app")); wireJobReceipts(j); fillSupCard(j); watchJobPhotos(j); paintPhotoSlots();
   wireJobDocuments(document.querySelector("[data-job-docs]"), j);
   if (!hasTake5(ui.take5s, me.uid, j.id)) rememberOwnTake5(j);
@@ -13276,11 +13342,11 @@ function swmsEmptyHtml() {
 function swmsSub() {          // my signatures (everyone); all signatures (admins)
   if (ui.swmsUnsub || !me) return;
   const ownSwms = myCompanyId() === "heartwood"
-    ? query(collection(db, "swmsSignatures"), where("uid", "==", me.uid))
-    : query(collection(db, "swmsSignatures"), where("uid", "==", me.uid), where("companyId", "==", myCompanyId()));
+    ? query(collection(db, "swmsSignatures"), where("uid", "==", me.uid), limit(LISTENER_CAP.swms))
+    : query(collection(db, "swmsSignatures"), where("uid", "==", me.uid), where("companyId", "==", myCompanyId()), limit(LISTENER_CAP.swms));
   const u1 = onSnapshot(ownSwms, s => { ui.mySigs = s.docs.map(d => ({ id: d.id, ...d.data() })); swmsRefresh(); }, e => console.warn("swms", e.code));
   let u2 = () => {};
-  if (me.role === "admin") u2 = onSnapshot(query(collection(db, "swmsSignatures"), where("companyId", "==", myCompanyId())), s => { ui.allSigs = s.docs.map(d => ({ id: d.id, ...d.data() })); swmsRefresh(); }, e => console.warn("swms all", e.code));
+  if (me.role === "admin") u2 = onSnapshot(query(collection(db, "swmsSignatures"), where("companyId", "==", myCompanyId()), limit(LISTENER_CAP.swms)), s => { ui.allSigs = s.docs.map(d => ({ id: d.id, ...d.data() })); swmsRefresh(); }, e => console.warn("swms all", e.code));
   ui.swmsUnsub = () => { u1(); u2(); ui.swmsUnsub = null; };
 }
 function swmsRefresh() {

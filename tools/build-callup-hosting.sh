@@ -5,6 +5,8 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$root/cloud/hosting-dist"
+# Rebuild the startup bundle from the readable source modules before copying.
+( cd "$root" && node tools/bundle-app.mjs )
 rm -rf "$out"
 mkdir -p "$out/app"
 cp "$root/index.html" "$root/404.html" "$out/"
