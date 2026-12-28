@@ -18,7 +18,7 @@
     "stress:heavy": "node stress/cli.mjs --tier heavy"
   },
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^4.0.1",
+    "@firebase/rules-unit-testing": "^6.0.0",
     "acorn": "^8.19.0",
     "acorn-walk": "^8.3.5",
     "firebase": "^11.6.0",
