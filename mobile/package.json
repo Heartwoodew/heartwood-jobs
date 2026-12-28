@@ -4,7 +4,7 @@
   "version": "1.1.0",
   "description": "CallUp phone shell. Loads the hosted web app. Background location only while a worker is clocked on.",
   "dependencies": {
-    "@capacitor/android": "^7.4.3",
+    "@capacitor/android": "^9.2.1",
     "@capacitor/core": "^7.4.3",
     "@capacitor/ios": "^7.4.3"
   },
