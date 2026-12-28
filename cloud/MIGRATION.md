@@ -1,3 +1,17 @@
+## Performance and smoothness (v231)
+
+Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves.
+
+The jobs app now loads a committed esbuild bundle of the static startup graph (`app/app.bundle.js`). Source modules stay readable. `loadFeaturePack()` and other dynamic `import()` calls still fetch their own files. `tools/bundle-app.mjs` rebuilds the bundle; `tools/build-callup-hosting.sh` runs that step before copying files. GitHub Pages serves the committed bundle.
+
+`paintApp` skips an identical `#app` rewrite, restores scroll and the focused field after a real rewrite, and snapshot-driven `renderAdmin` / `renderOperator` calls coalesce on `requestAnimationFrame`. Unbounded admin and platform-owner listeners now have `limit()` caps. Today and tomorrow job windows stay uncapped. The service worker no longer precaches `vendor/pdf-lib.min.js` or the duplicate `./` entry; pdf-lib caches on first use.
+
+The `/` → `/app/` redirect stays. The PWA manifest, service-worker scope, invite links, billing returns, and mobile/desktop wrappers all use `/app/`. Relative app paths would break if the shell moved to `/`.
+
+GoatCounter and the hosting security headers are unchanged.
+
+Service worker for this change is `callup-shell-v231-perf`.
+
 ## GoatCounter analytics (v230)
 
 Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves.

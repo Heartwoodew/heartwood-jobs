@@ -2,6 +2,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "bundle": "node tools/bundle-app.mjs",
     "test": "npm --prefix cloud test",
     "test:bots": "node tests/bots/run.mjs",
     "test:bot1": "node tests/bots/run.mjs bot1",
@@ -11,5 +12,8 @@
     "test:bot5": "node tests/bots/run.mjs bot5",
     "test:bot6": "node tests/bots/run.mjs bot6",
     "test:bot7": "node tests/bots/run.mjs bot7"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.9"
   }
 }
