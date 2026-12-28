@@ -1,8 +1,8 @@
 // Job money (round 3, Q6): the PO value and accepted-quote total live in jobMoney/{jobId}, office only.
 // Assigned crew can read the whole job document (and their phone keeps an offline copy of it), so the
 // job itself carries no dollar amounts. Office screens read jobs merged with their jobMoney doc.
-// Legacy jobs (and the box workers that still write poAmount onto the job) fall back to the job's own field
-// until cloud/scripts/migrate-job-money.mjs moves it.
+// Legacy jobs fall back to the job's own field until cloud/scripts/migrate-job-money.mjs moves it.
+// Sync writers put poAmount and the other money keys on jobMoney/{jobId}, not on the job.
 
 // poLookupCandidates (Nov 2026): Find PO suggestions carry PO amounts, so the list lives on jobMoney too.
 // invoiceAmount (12 Nov 2026): the invoice price (ex GST) typed at invoicing is office only as well; the other invoice

@@ -919,8 +919,7 @@ service cloud.firestore {
     // Job money (Nov 2026 round 3, Q6). Assigned crew read the whole job document and keep it in their phone's
     // offline cache, so app writers may not put the PO value, the accepted-quote total, Find PO suggestions
     // (poLookupCandidates, they carry PO amounts) or quote prices on a job.
-    // Removing a legacy copy is allowed. The box (isSync) still writes poAmount for Find PO / ServiceM8 until its
-    // workers move to jobMoney; cloud/scripts/migrate-job-money.mjs moves existing amounts.
+    // Removing a legacy copy is allowed. The box (isSync) writes poAmount / Find PO suggestions to jobMoney, not jobs.
     // invoiceAmount and xeroCheck (12 Nov 2026): the invoice price and the Xero match (totalEx, amountDue) are office only too.
     // Even the box (isSync) may not add or change them on a job (tools/export_completed.py and tools/xero_queue.py write them
     // to jobMoney); cloud/scripts/migrate-office-money.mjs moves old values.
@@ -932,8 +931,8 @@ service cloud.firestore {
         return signedIn() && hasProfile() && (profile().get("role", "") in ["supervisor", "manager", "admin"])
           && callerCompany() == "heartwood";
       }
-      function syncDeniedJobKeys() { return ["invoiceAmount", "xeroCheck"]; }
       function jobMoneyKeys() { return ["poAmount", "poAmountBasis", "poAmountSource", "quoteAmount", "poLookupCandidates", "invoiceAmount", "xeroCheck"]; }
+      function syncDeniedJobKeys() { return jobMoneyKeys(); }
       function syncJobCreateOk() { return !docData().keys().hasAny(syncDeniedJobKeys()) && !docData().keys().hasAny(["dumpedWeight"]); }
       function syncJobUpdateOk() {
         let df = docData().diff(prevData());

@@ -71,6 +71,8 @@ test("hosting sends CSP and framing headers for the app and the marketing site",
   assert.match(appIndex, /https:\/\/router\.hereapi\.com/);
   assert.match(hosting, /https:\/\/gc\.zgo\.at/);
   assert.match(hosting, /https:\/\/callup\.goatcounter\.com/);
+  assert.match(hosting, /X-Frame-Options/);
+  assert.match(hosting, /DENY/);
   assert.match(appIndex, /https:\/\/gc\.zgo\.at/);
   assert.match(appIndex, /https:\/\/callup\.goatcounter\.com/);
   assert.doesNotMatch(hosting, /unsafe-eval/);

@@ -128,7 +128,11 @@ export function initializeApp() { return { name: "stub" }; }
 export function getAuth() { return {}; }
 export function connectAuthEmulator() {}
 export function signOut() { return Promise.resolve(); }
-export function createUserWithEmailAndPassword() { return Promise.resolve({ user: { uid: uidFor(role()) } }); }
+export function createUserWithEmailAndPassword() { return Promise.resolve({ user: { uid: uidFor(role()), emailVerified: false } }); }
+export function sendEmailVerification() { return Promise.resolve(); }
+export function initializeAppCheck() { return { name: "stub-app-check" }; }
+export class ReCaptchaEnterpriseProvider { constructor(key) { this.key = key; } }
+export class ReCaptchaV3Provider { constructor(key) { this.key = key; } }
 export function sendPasswordResetEmail() {
   const code = typeof window !== "undefined" && window.HW_RESET_CODE;
   if (code) return Promise.reject(Object.assign(new Error(code), { code }));

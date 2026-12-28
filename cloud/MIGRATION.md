@@ -1,3 +1,18 @@
+## Security hardening (v232)
+
+Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves. Do not modify production Firebase from this branch.
+
+- GitHub: Dependabot covers npm lockfiles and GitHub Actions weekly. CodeQL scans JavaScript/TypeScript on push/PR to `main` and weekly.
+- Job money: `syncJobCreateOk` / `syncJobUpdateOk` now deny every `jobMoneyKeys()` field on `jobs`. The sync user may still delete a leftover copy. In-repo writers already send prices to `jobMoney/{jobId}`. The Heartwood box workers live outside this repo; after this rules change they must write `poAmount` to `jobMoney` as well.
+- Auth: new self-serve company sign-ups send a verification email. The office sees a reminder banner. Heartwood and platform-owner accounts are not locked out.
+- App Check: `appCheckSiteKey` in `app/firebase-config.js` stays empty, so `initializeAppCheck` does not run. CSP now also allows the reCAPTCHA hosts App Check needs. GoatCounter hosts stay on the allowlist.
+
+App Check console activation (do this only after this hosting build is live):
+1. Firebase Console → App Check → register the CallUp web app with reCAPTCHA Enterprise (or v3). Put that site key in `appCheckSiteKey`, set `appCheckProvider` to `"enterprise"` or `"v3"`, then deploy hosting.
+2. After the new shell is live, turn on enforcement for Authentication, Cloud Firestore, and Storage in App Check.
+
+Service worker for this change is `callup-shell-v232-security`.
+
 ## Performance and smoothness (v231)
 
 Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves.

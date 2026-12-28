@@ -52,6 +52,8 @@ test("rules keep the same money keys as the app", () => {
   const m = rules.match(/function jobMoneyKeys\(\) \{ return (\[[^\]]*\]); \}/);
   assert.ok(m, "jobMoneyKeys in rules");
   assert.deepEqual(JSON.parse(m[1]), [...JOB_MONEY_KEYS]);
+  assert.match(rules, /function syncDeniedJobKeys\(\) \{ return jobMoneyKeys\(\); \}/);
+  assert.match(rules, /function syncJobCreateOk\(\) \{ return !docData\(\)\.keys\(\)\.hasAny\(syncDeniedJobKeys\(\)\)/);
 });
 
 test("the app never writes money keys straight onto a job", () => {
