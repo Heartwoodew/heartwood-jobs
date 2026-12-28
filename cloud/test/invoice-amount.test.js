@@ -107,6 +107,7 @@ test("rules: invoiceAmount is a job money key, allowed (number) on jobMoney, and
   assert.match(rules, /d\.get\("invoiceAmount", null\) == null \|\| d\.invoiceAmount is number/);
   assert.match(rules, /allow create: if \(isSync\(\) && syncJobCreateOk\(\)\)/);
   assert.match(rules, /\(isSync\(\) && syncJobUpdateOk\(\)\)/);
+  assert.match(rules, /function syncDeniedJobKeys\(\) \{ return jobMoneyKeys\(\); \}/);
 });
 
 test("helper reader merges invoiceAmount from jobMoney for office answers", async () => {
@@ -130,5 +131,5 @@ test("xeroCheck (Xero match: totalEx, amountDue) is job money too, moved per fie
   assert.equal(stripJobMoney({ xeroCheck: xc }).xeroCheck, undefined);
   const rules = read("../firestore.production.rules");
   assert.match(rules, /d\.get\("xeroCheck", null\) == null \|\| d\.xeroCheck is map/);
-  assert.match(rules, /function syncDeniedJobKeys\(\) \{ return \["invoiceAmount", "xeroCheck"\]; \}/);
+  assert.match(rules, /function syncDeniedJobKeys\(\) \{ return jobMoneyKeys\(\); \}/);
 });

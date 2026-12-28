@@ -17,3 +17,9 @@ export const useEmulator = location.hostname === "localhost" || location.hostnam
 // into private Storage when the bucket accepts them. This flag stays false so the app
 // does not switch to Storage-only. See cloud/MIGRATION.md. Do not deploy rules from here.
 export const photosEnabled = false;
+// Firebase App Check. Leave the site key empty until the web app is registered in
+// Firebase Console > App Check. A non-empty key turns on initializeAppCheck with
+// reCAPTCHA Enterprise (or set appCheckProvider to "v3"). Enforcement stays off
+// until it is enabled in the console. The site key is not a secret.
+export const appCheckSiteKey = "";
+export const appCheckProvider = "enterprise";

@@ -118,18 +118,23 @@ test("Find PO suggestions: jobMoney holds the list (office + box), app writers c
   await assertFails(setDoc(doc(db(ALEX), "jobMoney/hw1"), { jobId: "hw1", companyId: "heartwood", poLookupCandidates: "3008309" }, { merge: true }));
   await assertFails(setDoc(doc(db("op1"), "jobMoney/hw1"), { jobId: "hw1", companyId: "heartwood", poLookupCandidates: [] }, { merge: true }));
   await assertFails(getDoc(doc(db("op1"), "jobMoney/hw1")));
-  // on the job: not even an empty list from the app; removing a legacy copy is fine; the box still may (until it switches)
+  // on the job: not even an empty list from the app or the box; removing a legacy copy is fine
   await assertFails(updateDoc(doc(db(ALEX), "jobs/hw1"), { poLookupCandidates: [] }));
   await assertFails(updateDoc(doc(db("bAdm"), "jobs/b1"), { poLookupCandidates: cands }));
   await assertFails(setDoc(doc(db("bAdm"), "jobs/bn9"), { companyId: "bravo", tenantId: "bravo", client: "Acme", assigned: [], status: "Scheduled", poLookupCandidates: [] }));
   await env.withSecurityRulesDisabled(async ctx => { await updateDoc(doc(ctx.firestore(), "jobs/hw1"), { poLookupCandidates: cands }); });
   await assertSucceeds(updateDoc(doc(db(ALEX), "jobs/hw1"), { poLookupStatus: "pending", poLookupCandidates: deleteField() }));
-  await assertSucceeds(updateDoc(doc(db(SYNC), "jobs/hw1"), { poLookupStatus: "choose", poLookupCandidates: cands }));
+  await assertFails(updateDoc(doc(db(SYNC), "jobs/hw1"), { poLookupStatus: "choose", poLookupCandidates: cands }));
+  await env.withSecurityRulesDisabled(async ctx => { await updateDoc(doc(ctx.firestore(), "jobs/hw1"), { poLookupCandidates: cands }); });
   await assertSucceeds(updateDoc(doc(db(SYNC), "jobs/hw1"), { poLookupCandidates: deleteField() }));
 });
 
-test("the box (sync) may still write poAmount on a job until its workers move", async () => {
-  await assertSucceeds(updateDoc(doc(db(SYNC), "jobs/hw1"), { poAmount: 123, poAmountBasis: "ex GST", poAmountSource: "Find PO: test" }));
+test("the box (sync) writes poAmount to jobMoney and cannot put money keys on a job", async () => {
+  await assertFails(updateDoc(doc(db(SYNC), "jobs/hw1"), { poAmount: 123, poAmountBasis: "ex GST", poAmountSource: "Find PO: test" }));
+  await assertFails(setDoc(doc(db(SYNC), "jobs/hwSyncNew"), { companyId: "heartwood", client: "Orbit", assigned: [], status: "Scheduled", poAmount: 10 }));
+  await assertSucceeds(setDoc(doc(db(SYNC), "jobMoney/hw1"), { jobId: "hw1", companyId: "heartwood", poAmount: 123, poAmountBasis: "ex GST", poAmountSource: "Find PO: test" }, { merge: true }));
+  await env.withSecurityRulesDisabled(async ctx => { await updateDoc(doc(ctx.firestore(), "jobs/hw1"), { poAmount: 50, poAmountBasis: "ex GST" }); });
+  await assertSucceeds(updateDoc(doc(db(SYNC), "jobs/hw1"), { poAmount: deleteField(), poAmountBasis: deleteField() }));
 });
 
 test("crew still only change their own working fields", async () => {

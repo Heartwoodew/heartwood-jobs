@@ -1,15 +1,19 @@
 // CallUp jobs app. Organisation name and logo come from org-settings.js.
 // This install's customer is Heartwood Earthworx. Firebase ids are unchanged.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut, connectAuthEmulator, setPersistence, browserLocalPersistence }
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, signOut, connectAuthEmulator, setPersistence, browserLocalPersistence }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { initializeAppCheck, ReCaptchaEnterpriseProvider, ReCaptchaV3Provider }
+  from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app-check.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, getDoc, getDocFromCache, getDocs, getDocsFromCache, query, where, limit, orderBy, onSnapshot, addDoc, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, arrayUnion, runTransaction, writeBatch, Timestamp,
   disableNetwork, enableNetwork, getCountFromServer }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getStorage, ref as storageRef, uploadBytes, uploadBytesResumable, deleteObject, connectStorageEmulator, listAll, getMetadata, getBlob }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
-import { firebaseConfig, useEmulator, vapidKey } from "./firebase-config.js";
+import { firebaseConfig, useEmulator, vapidKey, appCheckSiteKey, appCheckProvider } from "./firebase-config.js";
+import { appCheckSettings, shouldInitAppCheck } from "./features/app-check.js";
+import { sendSignupVerification, shouldShowVerifyBanner, verifyBannerHtml, VERIFY_DISMISS_KEY } from "./features/email-verify.js";
 // Startup graph: auth, the company shell, and the home / run sheet. Everything else is a dynamic import
 // below, fetched when that screen opens and prefetched once the first screen has painted.
 import { JOB_MONEY_COLLECTION, jobMoneyDoc, mergeJobMoney, splitJobMoney } from "./features/job-money.js";
@@ -312,7 +316,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v231-perf";
+let SHELL_VERSION = "callup-shell-v232-security";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -411,6 +415,11 @@ function loadFeaturePack() {
 
 const cfg = useEmulator ? { ...firebaseConfig, apiKey: "demo-key", projectId: "demo-heartwood" } : firebaseConfig;
 const fb = initializeApp(cfg);
+if (shouldInitAppCheck({ siteKey: appCheckSiteKey, useEmulator })) {
+  const check = appCheckSettings(appCheckSiteKey, appCheckProvider);
+  const provider = check.provider === "v3" ? new ReCaptchaV3Provider(check.siteKey) : new ReCaptchaEnterpriseProvider(check.siteKey);
+  initializeAppCheck(fb, { provider, isTokenAutoRefreshEnabled: true });
+}
 const auth = getAuth(fb);
 // Stay signed in on this phone. A cold start with no signal must not ask for the password again.
 setPersistence(auth, browserLocalPersistence).catch(() => {});
@@ -1066,10 +1075,11 @@ async function bootSignedIn(user) {
   HOME_UIDS = users ? users.docs.filter(d => docCompanyId(d.data()) === "heartwood").map(d => d.id) : [];
   const token = await withTimeout(user.getIdTokenResult(), 6000, "id-token").catch(() => null);
   if (!live()) return;
+  me.emailVerified = user.emailVerified === true || token?.claims?.email_verified === true;
   me.platformOwner = isPlatformOwner({
     uid: user.uid,
     email: user.email,
-    emailVerified: user.emailVerified === true || token?.claims?.email_verified === true,
+    emailVerified: me.emailVerified,
     claims: token?.claims || {},
   });
   me.testCompanyId = "";
@@ -1697,13 +1707,57 @@ function currentBanner() {
     windows: typeof desktopBannerWouldShow === "function" && desktopBannerWouldShow(),
   });
 }
+function verifyBannerNow() {
+  if (!me) return "";
+  let dismissed = false;
+  try { dismissed = sessionStorage.getItem(VERIFY_DISMISS_KEY) === "1"; } catch { /* private mode: the banner stays */ }
+  if (!shouldShowVerifyBanner({
+    emailVerified: me.emailVerified === true,
+    companyId: myCompanyId(),
+    role: me.role,
+    platformOwner: me.platformOwner === true,
+    dismissed,
+  })) return "";
+  return verifyBannerHtml();
+}
 function bannerSlotHtml() {
+  const verify = verifyBannerNow();
   const choice = currentBanner();
-  if (choice === "trial") return trialBannerNow();
-  if (choice === "notifications") return PUSH.bannerHtml();
-  return "";
+  const rest = choice === "trial" ? trialBannerNow() : choice === "notifications" ? PUSH.bannerHtml() : "";
+  return `${verify}${rest}`;
+}
+function bindVerifyBanner(root) {
+  const bar = root && root.querySelector && root.querySelector("#verifybanner");
+  if (!bar) return;
+  const dismiss = root.querySelector("#verifydismiss");
+  if (dismiss) dismiss.onclick = () => {
+    try { sessionStorage.setItem(VERIFY_DISMISS_KEY, "1"); } catch { /* the banner is gone for this paint either way */ }
+    if (me && me.role === "admin" && !ui.myJobs) renderAdmin();
+    else renderOperator();
+  };
+  const resend = root.querySelector("#verifyresend");
+  if (resend) resend.onclick = async () => {
+    const user = auth.currentUser;
+    const sent = await sendSignupVerification(user, sendEmailVerification);
+    toast(sent.ok ? "Verification email sent. Check your inbox." : "Could not send the verification email. Try again in a minute.");
+  };
+  const reloadBtn = root.querySelector("#verifyreload");
+  if (reloadBtn) reloadBtn.onclick = async () => {
+    const user = auth.currentUser;
+    if (!user) return;
+    try { await user.reload(); } catch { /* keep the current session */ }
+    if (user.emailVerified) {
+      me.emailVerified = true;
+      toast("Email confirmed.");
+    } else {
+      toast("That email is not confirmed yet. Open the link in the verification message.");
+    }
+    if (me && me.role === "admin" && !ui.myJobs) renderAdmin();
+    else renderOperator();
+  };
 }
 function bindTrialBanner(root) {
+  bindVerifyBanner(root);
   const bar = root && root.querySelector && root.querySelector("#trialbanner");
   if (!bar) return;
   const dismiss = root.querySelector("#trialdismiss");
@@ -2115,6 +2169,7 @@ function renderSignup(friendCode = "", regionOverride = "") {
     let cred = null;
     try {
       cred = await createUserWithEmailAndPassword(auth, f.ownerEmail.value.trim(), f.password.value);
+      await sendSignupVerification(cred.user, sendEmailVerification);
       const companyId = companyIdFromName(checked.value.name);
       const signedUpAt = serverTimestamp();
       const profile = { ...ownerProfile(checked.value, companyId, f.ownerName.value.trim()), email: f.ownerEmail.value.trim().toLowerCase(), jobTitle: "Admin", jobTitleId: trades[0] + ":admin" };
@@ -12087,6 +12142,7 @@ function renderOperator() {
       ${opTabs("today")}</div>`);
     if (paintSkipped) return;
     bindOp(mine);
+    bindVerifyBanner($("#app"));
     if (showHomeClock()) { bindTs($("#app"), renderOperator); startHomeClockTick(); }
     bindHomeWeather($("#app"));
     loadHomeWeather(false);
