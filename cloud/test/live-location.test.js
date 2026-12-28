@@ -328,7 +328,7 @@ test("the map library is not part of the offline shell", () => {
   const app = read("../../app/app.js");
   const css = read("../../app/styles.css");
 
-  assert.match(sw, /callup-shell-v232-security/);  assert.match(app, /releaseLiveDoc/);
+  assert.match(sw, /callup-shell-v233-overnight/);  assert.match(app, /releaseLiveDoc/);
   assert.match(app, /clockOffLocationUpdate/);
   assert.match(app, /SHOW_AFTER_CLOCK_OFF/);
   assert.match(app, /p\.markerLabel/);
@@ -340,10 +340,12 @@ test("the map library is not part of the offline shell", () => {
   assert.match(release, /liveCollectionPath\(companyId\)/);
   assert.doesNotMatch(release, /heartwood/);
   assert.match(sw, /features\/live-location\.js/);
-  assert.doesNotMatch(sw, /leaflet|openstreetmap|unpkg\.com/i);
+  assert.doesNotMatch(sw, /openstreetmap|unpkg\.com/i);
+  assert.match(sw, /vendor\/leaflet\/leaflet\.js/);
+  assert.match(sw, /vendor\/leaflet\/leaflet\.css/);
   assert.match(app, /LIVE_SHARE_TEXT/);
   assert.match(app, /vendor\/leaflet\/leaflet\.js/);
-  assert.match(app, /unpkg\.com\/leaflet@1\.9\.4\/dist\/leaflet\.js/);
+  assert.doesNotMatch(app, /unpkg\.com\/leaflet/);
   assert.match(app, /mapFailureStatus/);
   assert.match(app, /crewmapretry/);
   assert.match(app, /noteShareHidden/);

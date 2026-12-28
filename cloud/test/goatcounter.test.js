@@ -10,12 +10,12 @@ const tracker = readFileSync(new URL("../../app/goatcounter.js", import.meta.url
 const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
 
 test("the app shell loads GoatCounter and keeps the first hit from being counted twice", () => {
-  assert.match(index, /<script data-goatcounter="https:\/\/callup\.goatcounter\.com\/count" data-goatcounter-settings='\{"no_onload": true\}' async src="\/\/gc\.zgo\.at\/count\.js"><\/script>/);
+  assert.match(index, /<script data-goatcounter="https:\/\/callup\.goatcounter\.com\/count" data-goatcounter-settings='\{"no_onload": true\}' async src="https:\/\/gc\.zgo\.at\/count\.js"><\/script>/);
   assert.match(index, /<script src="goatcounter\.js"><\/script>/);
   assert.match(tracker, /window\.goatcounter\?\.count\?\.\(\{ path: path \}\)/);
   assert.match(tracker, /history\[name\]/);
   assert.match(sw, /"goatcounter\.js"/);
-  assert.match(sw, /callup-shell-v232-security/);
+  assert.match(sw, /callup-shell-v233-overnight/);
 });
 
 test("CSP allows the GoatCounter script and collector", () => {
