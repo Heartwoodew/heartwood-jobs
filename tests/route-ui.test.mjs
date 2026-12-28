@@ -32,7 +32,7 @@ test("optimise order on a phone", async () => {
       await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 800 });
       await waitReady(page, 15000);
       const info = await page.send("Runtime.evaluate", {
-        expression: "JSON.stringify({text:(document.querySelector('#routesheet')||document.body).innerText,errs:window.__errs||[],calls:window.__fbCalls||[],stops:[...document.querySelectorAll('.mob-list .mrow')].map(n=>n.dataset.id),approve:!!document.querySelector('#routeapprove'),opt:!!document.querySelector('#optorder')})",
+        expression: "JSON.stringify({text:(document.querySelector('#routesheet')||document.body).innerText,errs:window.__errs||[],calls:window.__fbCalls||[],stops:[...document.querySelectorAll('.mob-list .mrow')].map(n=>n.dataset.id),next:document.querySelector('.next-stop')?.dataset.id||'',approve:!!document.querySelector('#routeapprove'),opt:!!document.querySelector('#optorder')})",
         returnByValue: true,
       });
       const data = JSON.parse(info.result.value);
@@ -83,7 +83,9 @@ test("optimise order on a phone", async () => {
     assert.match(staff.text, /Approved driving order/);
     assert.equal(staff.approve, false);
     assert.equal(staff.opt, false);
-    assert.deepEqual(staff.stops.slice(0, 3), ["j3", "j1", "j2"]);
+    // The first approved stop is the Next Stop card. The rest stay in the list.
+    assert.equal(staff.next, "j3");
+    assert.deepEqual(staff.stops.slice(0, 2), ["j1", "j2"]);
     assert.match(staff.text, /Stop 1/i);
     assert.doesNotMatch(staff.text, /Approve order/);
     assert.equal(staff.calls.some(c => c.op === "setDoc"), false);

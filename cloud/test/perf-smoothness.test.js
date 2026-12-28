@@ -87,7 +87,7 @@ test("uncapped admin listeners now have limit caps, and today/tomorrow stay comp
 });
 
 test("the service worker drops pdf-lib and the duplicate shell entry", () => {
-  assert.match(sw, /const VERSION = "callup-shell-v232-security"/);
+  assert.match(sw, /const VERSION = "callup-shell-v233-overnight"/);
   assert.match(sw, /"app\.bundle\.js"/);
   assert.match(sw, /"features\/paint-state\.js"/);
   assert.doesNotMatch(sw, /vendor\/pdf-lib\.min\.js/);

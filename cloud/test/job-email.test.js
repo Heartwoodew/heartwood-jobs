@@ -343,5 +343,5 @@ test("addresses are checked, overflow files are named without a public storage l
   assert.doesNotMatch(fn, /getDownloadURL|httpsCallable|functions\(/);
   const ux = readFileSync(new URL("../../app/features/ux-crew.js", import.meta.url), "utf8");
   assert.ok(app.split('id="emailjob"').length - 1 + ux.split('id="emailjob"').length - 1 >= 2);
-  assert.match(sw, /callup-shell-v232-security/);  assert.match(sw, /features\/job-email\.js/);
+  assert.match(sw, /callup-shell-v233-overnight/);  assert.match(sw, /features\/job-email\.js/);
 });

@@ -11,7 +11,7 @@ App Check console activation (do this only after this hosting build is live):
 1. Firebase Console → App Check → register the CallUp web app with reCAPTCHA Enterprise (or v3). Put that site key in `appCheckSiteKey`, set `appCheckProvider` to `"enterprise"` or `"v3"`, then deploy hosting.
 2. After the new shell is live, turn on enforcement for Authentication, Cloud Firestore, and Storage in App Check.
 
-Service worker for this change is `callup-shell-v232-security`.
+Service worker for this change is `callup-shell-v233-overnight`.
 
 ## Performance and smoothness (v231)
 

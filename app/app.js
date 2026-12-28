@@ -97,7 +97,7 @@ import {
   jobUnallocated, tapAssignHintHtml, crewLoadHtml, crewLoadLabel, bookedHoursFor, dayCapacityHours, jobsClash,
 } from "./features/ux-dispatch.js";
 import { PRODUCT_NAME, POWERED_BY, clearSavedOrg, orgSettings, saveOrgSettings, setActiveCompany } from "./org-settings.js";
-import { activeCompanyRegion, activeTimeZoneValue, defaultMapCenter, displayLength, guessSignupRegion, localizeCopy, localizeDom, mapsQuerySuffix, qldMapsEnabled, setActiveRegion } from "./features/region.js";
+import { activeCompanyRegion, activeTimeZoneValue, defaultMapCenter, displayLength, guessSignupRegion, localizeCopy, localizeDom, mapsQuerySuffix, qldMapsEnabled, regionTimeZone, setActiveRegion } from "./features/region.js";
 import {
   buildCompanyCreate, buildFriendCompany, buildTestCompany, companyAccess, companyDetailPatch, companyIdFromName, demoBundle,
   friendCodeOk, friendInviteLink, hoursBrand, isPlatformOwner, newFriendCode,
@@ -316,7 +316,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v232-security";
+let SHELL_VERSION = "callup-shell-v233-overnight";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -1147,6 +1147,7 @@ async function bootSignedIn(user) {
   ui.ownReceipts = [];
   ui.jobReceiptRows = [];
   queueStartup(() => {
+    if (!me) return;
     if (myCompanyId() !== "heartwood" && (me.role === "admin" || me.role === "manager" || me.role === "supervisor")) loadClients().catch(() => {});
     else if (myCompanyId() === "heartwood") loadClients().catch(() => {});
     loadEmailRecipients();
@@ -4791,6 +4792,7 @@ function watchPrestartNotices() {
       }
     }
     ui.prestartNotices = next;
+    if (!me) return;
     if (me.role === "admin" && !ui.myJobs) return;
     if (!ui.opSel && (ui.opTab || "today") === "today") renderOperatorSoon();
   }, () => { ui.prestartNotices = []; });
@@ -5094,6 +5096,7 @@ function watchLocationNotice() {
   ui.locationNoticeUnsub = onSnapshot(doc(db, "users", me.uid, "locationNotices", "current"), snap => {
     const data = snap.exists() ? (snap.data() || null) : null;
     ui.locationNotice = data && data.companyId === companyId ? data : null;
+    if (!me) return;
     if (me.role === "admin" && !ui.myJobs) {
       if (ui.view === "home" || ui.view === "timesheet") renderAdminSoon();
       return;
@@ -6427,6 +6430,24 @@ function bindQldPanel(form, job) {
   if (btn) btn.onclick = () => { runCheck(); };
   if (!point && job && String(job.address || "").trim()) runCheck();
 }
+function confirmUsJobPin(id, address) {
+  // US companies skip QLD Globe. Best route and the crew map still need a stored pin.
+  if (!id || !deviceOnline() || qldMapsEnabled()) return;
+  geocodeForQld(address).then(hit => {
+    if (!hit || !Number.isFinite(+hit.lat) || !Number.isFinite(+hit.lng)) return;
+    const wanted = String(address || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const row = (jobs || []).find(j => j.id === id);
+    if (row && String(row.address || "").replace(/\s+/g, " ").trim().toLowerCase() !== wanted) return;
+    const geo = row && row.geo;
+    const query = geo ? String(geo.query || "").replace(/\s+/g, " ").trim().toLowerCase() : "";
+    if (geo && query === wanted && (geo.source === "manual" || geo.source === "nominatim")) return;
+    const patch = geoPatch(address, { ...hit, source: hit.source || "nominatim" });
+    return updateDoc(doc(db, "jobs", id), patch).then(() => {
+      const live = (jobs || []).find(j => j.id === id);
+      if (live && String(live.address || "").replace(/\s+/g, " ").trim().toLowerCase() === wanted) live.geo = patch.geo;
+    });
+  }).catch(err => { console.warn("us pin", err && (err.message || err)); });
+}
 function confirmQldJob(id, address) {
   if (!id || !deviceOnline() || !qldMapsEnabled()) return;
   resolveSite(address, { fetch: qldFetch }).then(result => {
@@ -7193,7 +7214,7 @@ function paintCrew() {
   }
   const model = crewMapModel({
     locations: ui.crewLive || [], jobs: ui.crewJobs || [], today: todayStr(), day: ui.crewDay || todayStr(),
-    now: new Date(), timeZone: companyTimeZone(orgSettings()), viewer: me,
+    now: new Date(), timeZone: regionTimeZone(orgSettings()), viewer: me,
     kindLookup: id => { const info = typeInfo(id); return (info && info.label) || TYPES[id] || ""; },
   });
   list.innerHTML = crewListHtml(model, esc);
@@ -7219,8 +7240,8 @@ function crewPersonIcon(L, dot, muted) {
   const kind = dot === "off" || dot === "stale" ? dot : "live";
   return L.divIcon({ className: "crew-pin" + (muted ? " muted" : ""), html: `<span class="${kind}"></span>`, iconSize: [18, 18], iconAnchor: [9, 9] });
 }
-const LEAFLET_CSS = ["vendor/leaflet/leaflet.css", "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"];
-const LEAFLET_JS = ["vendor/leaflet/leaflet.js", "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"];
+const LEAFLET_CSS = ["vendor/leaflet/leaflet.css"];
+const LEAFLET_JS = ["vendor/leaflet/leaflet.js"];
 let leafletPromise = null;
 function loadAsset(tag, src, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -7281,7 +7302,7 @@ async function ensureCrewMap(model) {
     let tilesOk = false;
     const crewNow = () => crewMapModel({
       locations: ui.crewLive || [], jobs: ui.crewJobs || [], today: todayStr(), day: ui.crewDay || todayStr(),
-      now: new Date(), timeZone: companyTimeZone(orgSettings()), viewer: me,
+      now: new Date(), timeZone: regionTimeZone(orgSettings()), viewer: me,
       kindLookup: id => { const info = typeInfo(id); return (info && info.label) || TYPES[id] || ""; },
     });
     tiles.on("tileload", () => {
@@ -7835,7 +7856,7 @@ async function resolveWeatherPlace() {
 function homeWeatherHtml() {
   const state = ui.homeWeather;
   const place = (state && state.place) || ui.wxPlace || null;
-  const timeZone = companyTimeZone(orgSettings());
+  const timeZone = regionTimeZone(orgSettings());
   if (state && state.status === "error") return homeWeatherCardHtml(null, { hint: "Forecast unavailable.", place, timeZone });
   if (state && state.status === "ready" && state.forecast) return homeWeatherCardHtml(state.forecast, { place, stale: !!state.stale, timeZone });
   if (!place) return homeWeatherCardHtml(null, { loading: true, timeZone });
@@ -8047,7 +8068,7 @@ async function loadHomeWeather() {
   if (cached.forecast && !cached.stale && !force) { show(cached.forecast, false, "ready"); return; }
   if (cached.forecast) show(cached.forecast, true, "ready");
   else show(null, false, "loading");
-  const timeZone = companyTimeZone(orgSettings());
+  const timeZone = regionTimeZone(orgSettings());
   try {
     const url = openMeteoForecastUrl(place.lat, place.lng);
     if (!url) throw new Error("place");
@@ -8362,6 +8383,7 @@ function watchCivilMode() {
   ui.civilUnsub = onSnapshot(doc(db, "companies", companyId, "foreman", "settings"), snap => {
     ui.civilForeman = readCivilEnabled(docData(snap));
     if (ui.civilForeman) watchForemanRecords();
+    if (!me) return;
     if (me.role === "admin" && !ui.myJobs) renderAdminSoon();
     else renderOperatorSoon();
   }, () => { ui.civilForeman = false; });
@@ -10381,6 +10403,7 @@ function editJob(j) {
       const savedId = (j && j.id) || (newRef && newRef.id);
       if (!r.queued) rememberSeries(savedId, data, repeat).catch(() => {});
       if (!r.queued && qldOfficeUser(me) && !qldPick && shouldAutoVerify(j, data.address)) confirmQldJob(savedId, data.address);
+      if (!r.queued && qldOfficeUser(me) && !qldPick && String(data.address || "").trim()) confirmUsJobPin(savedId, data.address);
       queueDispatchPersist([...(jobs || []).filter(x => x.id !== savedId), { ...j, ...data, id: savedId }], [data.date, j && j.date].filter(Boolean));
       if (!data.date && !r.queued) location.reload();
     } catch (e) { $("#ferr").textContent = e.message; }
@@ -13408,6 +13431,7 @@ function swmsSub() {          // my signatures (everyone); all signatures (admin
 function swmsRefresh() {
   const ov = document.querySelector(".incdlg.swov"); if (ov) { const hold = ov.querySelector(".swlistwrap"); if (hold) hold.outerHTML = swmsList(ov.dataset.job || ""); return; }
   if (document.querySelector(".incdlg")) return;
+  if (!me) return;
   if (me.role === "admin" && !ui.myJobs) { if (ui.view === "swms" || ui.view === "home") renderAdmin(); } else if (!ui.opSel && (ui.opTab || "today") === "today") renderOperator();
 }
 const swFlag = s => s.k === "ok" ? "✔ " + swD(s.exp) : s.k === "due" ? "⏳ Due " + swD(s.exp) : s.k === "none" ? "✖ Not signed" : "✖ " + (s.k === "old" ? "Old version" : "Expired " + swD(s.exp));
