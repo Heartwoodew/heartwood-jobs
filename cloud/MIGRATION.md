@@ -1,3 +1,11 @@
+## Quote company on new CallUp companies (v234)
+
+Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves. Do not modify production Firebase from this branch.
+
+A new CallUp company could open Quotes, but Save draft wrote `companyId` Heartwood. The quotes screen loads its own copy of company settings, and that copy never received the signed-in company. Firestore then refused the write, and the office saw `permission-denied`. Quote save, quote lists, and jobs created from an accepted quote now use the signed-in company id from the app. Crew still never see prices.
+
+Service worker for this change is `callup-shell-v234-quote-company`.
+
 ## Security hardening (v232)
 
 Not deployed. Do not run a Firebase deploy from this change. Do not merge it from the agent. Do not deploy rules, functions, hosting, or Storage until Alex approves. Do not modify production Firebase from this branch.
@@ -11,7 +19,7 @@ App Check console activation (do this only after this hosting build is live):
 1. Firebase Console → App Check → register the CallUp web app with reCAPTCHA Enterprise (or v3). Put that site key in `appCheckSiteKey`, set `appCheckProvider` to `"enterprise"` or `"v3"`, then deploy hosting.
 2. After the new shell is live, turn on enforcement for Authentication, Cloud Firestore, and Storage in App Check.
 
-Service worker for this change is `callup-shell-v232-security`.
+Service worker for this change is `callup-shell-v234-quote-company`.
 
 ## Performance and smoothness (v231)
 

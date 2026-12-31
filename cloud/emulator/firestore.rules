@@ -104,7 +104,13 @@ service cloud.firestore {
       return row != null && row.isTest == true && row.status == "active" ? id : "";
     }
     function callerCompany() {
-      let session = sessionCompany();
+      // Only the verified platform-owner email can open a test company. Everyone else
+      // skips that lookup so Heartwood admin writes stay under the 1000-expression cap.
+      let session = signedIn()
+        && "email" in request.auth.token
+        && request.auth.token.email == "alex@heartwoodew.com"
+        ? sessionCompany()
+        : "";
       return session != "" ? session
         : (isAlex() || isPatrick())
         ? "heartwood"

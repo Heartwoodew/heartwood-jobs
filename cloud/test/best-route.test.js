@@ -363,10 +363,10 @@ test("the home map day keeps builder job pins, short type labels, and hides othe
   assert.equal(today.jobs.length, 2);
 });
 
-test("the shell is callup-shell-v232-security and the dispatch board grows the route button", () => {
+test("the shell is callup-shell-v234-quote-company and the dispatch board grows the route button", () => {
   const sw = readFileSync(new URL("../../app/sw.js", import.meta.url), "utf8");
   const app = readFileSync(new URL("../../app/app.js", import.meta.url), "utf8");
-  assert.match(sw, /callup-shell-v232-security/);
+  assert.match(sw, /callup-shell-v234-quote-company/);
   assert.match(sw, /features\/best-route\.js/);
   assert.match(sw, /features\/dump-sites\.js/);
   assert.match(app, /id="bestroute">Best route/);

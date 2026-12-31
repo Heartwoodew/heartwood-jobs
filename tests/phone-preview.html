@@ -489,7 +489,7 @@ if (q.get("open") === "optimise") {
 }
 if (q.get("run") === "1") {
   await waitFor(".run-note", 6000);
-  await waitFor('.mob-list .mrow[data-id="j3"]', 6000);
+  await waitFor('.next-stop[data-id="j3"], .mob-list .mrow[data-id="j3"]', 6000);
 }
 if (q.get("open") === "myjobs") document.querySelector('[data-view="myjobs"]')?.click();
 if (q.get("open") === "inbox") {
@@ -552,7 +552,7 @@ if (q.get("check") === "1") {
     ok(!!document.querySelector("#back"), "back");
     ok(!!document.querySelector('#emailph'), "emailph");
     ok(!!document.querySelector('[data-act="start"]'), "start");
-    ok(!!document.querySelector('[data-act="done"]'), "complete");
+    ok(!document.querySelector('[data-act="done"]'), "complete stays off until the job is started");
     ok(!!document.querySelector('[data-act="note"]'), "note");
     const dir = document.querySelector('a[href*="maps"]');
     ok(!!dir && /Brightvale/.test(decodeURIComponent(dir.getAttribute("href"))), "directions");
