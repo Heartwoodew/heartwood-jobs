@@ -15,7 +15,7 @@ test("the app shell loads GoatCounter and keeps the first hit from being counted
   assert.match(tracker, /window\.goatcounter\?\.count\?\.\(\{ path: path \}\)/);
   assert.match(tracker, /history\[name\]/);
   assert.match(sw, /"goatcounter\.js"/);
-  assert.match(sw, /callup-shell-v233-overnight/);
+  assert.match(sw, /callup-shell-v234-quote-company/);
 });
 
 test("CSP allows the GoatCounter script and collector", () => {

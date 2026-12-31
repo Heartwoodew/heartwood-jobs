@@ -322,6 +322,29 @@ const geoCache = new Map();
 
 let api = null;
 
+// The jobs bundle and this on-demand module each load org-settings.js and region.js.
+// setActiveCompany() only updates the bundle copy, so a new CallUp company would
+// otherwise save quotes as Heartwood and Firestore would refuse the write.
+function quoteOrg() {
+  if (api && typeof api.getOrg === "function") {
+    const live = api.getOrg();
+    if (live && typeof live === "object") return live;
+  }
+  return orgSettings();
+}
+function quoteCompanyId() {
+  if (api && typeof api.getCompanyId === "function") {
+    const id = String(api.getCompanyId() || "").trim();
+    if (id) return id;
+  }
+  return quoteOrg().companyId || "heartwood";
+}
+function quoteIsUs() {
+  const region = quoteOrg().region;
+  if (region === "US" || region === "AU") return region === "US";
+  return activeCompanyRegion() === "US";
+}
+
 export function installQuotes(a) {
   api = a;
   return {
@@ -580,7 +603,7 @@ async function ensureRates(force) {
 async function refreshQuotes() {
   const { getDocs, collection, query, where, db, getUi } = api;
   try {
-    const companyId = orgSettings().companyId || "heartwood";
+    const companyId = quoteCompanyId();
     const s = await getDocs(query(collection(db, "quotes"), where("companyId", "==", companyId)));
     getUi().quotes = s.docs.map(d => ({ id: d.id, ...d.data() }));
   } catch (e) {
@@ -601,8 +624,8 @@ async function geocodeAu(address) {
   const wait = Math.max(0, 1100 - (Date.now() - (ui._nomAt || 0)));
   if (wait) await new Promise(r => setTimeout(r, wait));
   ui._nomAt = Date.now();
-  const us = activeCompanyRegion() === "US";
-  const url = `${NOMINATIM}?format=json&limit=1&countrycodes=${geocodeCountry()}&q=${encodeURIComponent(us ? address : address + ", Queensland, Australia")}`;
+  const us = quoteIsUs();
+  const url = `${NOMINATIM}?format=json&limit=1&countrycodes=${us ? "us" : geocodeCountry()}&q=${encodeURIComponent(us ? address : address + ", Queensland, Australia")}`;
   try {
     const res = await fetch(url, { headers: { Accept: "application/json", "User-Agent": `${PRODUCT_NAME}-Quotes/1.0 (alex@heartwoodew.com)` } });
     if (!res.ok) return null;
@@ -668,8 +691,8 @@ export function quotesViewHtml(ui, esc, $$, helpers = {}) {
     <div class="row gap"><button type="button" class="sm-btn primary" id="newquote">＋ New quote</button>
     ${editRates ? `<button type="button" class="sm-btn" id="editrates">Quote rates &amp; depot</button>` : `<span class="sub pad">Rates are set by an admin or a manager · depot ${esc(rates.yardAddress || DEFAULT_DEPOT.yardAddress)}</span>`}</div></div>
     <p class="pad sub">${measuredView || !earthworksOn
-      ? `Three steps: categories, measurements for each section, then review. One quote can cover several categories. Prices are starting-point defaults to review (A$ ex GST). Accepting creates an unscheduled job, or one job per section. Allocated hours are the sum of the sections and do not change timesheets. Admins, managers and supervisors only. Quotes are for ${esc(orgSettings().legalName)}. ${esc(POWERED_BY)}.`
-      : `Three steps: categories, plant for each section, then review. One quote can cover several categories and trades. Accepting creates an unscheduled job, or one job per section. Admins, managers and supervisors only. Prices stay ex GST and are never invented. Quotes are for ${esc(orgSettings().legalName)}. ${esc(POWERED_BY)}.`}</p>
+      ? `Three steps: categories, measurements for each section, then review. One quote can cover several categories. Prices are starting-point defaults to review (A$ ex GST). Accepting creates an unscheduled job, or one job per section. Allocated hours are the sum of the sections and do not change timesheets. Admins, managers and supervisors only. Quotes are for ${esc(quoteOrg().legalName)}. ${esc(POWERED_BY)}.`
+      : `Three steps: categories, plant for each section, then review. One quote can cover several categories and trades. Accepting creates an unscheduled job, or one job per section. Admins, managers and supervisors only. Prices stay ex GST and are never invented. Quotes are for ${esc(quoteOrg().legalName)}. ${esc(POWERED_BY)}.`}</p>
     ${quotePackNote(quoteTrade)}
     ${quoteTrade ? tradeToolsHtml(quoteTrade, { canEdit: editRates, focus: activeQuoteTradeId() }) : ""}
     <p class="pad sub">Depot (travel start): <b>${esc(rates.yardAddress || DEFAULT_DEPOT.yardAddress || "not set")}</b>
@@ -1790,7 +1813,7 @@ function openQuoteWizard(existing, opts = {}) {
       bindOpenJobs();
     };
     if (existing?.id && canSeeMoney()) {
-      const companyId = orgSettings().companyId || "heartwood";
+      const companyId = quoteCompanyId();
       api.getDocs(api.query(api.collection(db, "quotes", existing.id, "revisions"), api.where("companyId", "==", companyId))).then(snap => {
         revisions = snap.docs.map(row => ({ id: row.id, ...row.data() })).sort((a, b) => (a.revision || 0) - (b.revision || 0));
         if (d.open) {
@@ -1996,7 +2019,7 @@ function openQuoteWizard(existing, opts = {}) {
     const openCustomerQuote = () => {
       const calc = calcSections(state, rates);
       if (!calc.complete) { $("#qerr").textContent = "Set a price for every used line before making the customer quote."; return; }
-      const html = customerQuoteHtml({ ...state, quoteId: existing?.id || "", dateIso: new Date().toISOString() }, calc, orgSettings());
+      const html = customerQuoteHtml({ ...state, quoteId: existing?.id || "", dateIso: new Date().toISOString() }, calc, quoteOrg());
       // A same-origin blob page (no network, nothing stored). Pop-up blocked → toast instead of a silent fail.
       const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
       const w = window.open(url, "_blank");
@@ -2199,7 +2222,7 @@ function openQuoteWizard(existing, opts = {}) {
         quoteStatus: "Draft", source: "app",
         ...(typeof data.sourceJobId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(data.sourceJobId) ? { sourceJobId: data.sourceJobId } : {}),
         updatedAt: serverTimestamp(), updatedBy: me.uid, updatedAtIso: new Date().toISOString()
-      }, orgSettings().companyId || "heartwood");
+      }, quoteCompanyId());
       try {
         let qid = existing?.id;
         if (!qid) {
@@ -2207,7 +2230,7 @@ function openQuoteWizard(existing, opts = {}) {
           qid = ref.id;
           existing = { id: qid, ...payload, revisionCount: 0 };
         }
-        const companyId = payload.companyId || orgSettings().companyId || "heartwood";
+        const companyId = payload.companyId || quoteCompanyId();
         const rev = await api.runTransaction(db, async tx => {
           const ref = doc(db, "quotes", qid);
           const snap = await tx.get(ref);
@@ -2561,7 +2584,7 @@ async function writeQuoteJob(qid, q, plan) {
   const me = getMe();
   if (plan.moneyEx == null) throw new Error("Cannot create job from incomplete quote");
   const ref = doc(collection(db, "jobs"));
-  const companyId = orgSettings().companyId;
+  const companyId = quoteCompanyId();
   const jobDoc = scopeRecord({
     client: q.client, address: q.address, type: plan.type || "other",
     ...(Array.isArray(plan.types) && plan.types.length ? { types: plan.types } : {}),
@@ -2591,7 +2614,7 @@ async function createMeasuredJob(qid, q) {
   if (q.totalEx == null) throw new Error("Cannot create job from incomplete quote");
   const safe = measuredJobFields(q);
   const ref = doc(collection(db, "jobs"));
-  const companyId = orgSettings().companyId;
+  const companyId = quoteCompanyId();
   const jobDoc = scopeRecord({
     client: q.client, address: q.address, type: q.type || "other", description: safe.description,
     date: "", time: "", status: "Scheduled", assigned: [], assignedNames: [],
@@ -2629,7 +2652,7 @@ async function createJobFromQuote(qid, q) {
     q.travelNote ? `Travel: ${noDollars(q.travelNote)}` : ""].filter(Boolean).join("\n");
   // Amounts (rubbish / concrete / material …) go on job.workAmounts, shown on the job card, job form and run sheet.
   const ref = doc(collection(db, "jobs"));
-  const companyId = orgSettings().companyId;
+  const companyId = quoteCompanyId();
   const jobDoc = scopeRecord({
     client: q.client, address: q.address, type: q.type || "other", description: desc,
     date: "", time: "", status: "Scheduled", assigned: [], assignedNames: [],

@@ -85,7 +85,7 @@ test("zero quantities do not demand a rate", () => {
 test("quote module and service worker stay in place", () => {
   const sw = readFileSync(new URL("../app/sw.js", import.meta.url), "utf8");
 
-  assert.match(sw, /callup-shell-v233-overnight/);  assert.match(sw, /org-settings\.js/);
+  assert.match(sw, /callup-shell-v234-quote-company/);  assert.match(sw, /org-settings\.js/);
   assert.match(sw, /features\/servicing\.js/);
   assert.match(sw, /features\/leave\.js/);
   assert.match(sw, /features\/prestart\.js/);
@@ -146,4 +146,15 @@ test("truck rate stays in the rate editor because the truck packages use it", ()
   const src = readFileSync(new URL("../app/features/quotes.js", import.meta.url), "utf8");
   assert.match(src, /\{ id: "truck", name: "Truck"/);
   assert.match(src, /FLEET_MACHINES\.map\(m => \{\s*const cur = mr\[m\.id\]/);
+});
+
+test("quote writes use the signed-in company from the app, not a second settings copy", () => {
+  const src = readFileSync(new URL("../app/features/quotes.js", import.meta.url), "utf8");
+  const app = readFileSync(new URL("../app/app.js", import.meta.url), "utf8");
+  assert.match(src, /function quoteCompanyId\(/);
+  assert.match(src, /api\.getCompanyId/);
+  assert.match(src, /api\.getOrg/);
+  assert.match(src, /scopeRecord\(\{[\s\S]*?\}, quoteCompanyId\(\)\)/);
+  assert.doesNotMatch(src, /orgSettings\(\)\.companyId/);
+  assert.match(app, /getCompanyId: \(\) => myCompanyId\(\), getOrg: \(\) => orgSettings\(\)/);
 });

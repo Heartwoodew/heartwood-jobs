@@ -316,7 +316,7 @@ let INBOUND_DOMAIN = "inbound.callupapp.com.au";
 let startDesktopInstall = () => {};
 let refreshDesktopBanner = () => {};
 let desktopBannerWouldShow = () => false;
-let SHELL_VERSION = "callup-shell-v233-overnight";
+let SHELL_VERSION = "callup-shell-v234-quote-company";
 let isCoralClient = () => false;
 let canonicalClientName = name => String(name || "").trim();
 let planRequirementWrite = () => ({ apply: false });
@@ -13950,7 +13950,7 @@ function mountQuotes() {
   db, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, collection, query, where, onSnapshot, serverTimestamp, arrayUnion, runTransaction,
   $, esc, toast, $$, CLIENTS, TYPES, canSeeMoney, canQuote, canEditQuoteRates, todayStr, jobNo,
   openJob: openAcceptedJob,
-  getMe: () => me, getUi: () => ui, getCompanyId: () => myCompanyId(),
+  getMe: () => me, getUi: () => ui, getCompanyId: () => myCompanyId(), getOrg: () => orgSettings(),
   suggestions: field => (currentSuggestions()[field] || []),
   refreshAutofill: () => refreshAutofillLists(),
   wireClientPrefill: root => wireClientPrefill(root),
